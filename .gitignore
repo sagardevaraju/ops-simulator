@@ -1,7 +1,7 @@
 node_modules/
 dist/
-.env
-.env.local
+.env*
+!.env.example
 __pycache__/
 .vercel/
 # Course material copied for reference. Not ours to publish.
@@ -10,5 +10,5 @@ references/
 coverage/
 test-results/
 playwright-report/
-.env.*.local
 *.log
+.claude/worktrees/
