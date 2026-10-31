@@ -31,9 +31,27 @@ Inferred rules, not from a slide
   * With an order stream, a fixed rate release opportunity with no order waiting is lost, not banked.
   * 1 card and CONWIP release only when an order waits. With no order stream, work is always available.
   * 2 card releases through the free move cards of Station 1, again only when an order waits.
-  * Push that replans: every replan_every rounds the release rate becomes the shipments of the last window divided
-    by the window length, which can ratchet down.
+  * Push that replans: replanning starts after the warm up. The first window opens at round `warmup`, so the line
+    has had the warm up to fill, and every replan_every rounds from then the release rate becomes the shipments of
+    the window just ended divided by the window length. It can ratchet down. A window that ships nothing sets the
+    next window's rate to 0, and the rate can recover only if jobs still on the floor ship in that window, so with an
+    empty line it stays at 0 for good. Before the first replan the planned release rate holds. An earlier version started its first window at
+    round 0, which measured a line still filling and set the rate far too low.
   * An outage window gives its station no successes, so a job in process stays stuck, as on slides 29 and 32.
+
+Conventions for the metrics (all in rounds, all from job timestamps)
+  * A job that arrives, is released or ships in round t is counted at the end of round t. Customer wait is ship round
+    minus arrival round, so a job that arrives and ships in one round waits 0.
+  * An order that has not shipped by the end of the run has waited so far (last round) minus its arrival round, the
+    same convention, so an order that arrives in the last round has age 0. Unfinished orders include orders still
+    outside and jobs on the floor.
+  * Throughput, floor WIP and backlog are averaged over rounds warmup .. horizon - 1. Cycle time and wait are averaged
+    over jobs that SHIP in that window. Growth rates are the change from round `warmup` to the last round, divided by
+    the number of rounds between them.
+  * held_fraction is the share of measured rounds with at least one order waiting outside after release. For CONWIP
+    that is the share of rounds in which the cap held an order back, so it says whether the cap binds.
+  * Capacity of a station is p / k jobs per round and its SCV is (1 - p) / k. A plant whose success chance p changes
+    changes both. Cells that must keep SCV steady keep the plant fixed and move the planner's figure (gate_sweeps.py).
 
 Only the standard library and NumPy are used.
 """
@@ -209,8 +227,11 @@ class Config:
             else:
                 pm = (_as_tuple(self.cards[0], n, "P cards"), _as_tuple(self.cards[1], n, "M cards"))
             object.__setattr__(self, "cards", (tuple(int(c) for c in pm[0]), tuple(int(c) for c in pm[1])))
-        if self.replan_every is not None and self.method != "push":
-            raise ValueError("replan_every is for push only")
+        if self.replan_every is not None:
+            if self.method != "push":
+                raise ValueError("replan_every is for push only")
+            if int(self.replan_every) != self.replan_every or self.replan_every < 1:
+                raise ValueError("replan_every must be a whole number of rounds, at least 1")
 
     def with_(self, **kw):
         return dataclasses.replace(self, **kw)
@@ -220,6 +241,10 @@ class Config:
         for c, k in zip(self.capacity, self.k):
             out.append(int(round(c * k * PPM)))
         return out
+
+    def scv(self):
+        """Squared coefficient of variation of one job's service time at each station, (1 - p) / k."""
+        return tuple((1 - c * k) / k for c, k in zip(self.capacity, self.k))
 
     def load(self):
         """Order rate over the lowest station capacity. For push without orders, the release rate over capacity."""
@@ -231,6 +256,8 @@ class Config:
     def as_dict(self):
         d = dataclasses.asdict(self)
         d["load"] = self.load()
+        d["scv"] = list(self.scv())
+        d["min_capacity"] = min(self.capacity)
         return d
 
 
@@ -466,16 +493,19 @@ def _run_block(cfg, seed, attempt, reps, checks):
     arr_h, rel_h, shp_h = (np.zeros((T, B), np.int16) for _ in range(3))
     literal = cfg.hand_off == "literal"
     stations_down = range(n, 0, -1)
-    method, replan = cfg.method, cfg.replan_every
+    method, replan, W = cfg.method, cfg.replan_every, cfg.warmup
 
     for t0 in range(0, T, CHUNK):
         t1 = min(T, t0 + CHUNK)
         dr = _draws(cfg, seed, attempt, reps, t0, t1)
         for t in range(t0, t1):
             i = t - t0
-            if replan and t > 0 and t % replan == 0:
-                rel_ppm = win_ship * PPM // replan
-                win_ship = np.zeros(B, np.int64)
+            if replan:
+                if t == W:  # the first window opens now, after the warm up
+                    win_ship = np.zeros(B, np.int64)
+                elif t > W and (t - W) % replan == 0:
+                    rel_ppm = win_ship * PPM // replan
+                    win_ship = np.zeros(B, np.int64)
             if has_orders:
                 n_ord = _pace(order_ppm, "even" if cfg.order_pattern == "steady" else "random", acc_o,
                               None if dr["orders"] is None else dr["orders"][i])
@@ -540,7 +570,8 @@ def _block_metrics(cfg, arr, rel, shp):
     W = cfg.warmup
     has_orders = cfg.order_rate is not None
     names = ("throughput", "floor_wip", "backlog", "floor_cycle_time", "customer_wait", "unfinished_orders",
-             "unfinished_age_mean", "unfinished_age_max", "backlog_growth", "floor_growth", "jobs_measured")
+             "unfinished_age_mean", "unfinished_age_max", "backlog_growth", "floor_growth", "jobs_measured",
+             "held_fraction")
     m = {name: np.full(B, np.nan) for name in names}
     span = max(T - 1 - W, 1)
     for r in range(B):
@@ -551,6 +582,7 @@ def _block_metrics(cfg, arr, rel, shp):
         m["throughput"][r] = shp[W:, r].sum() / (T - W)
         m["floor_wip"][r] = floor[W:].mean()
         m["backlog"][r] = backlog[W:].mean()
+        m["held_fraction"][r] = (backlog[W:] > 0).mean() if has_orders else np.nan
         m["backlog_growth"][r] = (backlog[T - 1] - backlog[W]) / span
         m["floor_growth"][r] = (floor[T - 1] - floor[W]) / span
         a_t, r_t, s_t = job_times(c_arr, c_rel, c_shp)
@@ -563,7 +595,7 @@ def _block_metrics(cfg, arr, rel, shp):
         n_ship, n_arr = int(c_shp[-1]), int(c_arr[-1])
         if has_orders:
             open_t = np.searchsorted(c_arr, np.arange(n_ship, n_arr), side="right")
-            ages = T - open_t
+            ages = (T - 1) - open_t  # waited so far, the same convention as ship round minus arrival round
             m["unfinished_orders"][r] = ages.size
             m["unfinished_age_mean"][r] = ages.mean() if ages.size else 0.0
             m["unfinished_age_max"][r] = ages.max() if ages.size else 0.0
@@ -611,9 +643,20 @@ class Result:
         return {"load_at_or_above_100pct": bool(self.cfg.load() >= 1.0),
                 "backlog_growing": grow("backlog_growth"), "floor_growing": grow("floor_growth")}
 
+    def growth(self):
+        """Growth rates, in jobs per round, with a flag for each queue that keeps growing. When a queue is growing,
+        its mean level depends on the horizon, so the level is marked as not steady and the rate is what to report."""
+        s, f = self.summary(), self.flags()
+        return {"outside_backlog": {"growth_per_round": s["backlog_growth"], "growing": f["backlog_growing"],
+                                    "level_is_steady": not f["backlog_growing"]},
+                "floor_wip": {"growth_per_round": s["floor_growth"], "growing": f["floor_growing"],
+                              "level_is_steady": not f["floor_growing"]},
+                "customer_wait_is_steady": not f["backlog_growing"] and not f["floor_growing"]}
+
     def record(self):
         return {"settings": self.cfg.as_dict(), "seed": self.seed, "attempt": self.attempt,
-                "replications": int(len(self.reps)), "metrics": self.summary(), "flags": self.flags()}
+                "replications": int(len(self.reps)), "metrics": self.summary(), "flags": self.flags(),
+                "growth": self.growth()}
 
     def job_times(self, i):
         """Arrival, release and ship rounds of the jobs that shipped in replication i (history required)."""
