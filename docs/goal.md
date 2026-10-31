@@ -29,6 +29,16 @@ Stop and ask Sagar when:
 *   A check fails twice for the same reason.
 *   A result contradicts the design, or a decision he made.
 
+## Graphics gate before hosting
+
+The game is not hosted anywhere until its graphics pass this gate:
+
+1.  Spawn independent UI and UX designer agents on the Fable model, each in a fresh context, seeing the running game with screenshots at desktop and phone widths.
+2.  Each judges whether the graphics are polished and state of the art, and whether a queue stays readable, without seeing the others' views.
+3.  Fix what they confirm, and repeat until they raise no blockers or major findings.
+
+Sagar still judges the final look. A hosting spike with no game in it (item 22) is not hosting the game. This gate applies before any deployed link shows the game.
+
 ## Only Sagar can do these
 
 The loop prepares the material and waits. It does not act for him, and it does not treat silence as approval.

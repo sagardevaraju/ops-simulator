@@ -753,6 +753,7 @@ A failed multiplayer check holds only the multiplayer track.
 
 **Rules that hold throughout**
 
+*   **Graphics gate before hosting:** no deployed link shows the game until independent Fable UI and UX designer agents find no blockers or major findings in its graphics, as set out in `docs/goal.md`. Until then, multiplayer checks run locally through `vercel dev` or against the spike with no game in it. Multiplayer exit checks that need a deployed link wait for this gate.
 *   **The solo track never waits on multiplayer, and the deck never waits on multiplayer.**
 *   **Hard stop on server features:** items 17 to 21 may start after the gate, since they are the foundation. Items 26, 31, 32, 34, 35 and 47 do not start until the CONWIP and push oracle checks in item 42 pass. Kanban cases are due with items 25 and 33.
 *   **Sagar's review order:** until item 42 passes, he reviews the engine and hand traces first. Items 17 to 21 get his review only for access tests.
