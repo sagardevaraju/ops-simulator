@@ -26,7 +26,7 @@ A fun, interactive game that builds intuition and teamwork. Grading weights the 
 
 ## Getting started
 
-You need Node 22.13 or later (`.nvmrc` pins 22), and Python 3 for the probes.
+You need Node 22.13 or later, or 24, or 26 and up (`.nvmrc` pins 22), and Python 3 for the probes.
 
 ```bash
 npm install
@@ -68,7 +68,11 @@ python3 probe/hand_off.py
 python3 probe/round_contract.py
 ```
 
-These show that under the slide rules CONWIP's output is W/6 up to 6 cards. They also show that at the slide's card counts, kanban runs at half speed because each loop takes 2 rounds. More cards in those loops fixes that, and so does removing the game's sequencing wait. These cover capacity 1 with no randomness.
+These show that under the slide rules CONWIP's output is W/6 up to 6 cards. In 1 card at the slide's placement, Stations 1 and 3 hold output to half speed, for different reasons: the turn order, and starting before a card is freed. More cards at those stations fixes it, and so does changing the sequence as a whole. These cover capacity 1 with no randomness.
+
+## Deployment
+
+`vercel.json` turns off automatic deployment. The game is not hosted until it passes the graphics gate in `docs/goal.md`.
 
 ## Settings
 

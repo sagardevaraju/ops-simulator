@@ -205,8 +205,26 @@ if __name__ == "__main__":
         row = out(make, "literal"), out_with(make, no_turn_order), out_with(make, ship_first), out(make, "none")
         print(f"{name:<10} {row[0]:<8} {row[1]:<14} {row[2]:<11} {row[3]}")
         assert row == (lit, a, b, none), name
-    assert out_with(lambda: Conwip(1), no_turn_order) == 0.25
-    assert out_with(lambda: Conwip(1), ship_first) == 0.2
+    print("CONWIP W    literal  no turn order  ship first  none")
+    for w in range(1, 10):
+        make = lambda: Conwip(w)
+        row = out(make, "literal"), out_with(make, no_turn_order), out_with(make, ship_first), out(make, "none")
+        print(f"{w:<11} {row[0]:<8} {row[1]:<14} {row[2]:<11} {row[3]}")
+        assert row == tuple(round(min(w / d, 1), 3) for d in (6, 4, 5, 3)), w
+
+    # The two reasons bind on different loops: each change alone frees different 1 card placements.
+    def one(cards):
+        return lambda: OneCard(cards, slide=False)
+
+    assert (out(one((3, 1, 2, 2)), "literal"), out_with(one((3, 1, 2, 2)), no_turn_order)) == (0.5, 1.0)
+    assert (out(one((3, 2, 2, 1)), "literal"), out_with(one((3, 2, 2, 1)), ship_first)) == (0.5, 1.0)
+    # Stations 1, 2 and 3 each need 2 cards under literal rules, and the raw loop needs 1.
+    for raw in (1, 2, 3):
+        for a in (1, 2, 3):
+            for b in (1, 2, 3):
+                for c in (1, 2, 3):
+                    want = 1.0 if min(a, b, c) >= 2 else 0.5
+                    assert out(one((raw, a, b, c)), "literal") == want, (raw, a, b, c)
 
     placed = out(lambda: OneCard((1, 2, 2, 2), slide=False), "literal")
     extra = out(two_card_extra_production, "literal")
