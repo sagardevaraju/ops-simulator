@@ -7,3 +7,8 @@ __pycache__/
 # Course material copied for reference. Not ours to publish.
 references/
 .DS_Store
+coverage/
+test-results/
+playwright-report/
+.env.*.local
+*.log

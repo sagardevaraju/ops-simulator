@@ -27,10 +27,18 @@ Final project for Operations Excellence (Northwestern MEM, Prof. Michael Watson)
 * Prefers short, focused replies and one step at a time.
 * Never use hyphens or em dashes in prose written for him or on his behalf. Use commas, colons or separate sentences. No semicolons in assignment writing.
 
+## Commands
+
+* `npm run build`, `npm test` and `npm run lint` must pass before any commit that touches code.
+* Boundaries are enforced by `.dependency-cruiser.cjs`, and banned calls in `src/core` and `src/methods` by `eslint.config.js`.
+* Never run a load test or automated tests against production.
+* Work on a branch and merge through a pull request. Keep real settings out of git.
+
 ## Where things are
 
 * `docs/design/`: the design, the concept brief and the second review.
 * `docs/rule_table.md`: card ownership, the slide 37 reading and literal rule results.
 * `probe/`: Python models. `slide_rules.py` holds the traces Sagar checks by hand, and `hand_off.py` shows the half speed comes from the turn order.
 * `prototype/`: look and feel tests of the 3D board.
+* `prototype/` does not run as it stands, so adapt it and do not depend on it.
 * `references/`: the assignment, course slides, the professor's workbooks, notes and the textbook. Start with `references/README.md`, and read `references/text/` for plain text versions. Course material, ignored by git, so never publish it.
