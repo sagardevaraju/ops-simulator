@@ -41,7 +41,7 @@ No cards. Finish and move on, start from inbound if possible, then Station 1 rel
 
 **Schedule reading (best reading, inferred):** the list on slide 37 is one release amount per round for 8 rounds: 4, 2, 2, 1, 4, 4, 4, 4. Nothing says it repeats, so releases stop after round 8.
 
-That is 25 pennies against capacity for 8. This is taken as deliberate, not an error: a schedule fixed in advance ignores capacity (slide 51: push controls release and observes WIP), and slide 38 asks where inventory piles up. By literal trace, Station 1 holds 21 pennies at the end of round 8.
+That is 25 pennies against capacity for 8. This is taken as deliberate, not an error: a schedule fixed in advance ignores capacity (Week 04 slide 52: push controls release and observes WIP), and slide 38 asks where inventory piles up. By literal trace, Station 1 holds 21 pennies at the end of round 8.
 
 ## What the literal traces show
 
@@ -53,6 +53,8 @@ That is 25 pennies against capacity for 8. This is taken as deliberate, not an e
 | 1 card, 2 cards at Stations 1, 2 and 3 | 1.0 | Tested with 2 and 3 raw cards, so 8 or 9 cards in total |
 | 2 card, slide cards, 12 cards | 0.5 | After a faster start from the initial stock |
 
+**Raw process time:** under literal CONWIP, output is W/6 up to 6 cards, then 1.0 per round. A job takes 5 rounds from start to ship and 6 from release to ship, since a released job waits a round in Station 1's inbound pile.
+
 **Correction:** the earlier probe ran Station 3 and Station 1 steps in a different order than the slides. Its result that moving one card doubles output does not hold under the literal rules.
 
-**Teaching use:** hand play follows the literal rules. The half speed is treated as intended experience, because slide 29 asks whether a lack of cards ever stopped you from acting. How much of it comes from the turn order is still open: the batch model needs a hand off delay setting to separate real card shortage from the game's turn structure.
+**Teaching use:** hand play follows the literal rules, because slide 29 asks whether a lack of cards ever stopped you from acting. `probe/hand_off.py` shows that, with no randomness, the half speed comes entirely from the turn order: with the hand off wait removed, 1 card and 2 card run at 1.0 per round, and CONWIP reaches 1.0 at 3 cards. So the app must never imply that CONWIP doubles output. Random behavior is still to be tested at the gate.

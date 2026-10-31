@@ -66,7 +66,7 @@ Objection 1 is confirmed. The earlier `probe2.py` run shows push at 0.718 and CO
 * **Customer wait:** CONWIP was not clearly better than push in any tested row. It tied at best, in the rows where the cap did not bind.
 * **Floor:** CONWIP keeps floor cycle time and WIP lower whenever the cap binds. Those jobs wait outside the line instead.
 * **Tight caps:** a cap of 7 limits output to about 0.57 at capacity 0.66, so orders of 0.60 build a growing queue at a plant that push keeps stable. A cap of 12 removes most of that harm at nearly the same floor WIP.
-* **Slack:** with enough spare capacity the three systems match, which speaks to the professor's question "When does Push = Pull?" (slide 53).
+* **Slack:** with enough spare capacity the three systems match, which speaks to the professor's question "When does Push = Pull?" (Week 04, slide 54).
 
 The model still gives no reason to prefer a queue outside the line, so push wins on customer wait by construction unless floor WIP carries a cost or orders can change. These are one probe's results on one balanced line and are not independently checked. Slides 24 to 38 were read directly in the main session, but slide 30 card ownership and the slide 37 schedule remain unresolved.
 
