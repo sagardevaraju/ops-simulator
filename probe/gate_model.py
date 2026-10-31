@@ -62,6 +62,7 @@ import dataclasses
 import json
 import math
 import struct
+import sys
 from dataclasses import dataclass
 
 import numpy as np
@@ -706,6 +707,12 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     if a.settings:
-        print(json.dumps(simulate(Config(**json.loads(a.settings)), seed=a.seed, reps=a.reps).record(), indent=1))
+        cfg = Config(**json.loads(a.settings))
+        import gate_sweeps  # the same guard as gate_sweeps.py: settings of a recorded test cell wait for approval
+        why = gate_sweeps.settings_refusal(cfg)
+        if why:
+            print("Refused:", why, file=sys.stderr)
+            sys.exit(2)
+        print(json.dumps(simulate(cfg, seed=a.seed, reps=a.reps).record(), indent=1))
     else:
         _demo()

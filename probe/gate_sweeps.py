@@ -4,21 +4,29 @@ Each sweep is a function that returns a list of cells. A cell is one Config from
 factors that name it. Every cell runs under both hand off values. Plant values are shared across cells, since
 every cell uses the same seed, so methods meet the same machine luck at each station and round.
 
+The recorded tests (docs/gate_report.md) take every number and cell from probe/recorded_tests.json and from nothing
+else. Edit that file, never this one, to change a threshold, K, the horizon, the seed or a cell.
+
 Modes
   smoke    4 replications, 400 rounds, at most 2 cells per sweep. Proves the code runs and prints no numbers.
            Output is refused for any path under probe/results, so smoke numbers are never committed as results.
-  explore  50 replications. Needs an explicit --out that is not the canonical results file. While
-           docs/gate_report.md still says the recorded tests await Sagar's approval, explore refuses the
-           recorded_tests sweep and any cell whose settings match a recorded test cell, so nobody can look at
-           the answer before the tests are fixed.
-  report   200 replications and 95% intervals (--reps 800 for the one declared rerun). Refused while the report
-           still awaits approval. Writes probe/results/gate_model.json unless --out says otherwise, and adds the
-           recorded test verdicts and W0 computed from the results by verdicts() below.
+           Until the report is approved, smoke also refuses --out for any recorded test cell.
+  explore  50 replications. Needs an explicit --out that is not the canonical results file. Until the report is
+           approved, explore refuses the recorded_tests sweep and any cell whose settings match a recorded test cell
+           (the horizon, the warm up and the hand off are ignored in that match), so nobody can look at the answer
+           before the tests are fixed. probe/gate_model.py --settings applies the same match.
+  report   200 replications and 95% intervals. Refused unless the report holds a positive approval line in a
+           committed file (see approval_problem). Refused for any seed but the recorded one. Writes
+           probe/results/gate_model.json and never overwrites a file. The one declared rerun is
+           --reps 800 --rerun RTn: it runs only the cells of that test, only if the earlier result shows that test
+           straddling a threshold, and writes its own file next to the first.
 
 Commands
   python3 probe/gate_sweeps.py --list
   python3 probe/gate_sweeps.py --sweep e3_tight_caps --mode smoke
-  python3 probe/gate_sweeps.py --all --mode report            (only after approval)
+  python3 probe/gate_sweeps.py --numbers [--write]   print, or refresh in the report, the table of recorded numbers
+  python3 probe/gate_sweeps.py --approval-line       print the line Sagar pastes into the report to approve
+  python3 probe/gate_sweeps.py --all --mode report    (only after approval)
 
 Choices that the design leaves open, made here and flagged for Sagar
   * Plan capacity is the success chance of the base plant, 0.80. A capacity error scales every station's success
@@ -32,6 +40,7 @@ Choices that the design leaves open, made here and flagged for Sagar
     stays 0.20, and moves the planner's figure instead: plan capacity = 0.80 / (1 + error). Only ratios to true
     capacity matter to rates and caps, so "plan" separates capacity error from variability. The recorded tests use
     "plan". Every record lists the capacity and SCV of its plant.
+  * The recorded tests size every cap from the planner's figure, the same wrong figure that sets the push rate.
   * "The bottleneck at each station" is read as three variants of the three station line, with Station 1, 2 or 3 at 0.70,
     plus the balanced five station line.
   * Fixed rate release is even paced unless a cell says random. The course robustness sweep runs both, since the
@@ -42,9 +51,12 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import datetime
+import hashlib
 import json
 import math
 import os
+import re
+import subprocess
 import sys
 from dataclasses import dataclass, field
 
@@ -57,34 +69,58 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS_DIR = os.path.join(HERE, "results")
 CANONICAL_OUT = os.path.join(RESULTS_DIR, "gate_model.json")
 REPORT_DOC = os.path.join(HERE, "..", "docs", "gate_report.md")
+RECORDED_PATH = os.path.join(HERE, "recorded_tests.json")
 DRAFT_MARKER = "DRAFT, awaiting Sagar's approval"
+APPROVED_LINE = re.compile(r"^\*\*Status: APPROVED by Sagar on (\d{4}-\d{2}-\d{2}), "
+                           r"recorded_tests\.json sha256 ([0-9a-f]{16})\*\*[ \t]*$", re.M)
+NUMBERS_START, NUMBERS_END = "<!-- numbers:start -->", "<!-- numbers:end -->"
 
 PLAN = 0.80
 BOTTLENECK = 0.70
-BASE_SEED = 20261110
 HAND_OFFS = ("literal", "none")
 FIXED_CAPS = (7, 12)
 ERRORS_5 = [round(-0.20 + 0.05 * i, 2) for i in range(9)]   # -20% to +20% in 5% steps
 ERROR_MODES = ("success", "plan")
-# The recorded tests (docs/gate_report.md). Fixed once Sagar approves the report.
-RT = {"K": 4,                       # headroom cards above W0
-      "OUTPUT_FRACTION": 0.90,      # RT1: CONWIP output over the ceiling output
-      "BACKLOG_GROWTH_MAX": 0.005,  # RT1: jobs per round, where orders are below true capacity
-      "WIP_RATIO_MAX": 0.70,        # RT2: CONWIP floor WIP over push floor WIP
-      "BINDING_MIN": 0.50,          # RT2: share of rounds an order is held outside, else the cap does not bind
-      "CUSTOMER_RATIO_MIN": 1.10,   # RT3: CONWIP customer wait over release on arrival
-      "THROUGHPUT_RATIO_MIN": 1.03,  # RT4: CONWIP throughput over push at plan
-      "ROBUSTNESS_RATIO_MIN": 3.0,  # RT5: extra floor WIP from a 20% high rate over a 20% high cap
-      "BASELINE_GAP_MIN": 0.10}     # RT6: push at plan against release on arrival
-RT_ORDERS_BELOW = (0.90, 0.95)      # orders over true capacity: stable cells, a bounded backlog is possible
-RT_ORDERS_STANDING = 1.0            # orders equal true capacity: a standing backlog
-RT_ERRORS = (0.05, 0.10, 0.20)      # planner's figure is below true capacity by this factor, at orders 1.0
-RT_ERRORS_RT4 = (0.10, 0.20)
-RT_ERRORS_HIGH = (-0.05, -0.10, -0.20)  # planner's figure above true capacity: analytic
-COURSE_RATE, COURSE_ERROR = 0.776, 0.20  # the course's best rate over capacity, and its 20% either way
-BOOT_RESAMPLES, BOOT_SEED = 2000, 20261110
+
+
+def load_recorded(path=RECORDED_PATH):
+    """The recorded tests' numbers and cells, from probe/recorded_tests.json. Raises ValueError if a key is missing."""
+    with open(path, encoding="utf-8") as fh:
+        rec = json.load(fh)
+    need = {"seed", "replications", "rerun_replications", "horizon", "warmup", "bootstrap_resamples", "bootstrap_seed",
+            "thresholds", "cells"}
+    thr = {"K", "OUTPUT_FRACTION", "BACKLOG_GROWTH_MAX", "WIP_RATIO_MAX", "OUTPUT_MATCH_MIN", "BINDING_MIN",
+           "CUSTOMER_RATIO_MIN", "CAPTURE_MIN", "BASELINE_GAP_MIN"}
+    cells = {"patterns", "decides", "orders_stable", "orders_standing", "errors_low_plan", "errors_capture",
+             "error_boundary", "errors_high_plan", "cap_curve_max", "analytic_caps", "course_rate", "course_error"}
+    for name, want, have in (("file", need, rec), ("thresholds", thr, rec.get("thresholds", {})),
+                             ("cells", cells, rec.get("cells", {}))):
+        if set(want) - set(have):
+            raise ValueError(f"recorded_tests.json {name} is missing {sorted(set(want) - set(have))}")
+    if rec["cells"]["decides"] not in rec["cells"]["patterns"]:
+        raise ValueError("recorded_tests.json: decides must be one of the patterns")
+    return rec
+
+
+REC = load_recorded()
+BASE_SEED = REC["seed"]
+RT = REC["thresholds"]                              # thresholds and K (docs/gate_report.md, "Numbers in force")
+RT_PATTERNS = tuple(REC["cells"]["patterns"])
+RT_DECIDES = REC["cells"]["decides"]
+RT_ORDERS_BELOW = tuple(REC["cells"]["orders_stable"])   # orders over true capacity: a bounded backlog is possible
+RT_ORDERS_STANDING = REC["cells"]["orders_standing"]     # orders equal true capacity: a standing backlog
+RT_ERRORS = tuple(REC["cells"]["errors_low_plan"])       # planner's figure is below true capacity by this factor
+RT_ERRORS_CAPTURE = tuple(REC["cells"]["errors_capture"])
+RT_ERROR_BOUNDARY = REC["cells"]["error_boundary"]
+RT_ERRORS_HIGH = tuple(REC["cells"]["errors_high_plan"])  # planner's figure above true capacity: analytic
+RT_CAP_CURVE_MAX = REC["cells"]["cap_curve_max"]
+RT_ANALYTIC_CAPS = tuple(REC["cells"]["analytic_caps"])
+COURSE_RATE, COURSE_ERROR = REC["cells"]["course_rate"], REC["cells"]["course_error"]
+BOOT_RESAMPLES, BOOT_SEED = REC["bootstrap_resamples"], REC["bootstrap_seed"]
+RT_TESTS = ("RT1", "RT2", "RT3", "RT4", "RT5", "RT6")
+RT_DECIDED = ("RT1", "RT2", "RT3", "RT4", "RT6")          # RT5 is reported only
 MODES = {
-    "report": {"reps": 200, "horizon": None, "warmup": None, "max_cells": None},
+    "report": {"reps": REC["replications"], "horizon": None, "warmup": None, "max_cells": None},
     "explore": {"reps": 50, "horizon": None, "warmup": None, "max_cells": None},
     "smoke": {"reps": 4, "horizon": 400, "warmup": 100, "max_cells": 2},
 }
@@ -322,7 +358,8 @@ def raw_time(hand_off, capacities=(PLAN, PLAN, PLAN), ks=(1, 1, 1)):
 
 def w0(order_rate, hand_off, capacities=(PLAN, PLAN, PLAN)):
     """Tightest workable cap: order rate times raw release to ship time, rounded up to a whole card. Little's Law
-    with no variability, so it is a floor and not a recommendation."""
+    with no variability, so it is a floor and not a recommendation. capacities is what the person sizing the cap
+    believes each station can do: true capacity when the planner is right, the planner's figure when it is not."""
     return int(math.ceil(round(order_rate * raw_time(hand_off, capacities), 9)))
 
 
@@ -331,7 +368,8 @@ def headroom_cap(order_rate, hand_off, k=None, capacities=(PLAN, PLAN, PLAN)):
 
 
 def w0_from_record(rec):
-    """W0 from a result record's own settings, so the number in the report is computed from the data's settings."""
+    """W0 from a result record's own settings (true capacity), so the number in the report is computed from the
+    data's settings."""
     st = rec["settings"]
     caps = st["capacity"] if isinstance(st["capacity"], (list, tuple)) else [st["capacity"]] * st["stations"]
     return w0(st["order_rate"], st["hand_off"], tuple(caps))
@@ -342,48 +380,83 @@ def high_orders(e):
     return 1 / (1 + e)
 
 
+def plan_figure(e):
+    """The planner's figure for each station's capacity when the planner's error is e (true capacity is PLAN)."""
+    return PLAN / (1 + e)
+
+
+def cell_caps(hand_off, k=None):
+    """The headroom cap of each cell that uses one, as {(u, e): cap}. Both methods get the same information.
+    Stable cells (u below 1): the planner is right, so the cap is sized from true capacity and e is None.
+    Standing backlog cells (u = 1) with a planner's error e: the cap is sized from the planner's figure, the very
+    figure that sets the push rate there."""
+    out = {}
+    for u in RT_ORDERS_BELOW:
+        out[(u, None)] = headroom_cap(u * PLAN, hand_off, k)
+    for e in RT_ERRORS:
+        out[(RT_ORDERS_STANDING, e)] = headroom_cap(RT_ORDERS_STANDING * PLAN, hand_off, k, (plan_figure(e),) * 3)
+    return out
+
+
+def course_caps(hand_off, k=None):
+    """The cap the course framing starts from, and the cap 20% above it (rounded to a whole card). The start is the
+    headroom cap sized from the planner's figure at the course's error. Returns (cap, cap above, step as a fraction)."""
+    base = headroom_cap(RT_ORDERS_STANDING * PLAN, hand_off, k, (plan_figure(COURSE_ERROR),) * 3)
+    hi = round_cap(base * (1 + COURSE_ERROR))
+    return base, hi, hi / base - 1
+
+
+def cap_curve_max():
+    """Largest cap in the CONWIP curves: the file's value, raised if a headroom cap would not fit under it."""
+    most = max([RT_CAP_CURVE_MAX] + [c for h in HAND_OFFS for c in cell_caps(h).values()]
+               + [course_caps(h)[1] for h in HAND_OFFS])
+    return int(most)
+
+
 def rt_cell(label, u, pattern, mfields, e=None, rate_over_capacity=None):
     """One recorded test cell. The plant is always the base plant at true capacity 0.80, SCV 0.20. u is the order
     rate over true capacity. e is the planner's error: the plan figure is 0.80 / (1 + e)."""
-    f = {"orders": pattern, "orders_over_capacity": u}
+    f = {"orders": pattern, "orders_over_capacity": round(u, 6)}
     if e is not None:
-        f.update(error=e, plan_capacity=round(PLAN / (1 + e), 6), load_at_plan=round(u * (1 + e), 6))
+        f.update(error=e, plan_capacity=round(plan_figure(e), 6), load_at_plan=round(u * (1 + e), 6))
     if rate_over_capacity is not None:
         f["rate_over_capacity"] = rate_over_capacity
-    c = cell("recorded_tests", label, f, stations=3, capacity=PLAN, order_rate=u * PLAN, order_pattern=pattern, **mfields)
+    c = cell("recorded_tests", label, f, stations=3, capacity=PLAN, order_rate=u * PLAN, order_pattern=pattern,
+             horizon=REC["horizon"], warmup=REC["warmup"], **mfields)
     c.extra["keep_reps"] = True
     return c
 
 
 def sweep_recorded_tests():
-    """Cells for the recorded tests in docs/gate_report.md. Changes only when Sagar changes the tests.
-    Base plant, true capacity 0.80, SCV 0.20, in every cell. Orders over true capacity u. For steady orders (decides)
-    and random orders (sensitivity):
-      * CONWIP caps 1 to 20 and release on arrival at u = 0.90, 0.95 (stable) and 1.0 (standing backlog)
-      * at u = 1.0, push at the plan figure and push at 0.9 times it, for errors +5, +10, +20% (decide) and 0 (boundary,
-        the planner is right, push equals release on arrival)
-      * orders at the planner's figure when that figure is above true capacity, errors -5, -10, -20%, so orders are
-        1.053, 1.111 and 1.25 of true capacity (analytic: the floor and the backlog grow by subtraction). Push at plan
-        equals release on arrival there. Cells: push at plan, release on arrival, and CONWIP with 7 and 10 cards
-      * at u = 1.0, push at 0.621, 0.776 and 0.931 of true capacity, the course's best rate and 20% either way
+    """Cells for the recorded tests in docs/gate_report.md, built from probe/recorded_tests.json. Changes only when
+    Sagar changes that file. Base plant, true capacity 0.80, SCV 0.20, in every cell. Orders over true capacity u.
+    For steady orders (decides) and random orders (sensitivity):
+      * CONWIP caps 1 to the largest needed and release on arrival at the stable u and at u = 1 (standing backlog)
+      * at u = 1, push at the plan figure and push at 0.9 times it, for the errors (decide) and the boundary error 0
+        (the planner is right, push equals release on arrival)
+      * orders at the planner's figure when that figure is above true capacity, so orders are above true capacity
+        (analytic: the floor and the backlog grow by subtraction). Push at plan equals release on arrival there.
+        Cells: push at plan, release on arrival, and CONWIP with the analytic caps
+      * at u = 1, push at the course's rate and 20% either way (RT5, reported)
     Per replication values are kept, since the report's intervals for ratios come from resampling replications."""
     cells = []
-    for pattern in ("steady", "random"):
+    caps = range(1, cap_curve_max() + 1)
+    for pattern in RT_PATTERNS:
         for u in RT_ORDERS_BELOW + (RT_ORDERS_STANDING,):
-            for w in range(1, 21):
+            for w in caps:
                 cells.append(rt_cell(f"conwip_{w}", u, pattern, dict(method="conwip", cap=w)))
             cells.append(rt_cell("arrival", u, pattern, dict(method="arrival")))
         u = RT_ORDERS_STANDING
-        for e in RT_ERRORS + (0.0,):
-            plan_cap = PLAN / (1 + e)
-            cells.append(rt_cell("push_plan", u, pattern, dict(method="push", release_rate=plan_cap), e=e))
+        for e in RT_ERRORS + (RT_ERROR_BOUNDARY,):
+            rate = plan_figure(e)
+            cells.append(rt_cell("push_plan", u, pattern, dict(method="push", release_rate=rate), e=e))
             if e > 0:
-                cells.append(rt_cell("push_margin", u, pattern, dict(method="push", release_rate=0.9 * plan_cap), e=e))
+                cells.append(rt_cell("push_margin", u, pattern, dict(method="push", release_rate=0.9 * rate), e=e))
         for e in RT_ERRORS_HIGH:
             uh = high_orders(e)
-            cells.append(rt_cell("push_plan", uh, pattern, dict(method="push", release_rate=PLAN / (1 + e)), e=e))
+            cells.append(rt_cell("push_plan", uh, pattern, dict(method="push", release_rate=plan_figure(e)), e=e))
             cells.append(rt_cell("arrival", uh, pattern, dict(method="arrival")))
-            for w in (7, 10):
+            for w in RT_ANALYTIC_CAPS:
                 cells.append(rt_cell(f"conwip_{w}", uh, pattern, dict(method="conwip", cap=w)))
         for x in (-COURSE_ERROR, 0.0, COURSE_ERROR):
             r = round(COURSE_RATE * (1 + x), 6)
@@ -511,20 +584,69 @@ def ratio_ci(num, den):
     return boot_ci(lambda a, b: a.mean(axis=1) / b.mean(axis=1), num, den)
 
 
+def _r6(x):
+    return None if x is None else round(float(x), 6)
+
+
+def _key(pattern, hand_off, label, u=None, e=None, rr=None):
+    """The identity of one recorded test cell in a result file."""
+    return (pattern, hand_off, label, _r6(u), e, _r6(rr))
+
+
 def _index(records):
     idx = {}
     for r in records:
         if r.get("sweep") != "recorded_tests":
             continue
         f = r["factors"]
-        key = (f["orders"], f["hand_off"], f["method_label"], f.get("orders_over_capacity"), f.get("error"),
-               f.get("rate_over_capacity"))
-        idx[key] = r
+        idx[_key(f["orders"], f["hand_off"], f["method_label"], f.get("orders_over_capacity"), f.get("error"),
+                 f.get("rate_over_capacity"))] = r
     return idx
 
 
 def _reps(rec, name):
     return np.asarray(rec["rep_values"][name], dtype=float)
+
+
+def sweep_keys(pattern, hand_off):
+    """Every cell of the recorded_tests sweep for one order pattern and hand off value. The full required list."""
+    out = set()
+    for c in sweep_recorded_tests():
+        f = c.factors
+        if f["orders"] == pattern:
+            out.add(_key(pattern, hand_off, f["method_label"], f.get("orders_over_capacity"), f.get("error"),
+                         f.get("rate_over_capacity")))
+    return out
+
+
+def needed_keys(test, pattern, hand_off, k=None):
+    """The cells one test reads. A rerun of a test runs exactly these, and a verdict needs all of them."""
+    caps = cell_caps(hand_off, k)
+    K = lambda label, u=None, e=None, rr=None: _key(pattern, hand_off, label, u, e, rr)  # noqa: E731
+    keys = set()
+    if test == "RT1":
+        for u, _ in caps:
+            keys |= {K(f"conwip_{w}", u) for w in range(1, cap_curve_max() + 1)}
+    elif test == "RT2":
+        for e in RT_ERRORS:
+            keys |= {K(f"conwip_{caps[(RT_ORDERS_STANDING, e)]}", RT_ORDERS_STANDING), K("push_plan", RT_ORDERS_STANDING, e)}
+    elif test == "RT3":
+        for u in RT_ORDERS_BELOW:
+            keys |= {K(f"conwip_{caps[(u, None)]}", u), K("arrival", u)}
+    elif test == "RT4":
+        for e in RT_ERRORS_CAPTURE:
+            keys |= {K(f"conwip_{caps[(RT_ORDERS_STANDING, e)]}", RT_ORDERS_STANDING), K("push_plan", RT_ORDERS_STANDING, e)}
+    elif test == "RT5":
+        base, hi, _ = course_caps(hand_off, k)
+        keys |= {K(f"conwip_{base}", RT_ORDERS_STANDING), K(f"conwip_{hi}", RT_ORDERS_STANDING),
+                 K("push_rate", RT_ORDERS_STANDING, None, COURSE_RATE),
+                 K("push_rate", RT_ORDERS_STANDING, None, COURSE_RATE * (1 + COURSE_ERROR))}
+    elif test == "RT6":
+        for e in RT_ERRORS:
+            keys |= {K("push_plan", RT_ORDERS_STANDING, e), K("arrival", RT_ORDERS_STANDING)}
+    else:
+        raise ValueError(f"unknown test {test}")
+    return keys
 
 
 def _ci_cell(name, est, lo, hi, thr, side):
@@ -534,97 +656,225 @@ def _ci_cell(name, est, lo, hi, thr, side):
             "straddles": bool(lo < thr < hi)}
 
 
-def verdicts(records, t=None):
-    """W0 and the verdicts of RT1 to RT6, per order pattern and hand off, from records of the recorded_tests sweep.
-    Steady orders decide. Random orders are reported as a sensitivity. Nothing here is a result until it is run on
-    real records. probe/test_gate_model.py exercises it on made up records only."""
+def _missing(name, labels):
+    """A required cell that is not in the records. It counts, and it fails the test."""
+    return {"cell": name, "missing": sorted(labels), "met": False, "counted": True, "straddles": False}
+
+
+def _cname(u, e=None):
+    return f"u={u}" + ("" if e is None else f" e={e}")
+
+
+def _cap_check(rec, ceiling, bounded, t):
+    """Does a CONWIP cap hold the output, and where a bound is possible (orders below true capacity), the backlog?
+    Output: the lower end of the interval of throughput over the ceiling output is at least OUTPUT_FRACTION.
+    Backlog: the upper end of the interval of the growth per round is at most BACKLOG_GROWTH_MAX. At orders equal
+    to true capacity no cap can hold the backlog (growth is orders minus output), so only output is checked there."""
+    m, lo, hi = mean_ci(_reps(rec, "throughput") / ceiling)
+    gmean, glo, ghi = mean_ci(_reps(rec, "backlog_growth"))
+    bound = t["BACKLOG_GROWTH_MAX"]
+    out_met = bool(lo >= t["OUTPUT_FRACTION"])
+    growth_ok = bool(ghi <= bound) if bounded else True
+    growth_straddles = bool(bounded and glo < bound < ghi)
+    implied = 1 - bound / ceiling   # the output fraction the growth bound alone asks for
+    return {"estimate": m, "lo": lo, "hi": hi, "threshold": t["OUTPUT_FRACTION"], "side": "ge",
+            "output_met": out_met, "growth_ok": growth_ok, "met": bool(out_met and growth_ok),
+            "straddles": bool((lo < t["OUTPUT_FRACTION"] < hi) or growth_straddles),
+            "backlog_growth": {"mean": gmean, "lo": glo, "hi": ghi, "bound": bound if bounded else None},
+            "output_fraction_asked_by_growth_bound": implied if bounded else None,
+            "decided_by": ("growth bound" if bounded and implied > t["OUTPUT_FRACTION"] else "output fraction")}
+
+
+def _integrity(records):
+    """Problems with the records as a set: other seed, horizon or warm up than the recorded ones, mixed or unknown
+    replication counts, or per replication values that do not match the replication count."""
+    rr = [r for r in records if r.get("sweep") == "recorded_tests"]
+    problems = []
+    reps = {r.get("replications") for r in rr}
+    if rr and (len(reps) != 1 or not reps <= {REC["replications"], REC["rerun_replications"]}):
+        problems.append(f"replication counts {sorted(map(str, reps))} are not one of the recorded counts")
+    for r in rr:
+        st = r.get("settings", {})
+        if r.get("seed") != REC["seed"]:
+            problems.append(f"{r.get('cell')}: seed {r.get('seed')} is not the recorded seed")
+        if st.get("horizon") != REC["horizon"] or st.get("warmup") != REC["warmup"]:
+            problems.append(f"{r.get('cell')}: horizon or warm up differs from the recorded ones")
+        if len(r.get("rep_values", {}).get("throughput", [])) != r.get("replications"):
+            problems.append(f"{r.get('cell')}: per replication values do not match the replication count")
+    return problems[:10] + ([f"... and {len(problems) - 10} more"] if len(problems) > 10 else [])
+
+
+def verdicts(records, t=None, only=None):
+    """W0, the headroom caps and the verdicts of RT1 to RT6, per order pattern and hand off, from records of the
+    recorded_tests sweep. Steady orders decide. Random orders are reported as a sensitivity. A required cell that is
+    missing fails its test and go. `only` names one test (a declared rerun): just that test is computed, from just its
+    cells, and go is not computed. Nothing here is a result until it is run on real records.
+    probe/test_gate_model.py exercises it on made up records only."""
     t = dict(RT, **(t or {}))
+    if only is not None and only not in RT_TESTS:
+        raise ValueError(f"unknown test {only}")
+    want = (only,) if only else RT_TESTS
     idx = _index(records)
-    out = {"thresholds": t, "decides": "steady", "patterns": {}}
-    patterns = sorted({k[0] for k in idx})
-    for pat in patterns:
+    out = {"thresholds": t, "decides": RT_DECIDES, "only": only, "integrity": _integrity(records), "patterns": {}}
+    for pat in RT_PATTERNS:
+        if pat != RT_DECIDES and not any(k[0] == pat for k in idx):
+            continue
         po = out["patterns"][pat] = {}
         for h in HAND_OFFS:
-            g = lambda label, u=None, e=None, rr=None: idx.get((pat, h, label, u, e, rr))  # noqa: E731
-            res = {"w0": {}, "headroom_cap": {}, "RT1": [], "RT2": [], "RT3": [], "RT4": [], "RT5": [], "RT6": [],
-                   "smallest_cap_reaching_output": {}, "analytic_A2": []}
-            for u in RT_ORDERS_BELOW + (RT_ORDERS_STANDING,):
-                lam = u * PLAN
-                W0, cap = w0(lam, h), headroom_cap(lam, h, t["K"])
-                res["w0"][u], res["headroom_cap"][u] = W0, cap
-                ceiling = min(lam, PLAN)
-                cur = [(w, g(f"conwip_{w}", u)) for w in range(1, 21)]
-                reach = [w for w, r in cur if r is not None and r["metrics"]["throughput"]["mean"] >= t["OUTPUT_FRACTION"] * ceiling]
-                res["smallest_cap_reaching_output"][u] = {"cap": min(reach) if reach else None,
-                                                          "cards_above_w0": (min(reach) - W0) if reach else None}
-                rec = g(f"conwip_{cap}", u)
-                if rec is None:
-                    continue
-                # RT1: output over the ceiling, and a bounded backlog where one is possible (orders below capacity)
-                m, lo, hi = mean_ci(_reps(rec, "throughput") / ceiling)
-                c1 = _ci_cell(f"u={u}", m, lo, hi, t["OUTPUT_FRACTION"], "ge")
-                gm_, glo, ghi = mean_ci(_reps(rec, "backlog_growth"))
-                c1["backlog_growth"] = {"mean": gm_, "hi": ghi, "bound": t["BACKLOG_GROWTH_MAX"] if u < 1 else None}
-                c1["growth_ok"] = bool(ghi <= t["BACKLOG_GROWTH_MAX"]) if u < 1 else True
-                c1["met"] = bool(c1["met"] and c1["growth_ok"])
-                res["RT1"].append(c1)
-                if u < 1:
-                    # RT3: customer wait, CONWIP over release on arrival, counted only where the backlog is bounded
-                    arr = g("arrival", u)
-                    if arr is not None:
-                        est, lo, hi = ratio_ci(_reps(rec, "customer_wait"), _reps(arr, "customer_wait"))
-                        c3 = _ci_cell(f"u={u}", est, lo, hi, t["CUSTOMER_RATIO_MIN"], "ge")
-                        c3["counted"] = c1["growth_ok"]
-                        res["RT3"].append(c3)
-                    continue
-                held = float(_reps(rec, "held_fraction").mean())
-                binding = held >= t["BINDING_MIN"]
-                for e in RT_ERRORS:
-                    push = g("push_plan", u, e)
-                    if push is None:
-                        continue
-                    est, lo, hi = ratio_ci(_reps(rec, "floor_wip"), _reps(push, "floor_wip"))
-                    c2 = _ci_cell(f"e={e}", est, lo, hi, t["WIP_RATIO_MAX"], "le")
-                    c2.update(counted=binding, held_fraction=held)
-                    res["RT2"].append(c2)
-                    if e in RT_ERRORS_RT4:
-                        est, lo, hi = ratio_ci(_reps(rec, "throughput"), _reps(push, "throughput"))
-                        res["RT4"].append(_ci_cell(f"e={e}", est, lo, hi, t["THROUGHPUT_RATIO_MIN"], "ge"))
-                    arr = g("arrival", u)
-                    if arr is not None:
-                        est, lo, hi = ratio_ci(_reps(push, "floor_wip"), _reps(arr, "floor_wip"))
-                        c6 = {"cell": f"e={e}", "estimate": est, "lo": lo, "hi": hi,
-                              "met": bool((lo > 1 or hi < 1) and abs(est - 1) >= t["BASELINE_GAP_MIN"])}
-                        res["RT6"].append(c6)
-                # RT5: the course's framing, rate error against cap error, standing backlog
-                ref = round(COURSE_RATE, 6)
-                hi_rate = round(COURSE_RATE * (1 + COURSE_ERROR), 6)
-                p_ref, p_hi = g("push_rate", u, None, ref), g("push_rate", u, None, hi_rate)
-                c_ref, c_hi = g(f"conwip_{cap}", u), g(f"conwip_{round_cap(cap * (1 + COURSE_ERROR))}", u)
-                if None not in (p_ref, p_hi, c_ref, c_hi) and c_hi is not c_ref:
-                    dp = _reps(p_hi, "floor_wip") - _reps(p_ref, "floor_wip")
-                    dc = _reps(c_hi, "floor_wip") - _reps(c_ref, "floor_wip")
-                    est, lo, hi = boot_ci(lambda a, b: a.mean(axis=1) / b.mean(axis=1), dp, dc)
-                    c5 = _ci_cell("rate +20% against cap +20%", est, lo, hi, t["ROBUSTNESS_RATIO_MIN"], "ge")
-                    c5.update(extra_floor_wip_from_rate=float(dp.mean()), extra_floor_wip_from_cap=float(dc.mean()))
-                    res["RT5"].append(c5)
-            for e in RT_ERRORS_HIGH:  # A2 check (analytic, not evidence): orders above true capacity grow by subtraction
-                uh = high_orders(e)
-                push, arr = g("push_plan", uh, e), g("arrival", uh)
-                if push is not None and arr is not None:
-                    res["analytic_A2"].append({
-                        "error": e, "orders_over_capacity": uh, "predicted_growth": uh * PLAN - PLAN,
-                        "push_floor_growth": mean_ci(_reps(push, "floor_growth"))[0],
-                        "arrival_floor_growth": mean_ci(_reps(arr, "floor_growth"))[0]})
-            po[h] = res
-    steady = out["patterns"].get("steady", {})
-    def all_met(key):
-        cells = [c for h in HAND_OFFS if h in steady for c in steady[h][key] if c.get("counted", True)]
-        return bool(cells) and all(c["met"] for c in cells) and all(
-            any(c.get("counted", True) for c in steady[h][key]) for h in HAND_OFFS if h in steady)
-    out["summary"] = {k: all_met(k) for k in ("RT1", "RT2", "RT3", "RT4", "RT5", "RT6")} if steady else {}
-    out["go"] = bool(out["summary"] and out["summary"]["RT1"] and out["summary"]["RT2"])
+            po[h] = _verdict_one(idx, pat, h, t, want)
+    decides = out["patterns"][RT_DECIDES]
+    out["complete"] = bool(not out["integrity"] and not any(decides[h]["missing"] for h in HAND_OFFS))
+
+    def decided(key):
+        for h in HAND_OFFS:
+            counted = [c for c in decides[h][key] if c.get("counted", True)]
+            if not counted or not all(c["met"] for c in counted):
+                return False
+        return True
+
+    def straddling(key):
+        return any(c.get("straddles") and c.get("counted", True) for h in HAND_OFFS for c in decides[h][key])
+
+    keys = [k for k in RT_DECIDED if k in want]
+    out["summary"] = {k: bool(out["complete"] and decided(k)) for k in keys}
+    out["straddles"] = {k: bool(straddling(k)) for k in keys}
+    out["go"] = None if only else bool(out["summary"]["RT1"] and out["summary"]["RT2"] and out["complete"])
     return out
+
+
+def _verdict_one(idx, pat, h, t, want):
+    """Everything computed for one order pattern and one hand off value."""
+    g = lambda label, u=None, e=None, rr=None: idx.get(_key(pat, h, label, u, e, rr))  # noqa: E731
+    caps = cell_caps(h, t["K"])
+    required = set()
+    for k in want:
+        required |= needed_keys(k, pat, h, t["K"])
+    if want == RT_TESTS:
+        required |= sweep_keys(pat, h)
+    res = {"missing": sorted(f"{k[2]} u={k[3]} e={k[4]} rate={k[5]}" for k in required if k not in idx),
+           "cells": {}, "RT1": [], "RT2": [], "RT3": [], "RT4": [], "RT5": [], "RT6": [],
+           "smallest_cap_meeting_rt1": {}, "analytic_A2": []}
+    for (u, e), cap in caps.items():
+        planner = (plan_figure(e),) * 3 if e is not None else (PLAN,) * 3
+        res["cells"][_cname(u, e)] = {"w0_from_planner_figure": w0(u * PLAN, h, planner), "cap": cap,
+                                      "w0_true": w0(u * PLAN, h)}
+    chk = {}
+    for (u, e), cap in caps.items():
+        if "RT1" in want or ("RT3" in want and u < 1):
+            rec = g(f"conwip_{cap}", u)
+            chk[(u, e)] = None if rec is None else _cap_check(rec, min(u * PLAN, PLAN), u < 1, t)
+    if "RT1" in want:
+        for (u, e), cap in caps.items():
+            c = chk[(u, e)]
+            res["RT1"].append(_missing(_cname(u, e), [f"conwip_{cap}"]) if c is None else dict(c, cell=_cname(u, e), cap=cap))
+        for u in dict.fromkeys(u for u, _ in caps):
+            ceiling = min(u * PLAN, PLAN)
+            reach = [w for w in range(1, cap_curve_max() + 1)
+                     if g(f"conwip_{w}", u) is not None and _cap_check(g(f"conwip_{w}", u), ceiling, u < 1, t)["met"]]
+            small = min(reach) if reach else None
+            res["smallest_cap_meeting_rt1"][f"u={u}"] = {
+                "cap": small, "uses_growth_bound": u < 1,
+                "cards_above_w0_true": None if small is None else small - w0(u * PLAN, h),
+                "cards_above_w0_from_planner_figure": {
+                    str(e): None if small is None else small - res["cells"][_cname(u, e)]["w0_from_planner_figure"]
+                    for (uu, e) in caps if uu == u}}
+    if "RT2" in want:
+        u = RT_ORDERS_STANDING
+        for e in RT_ERRORS:
+            cap = caps[(u, e)]
+            rec, push = g(f"conwip_{cap}", u), g("push_plan", u, e)
+            if rec is None or push is None:
+                res["RT2"].append(_missing(f"e={e}", [x for x, r in ((f"conwip_{cap}", rec), ("push_plan", push)) if r is None]))
+                continue
+            est, lo, hi = ratio_ci(_reps(rec, "floor_wip"), _reps(push, "floor_wip"))
+            c2 = _ci_cell(f"e={e}", est, lo, hi, t["WIP_RATIO_MAX"], "le")
+            te, tlo, thi = ratio_ci(_reps(rec, "throughput"), _reps(push, "throughput"))
+            out_cell = _ci_cell("output match", te, tlo, thi, t["OUTPUT_MATCH_MIN"], "ge")
+            held = float(_reps(rec, "held_fraction").mean())
+            need_wip = cap / t["WIP_RATIO_MAX"]
+            cw, clo, chi = ratio_ci(_reps(rec, "customer_wait"), _reps(push, "customer_wait"))
+            c2.update(cap=cap, counted=bool(held >= t["BINDING_MIN"]), held_fraction=held,
+                      wip_met=c2["met"], output_match=out_cell, met=bool(c2["met"] and out_cell["met"]),
+                      straddles=bool(c2["straddles"] or out_cell["straddles"]),
+                      conwip_floor_wip=float(_reps(rec, "floor_wip").mean()), push_floor_wip=float(_reps(push, "floor_wip").mean()),
+                      push_floor_wip_needed=need_wip, push_floor_time_needed=need_wip * (1 + e) / PLAN,
+                      push_floor_time=float(_reps(push, "floor_cycle_time").mean()),
+                      reported_customer_wait_ratio_against_push={"estimate": cw, "lo": clo, "hi": chi,
+                                                                 "note": "reported only, depends on the horizon where a backlog grows"})
+            res["RT2"].append(c2)
+    if "RT3" in want:
+        for u in RT_ORDERS_BELOW:
+            cap = caps[(u, None)]
+            rec, arr, c1 = g(f"conwip_{cap}", u), g("arrival", u), chk.get((u, None))
+            if rec is None or arr is None:
+                res["RT3"].append(_missing(f"u={u}", [x for x, r in ((f"conwip_{cap}", rec), ("arrival", arr)) if r is None]))
+                continue
+            est, lo, hi = ratio_ci(_reps(rec, "customer_wait"), _reps(arr, "customer_wait"))
+            c3 = _ci_cell(f"u={u}", est, lo, hi, t["CUSTOMER_RATIO_MIN"], "ge")
+            c3["counted"] = c1["growth_ok"]   # where the backlog grows, wait depends on the horizon, so no count
+            res["RT3"].append(c3)
+    if "RT4" in want:
+        u, ceiling = RT_ORDERS_STANDING, min(RT_ORDERS_STANDING * PLAN, PLAN)
+        for e in RT_ERRORS_CAPTURE:
+            cap = caps[(u, e)]
+            rec, push = g(f"conwip_{cap}", u), g("push_plan", u, e)
+            if rec is None or push is None:
+                res["RT4"].append(_missing(f"e={e}", [x for x, r in ((f"conwip_{cap}", rec), ("push_plan", push)) if r is None]))
+                continue
+            est, lo, hi = boot_ci(lambda a, b: (a.mean(axis=1) - b.mean(axis=1)) / (ceiling - b.mean(axis=1)),
+                                  _reps(rec, "throughput"), _reps(push, "throughput"))
+            c4 = _ci_cell(f"e={e}", est, lo, hi, t["CAPTURE_MIN"], "ge")
+            c4.update(cap=cap, push_throughput=float(_reps(push, "throughput").mean()), ceiling=ceiling,
+                      conwip_throughput=float(_reps(rec, "throughput").mean()))
+            res["RT4"].append(c4)
+    if "RT5" in want:
+        u = RT_ORDERS_STANDING
+        base, hi_cap, step = course_caps(h, t["K"])
+        p_ref, p_hi = g("push_rate", u, None, COURSE_RATE), g("push_rate", u, None, COURSE_RATE * (1 + COURSE_ERROR))
+        c_ref, c_hi = g(f"conwip_{base}", u), g(f"conwip_{hi_cap}", u)
+        name = "rate +20% against cap step"
+        if None in (p_ref, p_hi, c_ref, c_hi):
+            res["RT5"].append(_missing(name, [n for n, r in (("push_rate ref", p_ref), ("push_rate hi", p_hi),
+                                                             (f"conwip_{base}", c_ref), (f"conwip_{hi_cap}", c_hi)) if r is None]))
+        elif hi_cap == base:
+            res["RT5"].append({"cell": name, "reported_only": True, "counted": True, "met": False, "straddles": False,
+                               "note": "the cap does not change by a whole card, so there is no cap step to compare"})
+        else:
+            dp = _reps(p_hi, "floor_wip") - _reps(p_ref, "floor_wip")
+            dc = _reps(c_hi, "floor_wip") - _reps(c_ref, "floor_wip")
+            est, lo, hi = boot_ci(lambda a, b: a.mean(axis=1) / b.mean(axis=1), dp, dc)
+            scale = step / COURSE_ERROR   # per percent of change in the control, since the cap step is not exactly 20%
+            res["RT5"].append({"cell": name, "reported_only": True, "cap": base, "cap_above": hi_cap, "cap_step": step,
+                               "rate_step": COURSE_ERROR, "extra_floor_wip_from_rate": float(dp.mean()),
+                               "extra_floor_wip_from_cap": float(dc.mean()), "ratio": [est, lo, hi],
+                               "ratio_per_percent_of_control_change": [est * scale, lo * scale, hi * scale]})
+    if "RT6" in want:
+        u = RT_ORDERS_STANDING
+        for e in RT_ERRORS:
+            push, arr = g("push_plan", u, e), g("arrival", u)
+            if push is None or arr is None:
+                res["RT6"].append(_missing(f"e={e}", [x for x, r in (("push_plan", push), ("arrival", arr)) if r is None]))
+                continue
+            est, lo, hi = ratio_ci(_reps(push, "floor_wip"), _reps(arr, "floor_wip"))
+            gap = t["BASELINE_GAP_MIN"]
+            agm, aglo, aghi = mean_ci(_reps(arr, "floor_growth"))
+            pgm, pglo, pghi = mean_ci(_reps(push, "floor_growth"))
+            res["RT6"].append({"cell": f"e={e}", "estimate": est, "lo": lo, "hi": hi, "threshold": [1 - gap, 1 + gap],
+                               "met": bool(lo >= 1 + gap or hi <= 1 - gap),
+                               "straddles": bool(lo < 1 + gap < hi or lo < 1 - gap < hi),
+                               "arrival_floor_growth": {"mean": agm, "lo": aglo, "hi": aghi},
+                               "push_floor_growth": {"mean": pgm, "lo": pglo, "hi": pghi},
+                               "arrival_level_depends_on_horizon": bool(aglo > 0)})
+    if "RT1" in want or want == RT_TESTS:
+        for e in RT_ERRORS_HIGH:  # A2 check (analytic, not evidence): orders above true capacity grow by subtraction
+            uh = high_orders(e)
+            push, arr = g("push_plan", uh, e), g("arrival", uh)
+            if push is not None and arr is not None:
+                res["analytic_A2"].append({
+                    "error": e, "orders_over_capacity": uh, "predicted_growth": uh * PLAN - PLAN,
+                    "push_floor_growth": mean_ci(_reps(push, "floor_growth"))[0],
+                    "arrival_floor_growth": mean_ci(_reps(arr, "floor_growth"))[0]})
+    return res
 
 
 # ----------------------------------------------------------------------------------------------------------
@@ -669,90 +919,246 @@ def _refuse(msg):
     sys.exit(2)
 
 
-def draft_pending(path=None):
-    """True while the report still says the recorded tests await approval (or cannot be read)."""
+# ----------------------------------------------------------------------------------------------------------
+# The approval guard
+# ----------------------------------------------------------------------------------------------------------
+
+def _git(args, cwd):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False)
+
+
+def recorded_hash(data):
+    """The first 16 hex digits of the sha256 of the bytes of probe/recorded_tests.json. The approval line carries it."""
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def approval_problem(report=None, recorded=None):
+    """None when the recorded tests are approved, otherwise the reason they are not. This fails closed. Approved means
+    all of these hold, checked with git and not with the working files alone:
+      * the report is committed, and the committed copy (HEAD) holds exactly one positive approval line,
+        '**Status: APPROVED by Sagar on YYYY-MM-DD, recorded_tests.json sha256 <16 hex digits>**',
+        and no longer holds the draft marker;
+      * the committed recorded_tests.json has that hash;
+      * neither file has an uncommitted change, so what runs is what was approved.
+    Anything else, including git being unavailable, an unreadable file or an edit that only deletes the draft marker,
+    is a refusal. The guard cannot tell who wrote the approval line. Only Sagar adds it."""
+    report = os.path.abspath(report or REPORT_DOC)
+    recorded = os.path.abspath(recorded or RECORDED_PATH)
     try:
-        return DRAFT_MARKER in open(path or REPORT_DOC, encoding="utf-8").read()
-    except OSError:
-        return True
+        for path in (report, recorded):
+            if not os.path.isfile(path):
+                return f"{path} cannot be read"
+        shown = {}
+        for path in (report, recorded):
+            r = _git(["show", f"HEAD:./{os.path.basename(path)}"], os.path.dirname(path))
+            if r.returncode != 0:
+                return f"git cannot show a committed copy of {os.path.basename(path)}, so it is not approved"
+            shown[path] = r.stdout
+        text = shown[report].decode("utf-8")
+        if DRAFT_MARKER in text:
+            return "the committed report still says it awaits Sagar's approval"
+        found = APPROVED_LINE.findall(text)
+        if len(found) != 1:
+            return "the committed report has no single positive approval line from Sagar"
+        if recorded_hash(shown[recorded]) != found[0][1]:
+            return "the approval line's hash is not the hash of the committed recorded_tests.json"
+        st = _git(["status", "--porcelain", "--untracked-files=all", "--", report, recorded], os.path.dirname(report))
+        if st.returncode != 0:
+            return "git cannot report the state of the report and recorded_tests.json"
+        if st.stdout.strip():
+            return "the report or recorded_tests.json has uncommitted changes since the approval"
+    except (OSError, UnicodeDecodeError, subprocess.SubprocessError) as exc:
+        return f"the approval could not be checked ({exc})"
+    return None
+
+
+def approval_line(today=None):
+    """The line Sagar pastes into the report in place of the status line, for the file as it is now."""
+    with open(RECORDED_PATH, "rb") as fh:
+        h = recorded_hash(fh.read())
+    return f"**Status: APPROVED by Sagar on {today or datetime.date.today().isoformat()}, recorded_tests.json sha256 {h}**"
+
+
+def draft_pending(path=None, recorded=None):
+    """True unless the recorded tests are approved. Kept as a boolean for callers."""
+    return approval_problem(path, recorded) is not None
+
+
+def _sig(cfg):
+    """The settings of a cell without its horizon, warm up and hand off, rounded so float noise cannot hide a match.
+    A shorter run of a recorded cell, or one under the other hand off, shows the same answer, so it counts as a match."""
+    r = lambda x: tuple(round(v, 6) for v in x) if isinstance(x, (tuple, list)) else (  # noqa: E731
+        round(x, 6) if isinstance(x, float) else x)
+    return (cfg.method, cfg.stations, r(cfg.capacity), r(cfg.k), cfg.cap, cfg.cards, r(cfg.order_rate), cfg.order_pattern,
+            r(cfg.release_rate), cfg.release_pattern, cfg.replan_every, cfg.outages, cfg.plant_version)
 
 
 def recorded_signatures():
-    """Settings (as text, without the hand off) of every recorded test cell, so no other sweep can quietly
-    run the same cells before approval."""
-    return {repr(c.cfg.with_(hand_off="literal")) for c in SWEEPS["recorded_tests"]()}
+    """Settings of every recorded test cell, so no other route can quietly run the same cells before approval."""
+    return {_sig(c.cfg) for c in SWEEPS["recorded_tests"]()}
 
 
-def check_allowed(names, mode, pending=None, cells_by_sweep=None):
-    """Returns a reason to refuse, or None. Before approval, explore and report refuse the recorded_tests sweep
-    and any cell whose settings match a recorded test cell."""
-    pending = draft_pending() if pending is None else pending
-    if mode == "smoke" or not pending:
+def settings_refusal(cfg, pending=None):
+    """Used by `python3 probe/gate_model.py --settings`. A reason to refuse a single run, or None."""
+    pending = (approval_problem() is not None) if pending is None else pending
+    if pending and _sig(cfg) in recorded_signatures():
+        return "these settings match a recorded test cell, so they cannot run before Sagar approves the report"
+    return None
+
+
+def check_allowed(names, mode, pending=None, cells_by_sweep=None, out=None):
+    """Returns a reason to refuse, or None. Before approval: report mode is refused. Explore refuses the
+    recorded_tests sweep and any cell whose settings match a recorded test cell. Smoke prints nothing, but it is
+    refused the same way when it is asked to write a file with --out."""
+    pending = (approval_problem() is not None) if pending is None else pending
+    if not pending or (mode == "smoke" and not out):
         return None
     if mode == "report":
-        return "docs/gate_report.md still awaits Sagar's approval of the recorded tests, so no reporting run"
+        return "docs/gate_report.md has no committed approval line from Sagar yet, so no reporting run"
+    where = "explore mode" if mode == "explore" else "smoke mode with --out"
     if "recorded_tests" in names:
-        return "the recorded_tests sweep cannot run in explore mode until Sagar approves the recorded tests"
+        return f"the recorded_tests sweep cannot run in {where} until Sagar approves the recorded tests"
     sig = recorded_signatures()
     for name in names:
         cells = cells_by_sweep[name] if cells_by_sweep else build(name, mode)
         for c in cells:
-            if repr(c.cfg.with_(hand_off="literal")) in sig:
-                return f"cell {c.name} has the settings of a recorded test cell, so it cannot run before approval"
+            if _sig(c.cfg) in sig:
+                return f"cell {c.name} has the settings of a recorded test cell, so it cannot run in {where} before approval"
     return None
+
+
+# ----------------------------------------------------------------------------------------------------------
+# The table of recorded numbers that the report quotes
+# ----------------------------------------------------------------------------------------------------------
+
+def numbers_table():
+    """Markdown table of every number in probe/recorded_tests.json, flattened. The report quotes it between markers."""
+    rows = []
+
+    def walk(prefix, x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if not k.startswith("_"):
+                    walk(f"{prefix}.{k}" if prefix else k, v)
+        else:
+            text = ", ".join(str(v) for v in x) if isinstance(x, list) else str(x)
+            rows.append((prefix, re.sub(r"(?<![\w.])-(?=\d)", "minus ", text)))   # words, so the report has no minus signs
+    walk("", REC)
+    body = "\n".join(f"| {k} | {v} |" for k, v in rows)
+    return f"{NUMBERS_START}\n| Name in recorded_tests.json | Value |\n| --- | --- |\n{body}\n{NUMBERS_END}"
+
+
+def sync_numbers(report=None):
+    """Rewrite the table in the report from the file. Returns True if the report changed."""
+    path = report or REPORT_DOC
+    text = open(path, encoding="utf-8").read()
+    a, b = text.index(NUMBERS_START), text.index(NUMBERS_END) + len(NUMBERS_END)
+    new = text[:a] + numbers_table() + text[b:]
+    if new != text:
+        open(path, "w", encoding="utf-8").write(new)
+    return new != text
+
+
+def rerun_cells(test):
+    """The recorded_tests cells one test reads, steady orders only (random orders never decide), both hand offs."""
+    out = []
+    for c in build("recorded_tests", "report"):
+        h = c.factors["hand_off"]
+        if c.factors["orders"] != RT_DECIDES:
+            continue
+        k = _key(RT_DECIDES, h, c.factors["method_label"], c.factors.get("orders_over_capacity"),
+                 c.factors.get("error"), c.factors.get("rate_over_capacity"))
+        if k in needed_keys(test, RT_DECIDES, h):
+            out.append(c)
+    return out
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Gate sweeps. See the module docstring.")
     ap.add_argument("--list", action="store_true", help="list the sweeps and their cell counts")
+    ap.add_argument("--numbers", action="store_true", help="print the table of recorded numbers (--write refreshes the report)")
+    ap.add_argument("--write", action="store_true", help="with --numbers: rewrite the table inside docs/gate_report.md")
+    ap.add_argument("--approval-line", action="store_true", help="print the approval line for the report as it stands")
     ap.add_argument("--sweep", action="append", choices=sorted(SWEEPS), help="a sweep to run, may repeat")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--mode", choices=sorted(MODES), default="smoke")
     ap.add_argument("--seed", type=int, default=BASE_SEED)
-    ap.add_argument("--reps", type=int, choices=(200, 800), help="report mode only: 800 is the one declared rerun")
-    ap.add_argument("--out", help="JSON path. Report mode defaults to probe/results/gate_model.json")
+    ap.add_argument("--reps", type=int, choices=(REC["replications"], REC["rerun_replications"]),
+                    help="report mode only: the larger count is the one declared rerun and needs --rerun")
+    ap.add_argument("--rerun", choices=RT_DECIDED + ("RT5",),
+                    help="the one declared rerun of a single test that straddled its threshold, with the larger count")
+    ap.add_argument("--out", help="JSON path. Report mode defaults to probe/results/gate_model.json and never overwrites")
     a = ap.parse_args(argv)
     command = "python3 probe/gate_sweeps.py " + " ".join(argv if argv is not None else sys.argv[1:])
 
+    if a.numbers:
+        if a.write:
+            print("report table refreshed" if sync_numbers() else "report table already matches")
+        else:
+            print(numbers_table())
+        return
+    if a.approval_line:
+        print(approval_line())
+        return
     if a.list:
         for name in SWEEPS:
             print(f"{name:22s} {len(build(name, 'report')):5d} cells (both hand off values)  {(SWEEPS[name].__doc__ or '').strip().splitlines()[0]}")
         return
+    if a.rerun:
+        a.mode, a.sweep = "report", ["recorded_tests"]
+        if a.reps != REC["rerun_replications"]:
+            _refuse(f"a rerun is --reps {REC['rerun_replications']}")
     names = list(SWEEPS) if a.all else (a.sweep or [])
     if not names:
         _refuse("name a sweep with --sweep, or use --all or --list")
     if a.reps and a.mode != "report":
         _refuse("--reps is for report mode only")
-    reason = check_allowed(names, a.mode)
+    if a.mode == "report":
+        if a.seed != REC["seed"]:
+            _refuse(f"report mode uses the recorded seed {REC['seed']} and no other")
+        if a.reps == REC["rerun_replications"] and not a.rerun:
+            _refuse("the larger replication count is only for the declared rerun of one test, with --rerun")
+    reason = check_allowed(names, a.mode, out=a.out)
     if reason:
         _refuse(reason)
     out = a.out
     canonical = out is not None and os.path.abspath(out) == os.path.abspath(CANONICAL_OUT)
+    reps = a.reps or MODES[a.mode]["reps"]
     if a.mode == "smoke":
         if out and os.path.abspath(out).startswith(os.path.abspath(RESULTS_DIR)):
             _refuse("smoke runs must not be written under probe/results")
     elif a.mode == "explore":
         if not out or canonical:
             _refuse("exploration needs an explicit --out that is not the canonical results file")
+    elif a.rerun:
+        if not os.path.isfile(CANONICAL_OUT):
+            _refuse("a rerun needs the first report result, which is not there")
+        first = json.load(open(CANONICAL_OUT, encoding="utf-8")).get("verdicts", {})
+        if not first.get("straddles", {}).get(a.rerun):
+            _refuse(f"the first result does not show {a.rerun} straddling a threshold, so it has no rerun")
+        out = out or os.path.join(RESULTS_DIR, f"gate_model_rerun_{a.rerun}_{reps}.json")
+        if os.path.abspath(out) == os.path.abspath(CANONICAL_OUT):
+            _refuse("a rerun never overwrites the first result")
     else:
         out = out or CANONICAL_OUT
-    reps = a.reps or MODES[a.mode]["reps"]
+    if a.mode == "report" and out and os.path.exists(out):
+        _refuse(f"{out} already exists, and a report run never overwrites earlier results")
 
     cache, records = {}, []
-    for name in names:
-        for c in build(name, a.mode):
-            records.append(run_cell(c, a.mode, a.seed, cache, reps))
-            if a.mode == "smoke":
-                print(f"ok {c.name}")  # no numbers in smoke mode
+    todo = [(name, c) for name in names for c in (rerun_cells(a.rerun) if a.rerun else build(name, a.mode))]
+    for name, c in todo:
+        records.append(run_cell(c, a.mode, a.seed, cache, reps))
+        if a.mode == "smoke":
+            print(f"ok {c.name}")  # no numbers in smoke mode
     if out:
         payload = {"command": command, "mode": a.mode, "smoke": a.mode == "smoke", "seed": a.seed,
-                   "replications": reps,
+                   "replications": reps, "rerun": a.rerun,
                    "generated_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                    "cells": records}
         if a.mode == "report" and "recorded_tests" in names:
-            payload["verdicts"] = verdicts(records)
+            payload["verdicts"] = verdicts(records, only=a.rerun)
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-        with open(out, "w", encoding="utf-8") as fh:
+        with open(out, "x" if a.mode == "report" else "w", encoding="utf-8") as fh:
             json.dump(payload, fh, indent=1)
         print("wrote", out)
 

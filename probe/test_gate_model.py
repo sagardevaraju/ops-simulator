@@ -737,8 +737,13 @@ def test_each_word_of_the_key_changes_the_value():
         changed = list(base)
         changed[i] += 1
         assert int(gm.keyed_value(*changed)) != v0, i
-    # and the plant version only enters through the key (a fix to a rule does not change machine luck)
-    assert int(gm.keyed_value(1, 5, 0, 0, 0, 1, 1)) == int(gm.keyed_value(1, 5, 0, 0, 0, 1, 1))
+    # and the plant version is word 0 of the key, so a fix to a rule that leaves the version alone leaves machine luck alone
+    assert int(gm.keyed_value(2, 5, 0, 0, 0, 1, 1)) != int(gm.keyed_value(1, 5, 0, 0, 0, 1, 1))
+    cfg = Config(method="conwip", cap=4, order_rate=0.7, order_pattern="random", horizon=200, warmup=50)
+    assert simulate(cfg, seed=4, reps=2, keep_history=True).history["arr"].tolist() == \
+        simulate(cfg, seed=4, reps=2, keep_history=True).history["arr"].tolist()
+    assert simulate(cfg.with_(plant_version=2), seed=4, reps=2, keep_history=True).history["arr"].tolist() != \
+        simulate(cfg, seed=4, reps=2, keep_history=True).history["arr"].tolist()
 
 
 # ----------------------------------------------------------------------------------------------------------
@@ -796,10 +801,14 @@ def test_unfinished_orders_use_the_wait_convention_and_include_floor_jobs():
     r = simulate(cfg, reps=1, keep_history=True)
     ref = _reference_metrics(cfg, _explicit(cfg, 0, 0))
     assert r.mean("unfinished_orders") == ref["unfinished_orders"] > 200
-    assert abs(r.mean("unfinished_age_max") - ref["unfinished_age_max"]) < 1e-12 and ref["unfinished_age_max"] == 299 - 0 or True
+    assert abs(r.mean("unfinished_age_max") - ref["unfinished_age_max"]) < 1e-12
     assert abs(r.mean("unfinished_age_mean") - ref["unfinished_age_mean"]) < 1e-9
-    # the oldest unfinished order arrived long ago, and no unfinished order can have an age beyond the run
-    assert 0 < r.mean("unfinished_age_max") <= 299
+    # By hand: 2 orders arrive every round, 600 in 300 rounds, and jobs ship in order, so with N shipped the oldest
+    # unfinished order is job N. It arrived in round N // 2, and its age at the end of round 299 is 299 - N // 2.
+    # (The old check compared the age to 299, which is the age of an order that arrived in round 0, and was disabled.)
+    shipped = 600 - r.mean("unfinished_orders")
+    assert r.mean("unfinished_age_max") == 299 - shipped // 2, (shipped, r.mean("unfinished_age_max"))
+    assert r.mean("unfinished_age_max") < 299
 
 
 def test_growth_rates_run_from_the_warm_up_to_the_last_round():
@@ -978,7 +987,7 @@ def test_error_modes_separate_capacity_from_variability():
 
 
 def test_w0_and_the_headroom_cap_by_hand():
-    """W0 = order rate x raw time, rounded up. Raw time 6.75 literal (3 / 0.8 + 3) and 3.75 none."""
+    """W0 = order rate x raw time, rounded up. Raw time 6.75 literal (3 / 0.8 + 3) and 3.75 none, with the true capacity."""
     assert abs(gs.raw_time("literal") - 6.75) < 1e-12 and abs(gs.raw_time("none") - 3.75) < 1e-12
     want = {(0.90, "literal"): 5, (0.95, "literal"): 6, (1.00, "literal"): 6,    # 4.86, 5.13, 5.40
             (0.90, "none"): 3, (0.95, "none"): 3, (1.00, "none"): 3}              # 2.70, 2.85, 3.00 (exactly 3)
@@ -994,13 +1003,125 @@ def test_w0_and_the_headroom_cap_by_hand():
     assert gs.w0(1.0, "literal", (1.0, 1.0, 1.0)) == 6 and gs.w0(1.0, "none", (1.0, 1.0, 1.0)) == 3
 
 
+def test_the_cap_is_sized_from_the_same_wrong_figure_as_the_push_rate():
+    """Blocker 2. At orders 0.80 the planner's figure for each station is 0.80 / (1 + e) and the raw time the planner
+    believes is 3 / figure (none) or 3 / figure + 3 (literal). By hand, W0 = order rate x that, rounded up:
+      e = 5%:  figure 0.7619, none 3.9375 x 0.8 = 3.15 -> 4, literal 6.9375 x 0.8 = 5.55 -> 6
+      e = 10%: figure 0.7273, none 4.125 x 0.8 = 3.30 -> 4, literal 7.125 x 0.8 = 5.70 -> 6
+      e = 20%: figure 0.6667, none 4.5 x 0.8 = 3.60 -> 4, literal 7.5 x 0.8 = 6.00 -> 6 (exactly 6)
+    The true plant gives 3 (none, exactly 3.00) and 6 (literal, 5.40), so the planner's none cap is one card larger."""
+    by_hand = {(0.05, "none"): 4, (0.10, "none"): 4, (0.20, "none"): 4,
+               (0.05, "literal"): 6, (0.10, "literal"): 6, (0.20, "literal"): 6}
+    for (e, h), w in by_hand.items():
+        figure = 0.8 / (1 + e)
+        assert gs.w0(0.8, h, (figure,) * 3) == w, (e, h)
+        assert gs.cell_caps(h)[(1.0, e)] == w + 4
+    assert gs.cell_caps("none")[(1.0, 0.05)] == 8 and gs.headroom_cap(0.8, "none") == 7   # larger than the true plant's
+    assert gs.cell_caps("literal")[(1.0, 0.05)] == 10
+    # stable cells: the planner is right, so the cap comes from true capacity
+    assert gs.cell_caps("literal")[(0.9, None)] == 9 and gs.cell_caps("none")[(0.95, None)] == 7
+    # and the very figure that sizes the cap is the push release rate of that error's cell
+    for c in gs.sweep_recorded_tests():
+        f = c.factors
+        if f["method_label"] == "push_plan" and f["orders"] == "steady" and f["error"] in gs.RT_ERRORS:
+            for h in gs.HAND_OFFS:
+                assert gs.headroom_cap(0.8, h, capacities=(c.cfg.release_rate,) * 3) == gs.cell_caps(h)[(1.0, f["error"])]
+
+
+def test_the_requirement_on_push_floor_wip_by_arithmetic():
+    """Item 5. With a backlog the CONWIP floor WIP equals the cap, so RT2 asks of push: floor WIP of at least
+    cap / 0.70, and by Little's Law (push ships at its release rate 0.8 / (1 + e)) a floor time of at least that
+    divided by the rate. By hand: literal cap 10 needs 14.29 jobs, so 18.75, 19.64 and 21.43 rounds at e = 5, 10, 20%.
+    None cap 8 needs 11.43 jobs, so 15.00, 15.71 and 17.14 rounds."""
+    want = {"literal": (10, 14.2857, {0.05: 18.75, 0.10: 19.6429, 0.20: 21.4286}),
+            "none": (8, 11.4286, {0.05: 15.0, 0.10: 15.7143, 0.20: 17.1429})}
+    for h, (cap, jobs, times) in want.items():
+        for e, rounds in times.items():
+            assert gs.cell_caps(h)[(1.0, e)] == cap
+            need = cap / gs.RT["WIP_RATIO_MAX"]
+            assert abs(need - jobs) < 1e-4 and abs(need / (0.8 / (1 + e)) - rounds) < 1e-3, (h, e)
+
+
+def test_with_a_backlog_the_conwip_floor_wip_is_the_cap():
+    """Orders 0.8 a round against a cap of 2, which ships about 0.3 (literal) or 0.5 (none), so an order always waits:
+    after release the floor holds exactly 2 jobs. The cap, and nothing else, sets the CONWIP floor WIP."""
+    for h in ("literal", "none"):
+        r = simulate(Config(method="conwip", cap=2, capacity=0.8, order_rate=0.8, hand_off=h, horizon=1500, warmup=200),
+                     seed=2, reps=3, keep_history=True)
+        floor = np.cumsum(r.history["rel"], axis=0) - np.cumsum(r.history["shp"], axis=0)
+        waiting = np.cumsum(r.history["arr"], axis=0) - np.cumsum(r.history["rel"], axis=0) > 0
+        assert waiting.sum() > 3000 and (floor[waiting] == 2).all(), h
+
+
+def test_recorded_numbers_come_from_the_json_file_only():
+    """Blocker 3. The module takes every threshold, K, the seed, the horizon, the warm up and the cell list from
+    probe/recorded_tests.json. Proof: a copy of the probe folder with a changed file gives different caps, cells,
+    seed and horizon in a fresh Python process."""
+    import json
+    import shutil
+    import subprocess
+    import tempfile
+    assert gs.RT is gs.REC["thresholds"] and gs.BASE_SEED == gs.REC["seed"]
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate_sweeps.py"), encoding="utf-8").read()
+    for token in ("20261110", "0.005", "BINDING_MIN\": 0.5"):
+        assert token not in src, token
+    here = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as d:
+        for name in ("gate_model.py", "gate_sweeps.py", "recorded_tests.json"):
+            shutil.copy(os.path.join(here, name), d)
+        rec = json.load(open(os.path.join(d, "recorded_tests.json")))
+        rec["thresholds"]["K"], rec["seed"], rec["horizon"] = 6, 77, 3000
+        rec["cells"]["errors_low_plan"] = [0.2]
+        rec["cells"]["errors_capture"] = [0.2]
+        json.dump(rec, open(os.path.join(d, "recorded_tests.json"), "w"))
+        code = ("import gate_sweeps as gs; c = gs.sweep_recorded_tests(); "
+                "print(gs.headroom_cap(0.8, 'literal'), gs.BASE_SEED, c[0].cfg.horizon, "
+                "len([x for x in c if x.factors['method_label'] == 'push_margin']))")
+        out = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {d!r}); " + code],
+                             capture_output=True, text=True, check=True).stdout.split()
+    assert out == [str(6 + 6), "77", "3000", "2"], out   # W0 6 + K 6, seed, horizon, 1 margin cell per pattern
+    # a file that lacks a key is refused
+    with tempfile.TemporaryDirectory() as d:
+        bad = dict(gs.REC)
+        bad = {k: v for k, v in bad.items() if k != "seed"}
+        p = os.path.join(d, "r.json")
+        json.dump(bad, open(p, "w"))
+        try:
+            gs.load_recorded(p)
+            raise RuntimeError("a file without a seed was accepted")
+        except ValueError:
+            pass
+
+
+def test_the_report_table_of_numbers_is_the_file():
+    """The report quotes every recorded number in a table that is generated from the file. If the file changes and the
+    report does not, this fails, so the two cannot drift. python3 probe/gate_sweeps.py --numbers --write refreshes it."""
+    text = open(gs.REPORT_DOC, encoding="utf-8").read()
+    a, b = text.index(gs.NUMBERS_START), text.index(gs.NUMBERS_END) + len(gs.NUMBERS_END)
+    assert text[a:b] == gs.numbers_table()
+    assert "recorded_tests.json" in text
+    # sync_numbers repairs a stale table in a copy
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as fh:
+        fh.write("x\n" + gs.NUMBERS_START + "\nstale\n" + gs.NUMBERS_END + "\ny\n")
+    assert gs.sync_numbers(fh.name) and not gs.sync_numbers(fh.name)
+    assert gs.numbers_table() in open(fh.name).read()
+    os.unlink(fh.name)
+
+
 def test_recorded_test_cells_are_what_the_report_says():
     cells = gs.sweep_recorded_tests()
-    assert len(cells) == 2 * (3 * 21 + 3 * 2 + 1 + 3 * 4 + 3)  # per pattern: curves, push at plan and margin, boundary, high, rates
+    nconwip = gs.cap_curve_max()
+    per_pattern = (3 * (nconwip + 1)      # CONWIP curves and release on arrival at u = 0.90, 0.95, 1.00
+                   + 4 + 3                # push at plan for e = 5, 10, 20% and the boundary, push at 0.9 times plan
+                   + 3 * (2 + 2)          # misjudged high: push at plan, arrival, two CONWIP caps
+                   + 3)                   # push at the course's three rates
+    assert len(cells) == 2 * per_pattern and nconwip == 20
     by = lambda **kw: [c for c in cells if all(c.factors.get(k) == v for k, v in kw.items())]  # noqa: E731
     steady = [c for c in cells if c.factors["orders"] == "steady"]
     assert {c.cfg.stations for c in cells} == {3} and {c.cfg.capacity for c in cells} == {(0.8, 0.8, 0.8)}
     assert {round(min(c.cfg.scv()), 9) for c in cells} == {0.2}  # SCV is 0.2 in every cell by construction
+    assert {(c.cfg.horizon, c.cfg.warmup) for c in cells} == {(gs.REC["horizon"], gs.REC["warmup"])}
     for u in (0.9, 0.95, 1.0):
         assert len(by(orders="steady", orders_over_capacity=u, method_label="arrival")) == 1
         assert len([c for c in steady if c.factors["orders_over_capacity"] == u and c.factors["method_label"].startswith("conwip_")]) == 20
@@ -1019,6 +1140,13 @@ def test_recorded_test_cells_are_what_the_report_says():
     assert all(c.extra["keep_reps"] for c in cells)
     # CONWIP and arrival cells do not depend on the planner's error, so they are shared across errors
     assert all("error" not in c.factors for c in cells if c.factors["method_label"].startswith(("conwip", "arrival")))
+    # every cell a test reads is in the sweep, for both hand offs and both patterns, and the full list is the sweep
+    for pat in gs.RT_PATTERNS:
+        for h in gs.HAND_OFFS:
+            full = gs.sweep_keys(pat, h)
+            assert len(full) == per_pattern
+            for rt in gs.RT_TESTS:
+                assert gs.needed_keys(rt, pat, h) <= full, rt
 
 
 def test_every_decisive_push_cell_differs_from_release_on_arrival_by_mechanics():
@@ -1094,108 +1222,552 @@ def test_derived_column_recovery_on_a_made_up_history():
     assert out["peak_floor_wip_above_base"]["n"] == 2
 
 
-def _fake_records(overrides=None, patterns=("steady",)):
+def _noise(n):
+    """Three zero mean patterns within +/- 1, so a ratio of two metrics with different patterns has a real interval."""
+    a = np.linspace(-1, 1, n)
+    out = [a]
+    for freq in (1.3, 0.7):
+        b = np.cos(freq * np.arange(n))
+        out.append((b - b.mean()) / np.abs(b - b.mean()).max())
+    return out
+
+
+def _fake_records(overrides=None, patterns=("steady",), drop=None):
     """Made up records for the recorded_tests sweep. The numbers are invented and say nothing about the plant: they
-    exist to exercise the verdict code, by making a world where every test passes and then breaking one thing."""
+    exist to exercise the verdict code, by making a world where every test passes and then breaking one thing.
+    overrides: {(metric, label, u, e, rate, hand_off): mean}. drop: a function of a cell key that removes the cell."""
     overrides = overrides or {}
-    n = 40
-    base = np.linspace(-1, 1, n)  # a common spread so intervals are tight but not zero
+    n = gs.REC["replications"]
+    na, nb, nc = _noise(n)
 
     def vals(metric, label, u, e, rr, h):
-        cap_head = gs.headroom_cap(u * 0.8, h)
-        mean = {"throughput": 0.8 * u * 0.97, "floor_wip": 9.0, "customer_wait": 12.0, "backlog_growth": 0.0,
-                "floor_growth": 0.0, "held_fraction": 1.0 if u >= 1 else 0.2, "backlog": 2.0, "floor_cycle_time": 10.0}[metric]
-        spread = 0.01 * mean
-        if label.startswith("conwip_"):
-            w = int(label.split("_")[1])
-            if metric == "floor_wip":
-                mean = 0.5 * 9.0 if w == cap_head else (0.5 * 9.0 * 1.2 if w > cap_head else 9.0 * 0.4)
-                if u >= 1 and w > cap_head:
-                    mean = 0.5 * 9.0 + 2.0            # +2 cards cost 2 jobs of floor WIP
-                if u >= 1 and w == cap_head:
-                    mean = 4.5
-            if metric == "customer_wait":
-                mean = 15.0
-            if metric == "throughput":
-                mean = 0.8 * u * (0.95 if w >= cap_head else 0.5) if u < 1 else 0.8 * (0.95 if w >= cap_head else 0.5)
-        elif label == "arrival":
-            if metric == "customer_wait":
-                mean = 12.0
-            if metric == "floor_wip":
-                mean = 12.0
-            if metric == "throughput":
-                mean = 0.8 * u if u < 1 else 0.8
-        elif label.startswith("push"):
-            if metric == "throughput":
-                mean = 0.8 / (1 + e) if label == "push_plan" else 0.7
-            if metric == "floor_wip":
-                mean = 9.0 if label == "push_plan" else 8.0
-                if label == "push_rate":
-                    mean = {0.6208: 3.0, 0.776: 5.0, 0.9312: 17.0}[rr]
-            if metric == "floor_growth" and label == "push_plan" and e < 0:
+        head = {}
+        for (uu, _), cap in gs.cell_caps(h).items():
+            head[uu] = max(head.get(uu, 0), cap)
+        ceiling = min(u * 0.8, 0.8)
+        w = int(label.split("_")[1]) if label.startswith("conwip_") else None
+        mean = {"backlog": 2.0, "floor_cycle_time": 10.0, "backlog_growth": 0.0, "floor_growth": 0.0,
+                "held_fraction": 1.0 if u >= 1 else 0.2}.get(metric)
+        if metric == "throughput":
+            if w is not None:
+                mean = ceiling * (0.97 if (u in head and w >= head[u]) else (0.9 if u not in head else 0.5))
+            elif label == "arrival":
+                mean = ceiling
+            elif label == "push_plan":
+                mean = min(0.8 / (1 + e), 0.8)
+            elif label == "push_margin":
+                mean = 0.7
+            else:
+                mean = rr * 0.8
+        elif metric == "floor_wip":
+            if w is not None:
+                mean = float(w)                   # a binding cap holds exactly w jobs
+            elif label == "arrival":
+                mean = 6.0 if u < 1 else 40.0
+            elif label == "push_plan":
+                mean = 20.0 if e > 0 else 40.0
+            elif label == "push_margin":
+                mean = 8.0
+            else:
+                mean = {0.6208: 3.0, 0.776: 5.0, 0.9312: 17.0}[rr]
+        elif metric == "customer_wait":
+            mean = 15.0 if w is not None else (60.0 if label == "push_plan" and e > 0 else 12.0)
+        elif metric == "floor_growth":
+            if label == "push_plan" and e < 0:
                 mean = 0.8 / (1 + e) - 0.8
+            elif label == "arrival":
+                mean = (u - 1) * 0.8 if u > 1 else (0.01 if u == 1 else 0.0)
         mean = overrides.get((metric, label, u, e, rr, h), mean)
-        return list(np.round(mean + spread * base, 6))
+        pattern = nb if label.startswith("push") else (nc if label == "arrival" else na)
+        return list(np.round(mean + 0.01 * mean * pattern, 6))
 
     recs = []
     for c in gs.sweep_recorded_tests():
         f = c.factors
+        if f["orders"] not in patterns:
+            continue
         for h in ("literal", "none"):
-            if f["orders"] not in patterns:
-                continue
-            ff = dict(f, hand_off=h)
             u, e, rr, lab = f["orders_over_capacity"], f.get("error"), f.get("rate_over_capacity"), f["method_label"]
+            if drop and drop(gs._key(f["orders"], h, lab, u, e, rr)):
+                continue
             rv = {m: vals(m, lab, u, e, rr, h) for m in ("throughput", "floor_wip", "backlog", "floor_cycle_time",
                                                           "customer_wait", "backlog_growth", "floor_growth", "held_fraction")}
-            recs.append({"sweep": "recorded_tests", "cell": c.name + "|" + h, "factors": ff,
-                         "settings": c.cfg.with_(hand_off=h).as_dict(), "rep_values": rv,
-                         "metrics": {"throughput": {"mean": float(np.mean(rv["throughput"]))}}})
+            recs.append({"sweep": "recorded_tests", "cell": c.name + "|" + h, "factors": dict(f, hand_off=h),
+                         "settings": c.cfg.with_(hand_off=h).as_dict(), "seed": gs.REC["seed"], "replications": n,
+                         "rep_values": rv, "metrics": {"throughput": {"mean": float(np.mean(rv["throughput"]))}}})
     return recs
 
 
-def test_verdict_code_on_made_up_records():
+def test_verdicts_in_a_world_built_to_pass():
     v = gs.verdicts(_fake_records())
-    assert v["summary"] == {"RT1": True, "RT2": True, "RT3": True, "RT4": True, "RT5": True, "RT6": True} and v["go"]
-    st = v["patterns"]["steady"]["literal"]
-    assert st["w0"] == {0.9: 5, 0.95: 6, 1.0: 6} and st["headroom_cap"] == {0.9: 9, 0.95: 10, 1.0: 10}
-    assert v["patterns"]["steady"]["none"]["w0"] == {0.9: 3, 0.95: 3, 1.0: 3}
-    assert len(st["RT1"]) == 3 and len(st["RT2"]) == 3 and len(st["RT3"]) == 2 and len(st["RT4"]) == 2 and len(st["RT5"]) == 1
-    assert st["smallest_cap_reaching_output"][1.0]["cap"] == 10 and st["smallest_cap_reaching_output"][1.0]["cards_above_w0"] == 4
-    assert abs(st["RT2"][0]["estimate"] - 0.5) < 0.01 and abs(st["RT5"][0]["estimate"] - 6.0) < 0.2
-    assert len(st["analytic_A2"]) == 3 and all(abs(a["predicted_growth"] - (a["orders_over_capacity"] - 1) * 0.8) < 1e-12 for a in st["analytic_A2"])
+    assert v["summary"] == {"RT1": True, "RT2": True, "RT3": True, "RT4": True, "RT6": True}
+    assert v["go"] is True and v["complete"] and v["integrity"] == [] and not any(v["straddles"].values())
+    assert "RT5" not in v["summary"] and "RT5" not in v["straddles"]       # RT5 is reported only
+    lit, non = v["patterns"]["steady"]["literal"], v["patterns"]["steady"]["none"]
+    assert lit["cells"]["u=0.9"] == {"w0_from_planner_figure": 5, "cap": 9, "w0_true": 5}
+    assert lit["cells"]["u=1.0 e=0.05"] == {"w0_from_planner_figure": 6, "cap": 10, "w0_true": 6}
+    assert non["cells"]["u=1.0 e=0.2"] == {"w0_from_planner_figure": 4, "cap": 8, "w0_true": 3}   # the planner's figure adds a card
+    assert [c["cell"] for c in lit["RT1"]] == ["u=0.9", "u=0.95", "u=1.0 e=0.05", "u=1.0 e=0.1", "u=1.0 e=0.2"]
+    assert [c["cell"] for c in lit["RT2"]] == ["e=0.05", "e=0.1", "e=0.2"] and [c["cell"] for c in lit["RT3"]] == ["u=0.9", "u=0.95"]
+    assert [c["cell"] for c in lit["RT4"]] == ["e=0.1", "e=0.2"] and len(lit["RT5"]) == 1 and len(lit["RT6"]) == 3
+    assert abs(lit["RT2"][0]["estimate"] - 0.5) < 0.01 and abs(non["RT2"][0]["estimate"] - 0.4) < 0.01
+    # the direct answer: in the made up world the headroom cap is the smallest that works
+    small = lit["smallest_cap_meeting_rt1"]
+    assert small["u=0.9"]["cap"] == 9 and small["u=0.9"]["cards_above_w0_true"] == 4 and small["u=1.0"]["cap"] == 10
+    assert small["u=1.0"]["cards_above_w0_from_planner_figure"] == {"0.05": 4, "0.1": 4, "0.2": 4}
+    assert len(lit["analytic_A2"]) == 3 and all(abs(a["predicted_growth"] - (a["orders_over_capacity"] - 1) * 0.8) < 1e-12
+                                                  for a in lit["analytic_A2"])
+    assert all(abs(a["push_floor_growth"] - a["predicted_growth"]) < 1e-3 for a in lit["analytic_A2"])
 
-    # RT1 fails when output is short in one cell, under one hand off only
-    bad = _fake_records({("throughput", "conwip_10", 0.95, None, None, "literal"): 0.8 * 0.95 * 0.80})
-    v = gs.verdicts(bad)
-    assert not v["summary"]["RT1"] and not v["go"] and v["summary"]["RT2"]
-    # a growing backlog fails RT1 where orders are below capacity, and the cell no longer counts for RT3
-    bad = _fake_records({("backlog_growth", "conwip_10", 0.95, None, None, "literal"): 0.02})
-    v = gs.verdicts(bad)
-    st = v["patterns"]["steady"]["literal"]
-    assert not v["summary"]["RT1"] and [c["counted"] for c in st["RT3"]] == [True, False] or \
-        [c["counted"] for c in st["RT3"]] == [False, True]
-    # growth at orders = capacity is reported and does not decide
-    ok = _fake_records({("backlog_growth", "conwip_10", 1.0, None, None, "literal"): 0.05})
-    assert gs.verdicts(ok)["summary"]["RT1"]
-    # RT2: a push WIP that is too low fails it. A cap that does not bind makes the cell analytic, not a fail
-    v = gs.verdicts(_fake_records({("floor_wip", "push_plan", 1.0, 0.2, None, "literal"): 5.5}))
-    assert not v["summary"]["RT2"] and v["summary"]["RT1"] and not v["go"]
-    v = gs.verdicts(_fake_records({("held_fraction", "conwip_10", 1.0, None, None, "literal"): 0.1,
-                                   ("floor_wip", "push_plan", 1.0, 0.2, None, "literal"): 5.5}))
+
+def test_rt2_requires_matched_output_so_a_cap_that_ships_less_cannot_pass():
+    """Blocker 1. A cap that ships 3% less than push at e = 5% and holds half the WIP used to give a go. Now it fails."""
+    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 1.0, None, None, "literal"): 0.74}))
+    c = v["patterns"]["steady"]["literal"]["RT2"][0]          # e = 5%: push ships 0.8 / 1.05 = 0.762, the cap 0.74
+    assert c["cell"] == "e=0.05" and c["wip_met"] is True and c["output_match"]["met"] is False and c["met"] is False
+    assert abs(c["output_match"]["estimate"] - 0.74 / (0.8 / 1.05)) < 1e-3
+    assert v["summary"]["RT1"] is True      # 0.74 is 92.5% of the ceiling, so RT1 alone would have let it through
+    assert v["summary"]["RT2"] is False and v["go"] is False
+    # at the threshold the output cell is flagged as straddling
+    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 1.0, None, None, "literal"): 0.8 / 1.05}))
+    assert v["patterns"]["steady"]["literal"]["RT2"][0]["output_match"]["straddles"] and v["straddles"]["RT2"]
+
+
+def test_rt2_reports_the_push_floor_wip_it_needs_and_a_cap_that_does_not_bind_is_not_counted():
+    v = gs.verdicts(_fake_records())
+    lit = v["patterns"]["steady"]["literal"]["RT2"]
+    assert [c["cap"] for c in lit] == [10, 10, 10]
+    assert all(abs(c["push_floor_wip_needed"] - 10 / 0.7) < 1e-9 for c in lit)
+    assert [round(c["push_floor_time_needed"], 3) for c in lit] == [18.75, 19.643, 21.429]
+    assert all("reported_customer_wait_ratio_against_push" in c for c in lit)
+    assert all(abs(c["reported_customer_wait_ratio_against_push"]["estimate"] - 15.0 / 60.0) < 0.01 for c in lit)
+    v = gs.verdicts(_fake_records({("held_fraction", "conwip_10", 1.0, None, None, "literal"): 0.1}))
     cells = v["patterns"]["steady"]["literal"]["RT2"]
-    assert all(not c["counted"] for c in cells) and not v["summary"]["RT2"]  # nothing counted is not support
-    # RT3 fails when the customer wait is under 10% longer. RT4 when the cap barely beats push. RT5 when WIP moves alike
+    assert all(not c["counted"] for c in cells) and not v["summary"]["RT2"] and not v["go"]   # nothing counted is not support
+    v = gs.verdicts(_fake_records({("floor_wip", "push_plan", 1.0, 0.2, None, "literal"): 11.0}))   # push WIP below 10 / 0.7
+    assert not v["summary"]["RT2"] and v["summary"]["RT1"] and not v["go"]
+
+
+def test_rt1_growth_bound_decides_in_stable_cells_and_not_the_90_percent():
+    """Item 7. In a stable cell the bound of 0.005 jobs a round asks for about 99.3% of the ceiling, so the 90% never
+    decides there. By hand: 1 - 0.005 / 0.72 = 0.9931 at u = 0.90 and 1 - 0.005 / 0.76 = 0.9934 at u = 0.95."""
+    v = gs.verdicts(_fake_records())
+    c9, c95, c10 = v["patterns"]["steady"]["literal"]["RT1"][0], v["patterns"]["steady"]["literal"]["RT1"][1], \
+        v["patterns"]["steady"]["literal"]["RT1"][2]
+    assert abs(c9["output_fraction_asked_by_growth_bound"] - (1 - 0.005 / 0.72)) < 1e-12 and 0.9930 < c9["output_fraction_asked_by_growth_bound"] < 0.9932
+    assert 0.9934 < c95["output_fraction_asked_by_growth_bound"] < 0.9935
+    assert c9["decided_by"] == c95["decided_by"] == "growth bound" and c10["decided_by"] == "output fraction"
+    assert c10["backlog_growth"]["bound"] is None and c9["backlog_growth"]["bound"] == 0.005
+    # output at 95% of the ceiling passes the 90% and still fails RT1 when the backlog grows 0.02 a round
+    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 0.95, None, None, "literal"): 0.95 * 0.76,
+                                   ("backlog_growth", "conwip_10", 0.95, None, None, "literal"): 0.02}))
+    c = v["patterns"]["steady"]["literal"]["RT1"][1]
+    assert c["output_met"] is True and c["growth_ok"] is False and c["met"] is False and not v["summary"]["RT1"]
+    # and the cell no longer counts for RT3, since its wait depends on the horizon
+    assert [c["counted"] for c in v["patterns"]["steady"]["literal"]["RT3"]] == [True, False]
+    assert v["summary"]["RT3"] is True       # only the counted cell decides
+    # growth at orders equal to capacity is reported and does not decide
+    v = gs.verdicts(_fake_records({("backlog_growth", "conwip_10", 1.0, None, None, "literal"): 0.05}))
+    assert v["summary"]["RT1"] and v["patterns"]["steady"]["literal"]["RT1"][2]["backlog_growth"]["mean"] > 0.04
+    # output short at the 90% line fails RT1 in a standing backlog cell
+    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 1.0, None, None, "none"): 0.8 * 0.85,
+                                   ("throughput", "conwip_8", 1.0, None, None, "none"): 0.8 * 0.85}))
+    assert not v["summary"]["RT1"] and not v["go"]
+
+
+def test_the_direct_answer_smallest_cap_also_has_to_satisfy_the_growth_bound():
+    """Item 11. A cap of 9 at u = 0.95 reaches 96% of the ceiling but its backlog grows 0.01 a round, so the smallest
+    cap that works there is 10. Without the growth rule the answer would be 9. At u = 1 there is no growth bound."""
+    w = {("throughput", "conwip_9", 0.95, None, None, "literal"): 0.96 * 0.76,
+         ("backlog_growth", "conwip_9", 0.95, None, None, "literal"): 0.01,
+         ("throughput", "conwip_9", 1.0, None, None, "literal"): 0.96 * 0.8,
+         ("backlog_growth", "conwip_9", 1.0, None, None, "literal"): 0.03}
+    small = gs.verdicts(_fake_records(w))["patterns"]["steady"]["literal"]["smallest_cap_meeting_rt1"]
+    assert small["u=0.95"]["cap"] == 10 and small["u=0.95"]["cards_above_w0_true"] == 4 and small["u=0.95"]["uses_growth_bound"]
+    assert small["u=1.0"]["cap"] == 9 and not small["u=1.0"]["uses_growth_bound"]
+    assert small["u=1.0"]["cards_above_w0_true"] == 3 and small["u=1.0"]["cards_above_w0_from_planner_figure"]["0.05"] == 3
+
+
+def test_rt3_is_one_sentence_about_stable_cells_against_release_on_arrival():
+    """Item 8. RT3 no longer joins a saving at one load to a wait at another. It is a stable cell comparison with release
+    on arrival, and the customer wait against push at plan is reported inside the cells where RT2 measures the saving."""
+    v = gs.verdicts(_fake_records())
+    lit = v["patterns"]["steady"]["literal"]
+    assert [c["cell"] for c in lit["RT3"]] == ["u=0.9", "u=0.95"] and all(abs(c["estimate"] - 15 / 12) < 0.01 for c in lit["RT3"])
+    assert all("reported_customer_wait_ratio_against_push" in c for c in lit["RT2"])
     v = gs.verdicts(_fake_records({("customer_wait", "conwip_10", 0.95, None, None, "none"): 12.5,
                                    ("customer_wait", "conwip_7", 0.95, None, None, "none"): 12.5}))
-    assert not v["summary"]["RT3"] and v["go"]
-    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 1.0, None, None, "literal"): 0.8 * 0.95 * 0.8 / 0.95 * 0.99 / 0.99}))
-    assert v["summary"]["RT4"] in (True, False)  # exercised; value depends on the invented numbers
-    v = gs.verdicts(_fake_records({("floor_wip", "push_rate", 1.0, None, 0.9312, "literal"): 8.0}))
-    assert not v["summary"]["RT5"] and v["go"]
-    # straddling is flagged, and random orders do not decide
-    bad = _fake_records(patterns=("steady", "random"))
-    assert set(gs.verdicts(bad)["patterns"]) == {"steady", "random"}
-    assert gs.verdicts(_fake_records(patterns=("random",)))["go"] is False  # no steady orders, nothing decides
+    assert not v["summary"]["RT3"] and v["go"]          # a failed sub claim does not touch go
+
+
+def test_rt4_every_cell_is_live_because_rt1_and_rt2_do_not_imply_it():
+    """Item 9. The old test (CONWIP output at least 1.03 times push) could not fail at e = 20% once RT1 passed: RT1's
+    floor of 0.72 is 1.08 times 0.667. The new test asks the cap to recover at least half of the capacity the planner
+    missed, (cap output - push output) / (ceiling - push output). By hand, at the floor RT1 allows (0.72) and at the
+    output RT2 asks for (equal to push), the share is below one half in every RT4 cell, so neither test implies it."""
+    assert 0.72 / (0.8 / 1.2) >= 1.03 > 0.72 / (0.8 / 1.1)          # the old test: dead at 20%, live only at 10%
+    for e in gs.RT_ERRORS_CAPTURE:
+        push = 0.8 / (1 + e)
+        assert (0.9 * 0.8 - push) / (0.8 - push) < gs.RT["CAPTURE_MIN"]
+        assert (gs.RT["OUTPUT_MATCH_MIN"] * push - push) / (0.8 - push) < gs.RT["CAPTURE_MIN"]
+    v = gs.verdicts(_fake_records())
+    c10, c20 = v["patterns"]["steady"]["literal"]["RT4"]
+    assert abs(c10["estimate"] - (0.776 - 0.8 / 1.1) / (0.8 - 0.8 / 1.1)) < 0.01 and abs(c20["estimate"] - (0.776 - 0.8 / 1.2) / (0.8 - 0.8 / 1.2)) < 0.01
+    # RT4 can fail alone: push at e = 10% shipping 0.76 leaves the cap only 40% of the gap, and go does not change
+    v = gs.verdicts(_fake_records({("throughput", "push_plan", 1.0, 0.1, None, "literal"): 0.76}))
+    assert v["patterns"]["steady"]["literal"]["RT4"][0]["met"] is False and not v["summary"]["RT4"]
+    assert v["summary"]["RT1"] and v["summary"]["RT2"] and v["go"] is True
+    # a cap that ships only the 90% RT1 asks for fails RT4 in both of its cells, though RT1 is met
+    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 1.0, None, None, "literal"): 0.72 * 1.01}))
+    cells = v["patterns"]["steady"]["literal"]["RT4"]
+    assert [c["met"] for c in cells] == [False, False] and v["patterns"]["steady"]["literal"]["RT1"][4]["met"]
+    # exactly half is a straddle
+    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 1.0, None, None, "literal"): 0.8 / 1.2 + 0.5 * (0.8 - 0.8 / 1.2)}))
+    assert v["straddles"]["RT4"]
+
+
+def test_rt5_is_reported_and_never_decides():
+    """Item 10. Cap steps are exactly 20% (literal, 10 to 12) or 25% (none, 8 to 10), never smaller than the 20% rate
+    step, so the comparison does not favour the cap. The ratio is also given per percent of change in the control.
+    Made up WIP: rate step adds 12 jobs, a 2 card step adds 2, so the ratio is 6 and per percent 6 (literal) or 7.5 (none)."""
+    v = gs.verdicts(_fake_records())
+    lit, non = v["patterns"]["steady"]["literal"]["RT5"][0], v["patterns"]["steady"]["none"]["RT5"][0]
+    assert (lit["cap"], lit["cap_above"], round(lit["cap_step"], 6)) == (10, 12, 0.2)
+    assert (non["cap"], non["cap_above"], round(non["cap_step"], 6)) == (8, 10, 0.25)
+    assert lit["cap_step"] >= lit["rate_step"] - 1e-12 and non["cap_step"] >= non["rate_step"]
+    assert abs(lit["ratio"][0] - 6.0) < 0.1 and abs(lit["ratio_per_percent_of_control_change"][0] - 6.0) < 0.1
+    assert abs(non["ratio"][0] - 6.0) < 0.1 and abs(non["ratio_per_percent_of_control_change"][0] - 7.5) < 0.15
+    assert lit["reported_only"] and "met" not in lit
+    bad = gs.verdicts(_fake_records({("floor_wip", "push_rate", 1.0, None, 0.9312, "literal"): 8.0}))
+    assert bad["go"] is True and bad["summary"] == v["summary"]       # nothing RT5 does changes a verdict
+    assert bad["patterns"]["steady"]["literal"]["RT5"][0]["ratio"][0] < 2
+
+
+def test_rt6_uses_the_whole_interval_and_reports_growth_at_load_1():
+    v = gs.verdicts(_fake_records())
+    c = v["patterns"]["steady"]["literal"]["RT6"][0]
+    assert c["met"] and c["threshold"] == [0.9, 1.1] and abs(c["estimate"] - 0.5) < 0.01
+    assert c["arrival_floor_growth"]["mean"] > 0 and c["arrival_level_depends_on_horizon"] is True
+    assert "mean" in c["push_floor_growth"]
+    # a push floor WIP within 10% of release on arrival fails, and an interval across the line straddles
+    v = gs.verdicts(_fake_records({("floor_wip", "arrival", 1.0, None, None, "literal"): 21.0}))
+    assert not v["summary"]["RT6"] and v["go"]
+    v = gs.verdicts(_fake_records({("floor_wip", "arrival", 1.0, None, None, "literal"): 20.0 / 0.9}))
+    assert v["straddles"]["RT6"] and not v["summary"]["RT6"] and v["go"]
+
+
+def test_missing_cells_fail_the_verdict_and_the_full_cell_list_is_required():
+    """Item 12. Dropping any one cell the sweep builds, even one no test reads, fails go. Dropping a cell a test reads
+    fails that test."""
+    full = gs.verdicts(_fake_records())
+    assert full["go"] is True
+    # a cell that RT1 and RT3 read
+    v = gs.verdicts(_fake_records(drop=lambda k: k == gs._key("steady", "literal", "conwip_10", 0.95)))
+    assert v["go"] is False and v["complete"] is False and not v["summary"]["RT1"] and not v["summary"]["RT3"]
+    assert v["patterns"]["steady"]["literal"]["RT1"][1]["missing"] == ["conwip_10"]
+    assert any("conwip_10" in m for m in v["patterns"]["steady"]["literal"]["missing"])
+    # a cell that no test reads (push at 0.9 times plan) still makes the list incomplete
+    v = gs.verdicts(_fake_records(drop=lambda k: k[2] == "push_margin" and k[1] == "none"))
+    assert v["go"] is False and v["complete"] is False and not any(v["summary"].values())
+    # a missing push cell fails RT2, RT4 and RT6, and a missing release on arrival cell fails RT3 and RT6
+    v = gs.verdicts(_fake_records(drop=lambda k: k[1] == "none" and k[2] == "push_plan" and k[4] == 0.2))
+    assert [c["cell"] for c in v["patterns"]["steady"]["none"]["RT2"] if c.get("missing")] == ["e=0.2"]
+    assert not v["summary"]["RT2"] and not v["summary"]["RT4"] and not v["summary"]["RT6"]
+    v = gs.verdicts(_fake_records(drop=lambda k: k[2] == "arrival" and k[3] == 0.9))
+    assert not v["summary"]["RT3"] and not v["go"]
+    # a whole hand off value, or all steady orders, missing
+    assert gs.verdicts(_fake_records(drop=lambda k: k[1] == "none"))["go"] is False
+    only_random = gs.verdicts(_fake_records(patterns=("random",)))
+    assert only_random["go"] is False and not any(only_random["summary"].values())
+    # missing random cells do not touch go, since random orders never decide
+    v = gs.verdicts(_fake_records(patterns=("steady", "random"), drop=lambda k: k[0] == "random" and k[2] == "arrival"))
+    assert v["go"] is True and set(v["patterns"]) == {"steady", "random"} and v["patterns"]["random"]["literal"]["missing"]
+
+
+def test_straddling_is_flagged_for_every_threshold_a_test_can_cross():
+    """Item 13. The flag covers the output fraction and the growth bound (RT1), the WIP ratio and the output match
+    (RT2), the customer ratio (RT3), the capture share (RT4) and the gap (RT6). Each is made to sit on its threshold."""
+    assert not any(gs.verdicts(_fake_records())["straddles"].values())
+    cases = {
+        "RT1": {("backlog_growth", "conwip_10", 0.95, None, None, "literal"): 0.005},              # growth bound
+        "RT1 output": {("throughput", "conwip_10", 1.0, None, None, "literal"): 0.9 * 0.8},       # 90% of the ceiling
+        "RT2": {("floor_wip", "push_plan", 1.0, 0.2, None, "literal"): 10 / 0.7},                  # 0.70
+        "RT3": {("customer_wait", "conwip_10", 0.95, None, None, "literal"): 1.1 * 12.0},          # 1.10
+        "RT4": {("throughput", "conwip_10", 1.0, None, None, "literal"): 0.8 / 1.2 + 0.5 * (0.8 - 0.8 / 1.2)},
+        "RT6": {("floor_wip", "arrival", 1.0, None, None, "literal"): 20.0 / 1.1},                 # push over arrival 1.10
+    }
+    for name, ov in cases.items():
+        v = gs.verdicts(_fake_records(ov))
+        key = name.split()[0]
+        assert v["straddles"][key] is True, name
+        assert v["summary"][key] is False, name
+        if name == "RT1":
+            c = v["patterns"]["steady"]["literal"]["RT1"][1]
+            assert c["straddles"] and not c["growth_ok"]
+    # a rerun is for a test that straddles: a clear pass or a clear fail is not flagged
+    clear_fail = gs.verdicts(_fake_records({("customer_wait", "conwip_10", 0.95, None, None, "literal"): 13.0}))
+    assert clear_fail["straddles"]["RT3"] is False and clear_fail["summary"]["RT3"] is False
+
+
+def test_records_with_another_seed_horizon_or_replication_count_are_refused_by_the_verdict():
+    recs = _fake_records()
+    recs[3]["seed"] = 1
+    v = gs.verdicts(recs)
+    assert v["integrity"] and "seed" in v["integrity"][0] and not v["go"] and not v["complete"]
+    recs = _fake_records()
+    recs[5]["settings"]["horizon"] = 300
+    assert gs.verdicts(recs)["integrity"] and not gs.verdicts(recs)["go"]
+    recs = _fake_records()
+    for r in recs:
+        r["replications"] = 4
+    assert gs.verdicts(recs)["integrity"] and not gs.verdicts(recs)["go"]
+    recs = _fake_records()
+    recs[0]["rep_values"]["throughput"] = recs[0]["rep_values"]["throughput"][:10]
+    assert gs.verdicts(recs)["integrity"]
+
+
+def test_a_declared_rerun_computes_only_the_named_test_from_only_its_cells():
+    """Item 15. A rerun of RT2 reads the cells RT2 reads and gives RT2 alone. It has no go."""
+    fake = _fake_records()
+    need = {h: gs.needed_keys("RT2", "steady", h) for h in gs.HAND_OFFS}
+    part = [r for r in fake if gs._key(r["factors"]["orders"], r["factors"]["hand_off"], r["factors"]["method_label"],
+                                       r["factors"]["orders_over_capacity"], r["factors"].get("error"),
+                                       r["factors"].get("rate_over_capacity")) in need[r["factors"]["hand_off"]]]
+    assert len(part) == 2 * 4          # per hand off: one cap cell (shared by the three errors) and three push at plan cells
+    v = gs.verdicts(part, only="RT2")
+    assert v["only"] == "RT2" and v["go"] is None and v["summary"] == {"RT2": True} and v["complete"]
+    assert v["patterns"]["steady"]["literal"]["RT1"] == [] and len(v["patterns"]["steady"]["literal"]["RT2"]) == 3
+    assert gs.verdicts(part)["complete"] is False and gs.verdicts(part)["go"] is False     # a full verdict needs every cell
+    short = [r for r in part if not (r["factors"]["method_label"] == "push_plan" and r["factors"]["hand_off"] == "none"
+                                     and r["factors"].get("error") == 0.1)]
+    assert gs.verdicts(short, only="RT2")["summary"] == {"RT2": False}
+    try:
+        gs.verdicts(part, only="RT9")
+        raise RuntimeError("an unknown test was accepted")
+    except ValueError:
+        pass
+    # rerun_cells picks exactly the cells of the test, steady orders, both hand offs
+    cells = gs.rerun_cells("RT2")
+    assert {c.factors["orders"] for c in cells} == {"steady"} and len(cells) == len(part)
+
+
+def _tmp_repo(report_text, recorded_text, commit=True):
+    import subprocess
+    import tempfile
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "docs"))
+    os.makedirs(os.path.join(d, "probe"))
+    paths = (os.path.join(d, "docs", "gate_report.md"), os.path.join(d, "probe", "recorded_tests.json"))
+    for p, t in zip(paths, (report_text, recorded_text)):
+        with open(p, "w") as fh:
+            fh.write(t)
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],  # noqa: E731
+                                    cwd=d, capture_output=True, check=True)
+    git("init", "-q")
+    if commit:
+        git("add", "-A")
+        git("commit", "-q", "-m", "x")
+    return d, paths, git
+
+
+def test_the_approval_guard_fails_closed():
+    """Item 14. Approved means a positive approval line in the committed report, a matching hash of the committed
+    recorded_tests.json, and no uncommitted change to either. Everything else is a refusal."""
+    import shutil
+    import tempfile
+    rec = '{"a": 1}\n'
+    h = gs.recorded_hash(rec.encode())
+    line = f"**Status: APPROVED by Sagar on 2026-11-09, recorded_tests.json sha256 {h}**"
+    good = f"# Gate Report\n\n{line}\n\nBody.\n"
+    draft = f"# Gate Report\n\n**Status: {gs.DRAFT_MARKER}**\n"
+    made = []
+
+    def repo(*a, **k):
+        d, paths, git = _tmp_repo(*a, **k)
+        made.append(d)
+        return d, paths, git
+
+    try:
+        d, (rp, jp), git = repo(good, rec)
+        assert gs.approval_problem(rp, jp) is None and gs.draft_pending(rp, jp) is False                  # the one way in
+        # the draft marker, or no line at all, is refused
+        d, (rp, jp), _ = repo(draft, rec)
+        assert "awaits" in gs.approval_problem(rp, jp)
+        d, (rp, jp), _ = repo("# Gate Report\n\nStatus: reviewed.\n", rec)              # the marker was just deleted
+        assert "no single positive approval line" in gs.approval_problem(rp, jp)
+        d, (rp, jp), _ = repo(f"# R\n\n`{line}`\n", rec)                                  # a mention is not a line
+        assert gs.approval_problem(rp, jp) is not None
+        d, (rp, jp), _ = repo(f"# R\n\n{line}\n\n{line}\n", rec)                          # two lines
+        assert gs.approval_problem(rp, jp) is not None
+        d, (rp, jp), _ = repo(good.replace("APPROVED", "approved"), rec)
+        assert gs.approval_problem(rp, jp) is not None
+        # a wrong hash (the file changed after approval, committed or not)
+        d, (rp, jp), _ = repo(good, '{"a": 2}\n')
+        assert "hash" in gs.approval_problem(rp, jp)
+        # an approval written but not committed
+        d, (rp, jp), _ = repo(good, rec, commit=False)
+        assert "git cannot show" in gs.approval_problem(rp, jp)
+        d, (rp, jp), git = repo(draft, rec)
+        open(rp, "w").write(good)                                                          # edited in place, not committed
+        assert gs.approval_problem(rp, jp) is not None
+        # committed approval, then an uncommitted edit to either file
+        d, (rp, jp), git = repo(good, rec)
+        open(jp, "w").write('{"a": 3}\n')
+        assert "uncommitted" in gs.approval_problem(rp, jp)
+        d, (rp, jp), git = repo(good, rec)
+        open(rp, "a").write("more\n")
+        assert "uncommitted" in gs.approval_problem(rp, jp)
+        # not a repository at all, a missing file, a missing git
+        plain = tempfile.mkdtemp()
+        made.append(plain)
+        os.makedirs(os.path.join(plain, "docs"))
+        open(os.path.join(plain, "docs", "gate_report.md"), "w").write(good)
+        open(os.path.join(plain, "docs", "recorded_tests.json"), "w").write(rec)
+        assert gs.approval_problem(os.path.join(plain, "docs", "gate_report.md"), os.path.join(plain, "docs", "recorded_tests.json")) is not None
+        assert "cannot be read" in gs.approval_problem(os.path.join(plain, "nope.md"), jp)
+        from unittest import mock
+        d, (rp, jp), _ = repo(good, rec)
+        with mock.patch.object(gs.subprocess, "run", side_effect=FileNotFoundError("git")):
+            assert gs.approval_problem(rp, jp) is not None
+    finally:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+    # the line Sagar pastes has the form the guard accepts
+    pasted = gs.approval_line("2026-11-09")
+    assert gs.APPROVED_LINE.fullmatch(pasted) and pasted.endswith(f"sha256 {gs.recorded_hash(open(gs.RECORDED_PATH, 'rb').read())}**")
+
+
+def test_explore_smoke_and_report_refuse_before_approval():
+    names = ["recorded_tests"]
+    assert "recorded_tests" in gs.check_allowed(names, "explore", pending=True)
+    assert gs.check_allowed(names, "explore", pending=False) is None
+    assert gs.check_allowed(["e1_slack"], "report", pending=True) is not None and gs.check_allowed(["e1_slack"], "report", pending=False) is None
+    # a sweep that would run recorded test cells under another name is refused too
+    for n in ("e3_tight_caps", "e1_slack", "e2b_steady_scv"):
+        assert "recorded test cell" in gs.check_allowed([n], "explore", pending=True), n
+    assert gs.check_allowed(["e6_kanban", "course_robustness", "lumpy_release", "other_lines", "scv_at_fixed_capacity"],
+                            "explore", pending=True) is None
+    assert "recorded test cell" in gs.check_allowed(["e5_outage"], "explore", pending=True)  # its no outage controls match
+    # smoke prints no numbers, so it runs. With --out it writes numbers, so it is refused for recorded cells
+    assert gs.check_allowed(names, "smoke", pending=True) is None
+    assert gs.check_allowed(["e3_tight_caps"], "smoke", pending=True) is None
+    assert "recorded_tests" in gs.check_allowed(names, "smoke", pending=True, out="/tmp/x.json")
+    assert "recorded test cell" in gs.check_allowed(["e3_tight_caps"], "smoke", pending=True, out="/tmp/x.json")
+    assert gs.check_allowed(["e6_kanban"], "smoke", pending=True, out="/tmp/x.json") is None
+    assert gs.check_allowed(names, "smoke", pending=False, out="/tmp/x.json") is None
+    # the end to end command line refuses with exit code 2, whatever the real state of the report
+    import contextlib
+    import io
+    from unittest import mock
+    with mock.patch.object(gs, "approval_problem", return_value="not approved"):
+        for argv in (["--sweep", "recorded_tests", "--mode", "explore", "--out", "/tmp/never_written.json"],
+                     ["--sweep", "recorded_tests", "--mode", "smoke", "--out", "/tmp/never_written.json"],
+                     ["--sweep", "e3_tight_caps", "--mode", "report"]):
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    gs.main(argv)
+                raise RuntimeError(f"{argv} ran before approval")
+            except SystemExit as e:
+                assert e.code == 2, argv
+        assert not os.path.exists("/tmp/never_written.json")
+        # gate_model.py --settings applies the same match, shorter horizon and other hand off included
+        assert gs.settings_refusal(Config(method="arrival", order_rate=0.72, horizon=300, warmup=50, hand_off="none")) is not None
+        assert gs.settings_refusal(Config(method="conwip", cap=7, capacity=0.8, order_rate=0.95 * 0.8)) is not None
+        assert gs.settings_refusal(Config(method="arrival", order_rate=0.5)) is None
+    assert gs.settings_refusal(Config(method="arrival", order_rate=0.72), pending=False) is None
+    # the real command line of gate_model.py refuses too: run it from a copy of the folder, which has no committed
+    # report beside it and so can never count as approved, whatever state the real report is in
+    import shutil
+    import subprocess
+    import tempfile
+    here = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as d:
+        for name in ("gate_model.py", "gate_sweeps.py", "recorded_tests.json"):
+            shutil.copy(os.path.join(here, name), d)
+        run = lambda cfg: subprocess.run([sys.executable, os.path.join(d, "gate_model.py"), "--settings", cfg, "--reps", "2"],  # noqa: E731
+                                         capture_output=True, text=True)
+        r = run('{"method": "arrival", "order_rate": 0.72, "horizon": 300, "warmup": 50}')
+        assert r.returncode == 2 and "Refused" in r.stderr and r.stdout == ""
+        r = run('{"method": "arrival", "order_rate": 0.5, "horizon": 300, "warmup": 50}')
+        assert r.returncode == 0 and '"throughput"' in r.stdout
+
+
+def test_report_mode_rules_seed_overwrite_and_the_one_declared_rerun():
+    """Item 15, with the approval stubbed and the runner replaced by made up records, in a temporary results folder."""
+    import contextlib
+    import io
+    import json
+    import shutil
+    import tempfile
+    from unittest import mock
+    fake = {gs._key(r["factors"]["orders"], r["factors"]["hand_off"], r["factors"]["method_label"],
+                    r["factors"]["orders_over_capacity"], r["factors"].get("error"), r["factors"].get("rate_over_capacity")): r
+            for r in _fake_records(patterns=("steady", "random"))}
+    ran = []
+
+    def stub(c, mode, seed, cache, reps=None):
+        f = c.factors
+        ran.append((c.name, reps))
+        return fake[gs._key(f["orders"], f["hand_off"], f["method_label"], f.get("orders_over_capacity"), f.get("error"),
+                            f.get("rate_over_capacity"))]
+
+    def run(argv):
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                gs.main(argv)
+            return 0, err.getvalue()
+        except SystemExit as e:
+            return e.code, err.getvalue()
+
+    d = tempfile.mkdtemp()
+    try:
+        canon = os.path.join(d, "gate_model.json")
+        with mock.patch.object(gs, "approval_problem", return_value=None), mock.patch.object(gs, "RESULTS_DIR", d), \
+                mock.patch.object(gs, "CANONICAL_OUT", canon), mock.patch.object(gs, "run_cell", stub):
+            # other seeds are refused in report mode, and the recorded seed is the default
+            code, err = run(["--sweep", "pairing", "--mode", "report", "--seed", "5"])
+            assert code == 2 and str(gs.REC["seed"]) in err and not ran
+            # the larger count is only for a declared rerun
+            code, err = run(["--sweep", "pairing", "--mode", "report", "--reps", "800"])
+            assert code == 2 and "--rerun" in err and not ran
+            # a rerun needs a first result that shows the test straddling
+            code, err = run(["--rerun", "RT2", "--reps", "800"])
+            assert code == 2 and "first report result" in err
+            json.dump({"verdicts": {"straddles": {"RT2": False}}}, open(canon, "w"))
+            code, err = run(["--rerun", "RT2", "--reps", "800"])
+            assert code == 2 and "straddling" in err and not ran
+            # a rerun asks for the larger count
+            json.dump({"verdicts": {"straddles": {"RT2": True}}}, open(canon, "w"))
+            code, err = run(["--rerun", "RT2", "--reps", "200"])
+            assert code == 2 and "800" in err and not ran
+            # a report run never overwrites the first result
+            code, err = run(["--sweep", "recorded_tests", "--mode", "report"])
+            assert code == 2 and "never overwrites" in err and not ran
+            before = open(canon).read()
+            # the declared rerun of RT2 runs only RT2's cells, with 800 replications, in its own file
+            code, err = run(["--rerun", "RT2", "--reps", "800"])
+            assert code == 0, err
+            out = os.path.join(d, "gate_model_rerun_RT2_800.json")
+            payload = json.load(open(out))
+            assert payload["rerun"] == "RT2" and payload["replications"] == 800 and payload["seed"] == gs.REC["seed"]
+            assert len(payload["cells"]) == 2 * 4 and {r for _, r in ran} == {800}
+            assert payload["verdicts"]["only"] == "RT2" and payload["verdicts"]["go"] is None and payload["verdicts"]["summary"] == {"RT2": True}
+            assert open(canon).read() == before                        # the first result is untouched
+            # and only once
+            code, err = run(["--rerun", "RT2", "--reps", "800"])
+            assert code == 2 and "already exists" in err
+            # a full report run writes the canonical file once, with a verdict, and a second run is refused
+            os.remove(canon)
+            ran.clear()
+            code, err = run(["--sweep", "recorded_tests", "--mode", "report"])
+            assert code == 0, err
+            v = json.load(open(canon))["verdicts"]
+            assert v["go"] is True and set(v["straddles"]) == set(gs.RT_DECIDED) and len(ran) == 340
+            code, err = run(["--sweep", "recorded_tests", "--mode", "report"])
+            assert code == 2
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def test_ratio_interval_uses_paired_resampling_of_replications():
@@ -1207,38 +1779,6 @@ def test_ratio_interval_uses_paired_resampling_of_replications():
     m, lo, hi = gs.mean_ci(np.array([1.0, 3.0] * 20))
     assert m == 2.0 and abs((hi - m) - 1.96 * np.std([1.0, 3.0] * 20, ddof=1) / math.sqrt(40)) < 1e-12
     assert gs.ratio_ci(x, x * 1.0) == gs.ratio_ci(x, x * 1.0)  # fixed seed, repeatable
-
-
-def test_explore_and_report_refuse_before_approval():
-    names = ["recorded_tests"]
-    assert "recorded_tests" in gs.check_allowed(names, "explore", pending=True)
-    assert gs.check_allowed(names, "explore", pending=False) is None
-    assert gs.check_allowed(["e1_slack"], "report", pending=True) is not None and gs.check_allowed(["e1_slack"], "report", pending=False) is None
-    # a sweep that would run recorded test cells under another name is refused too
-    for n in ("e3_tight_caps", "e1_slack", "e2b_steady_scv"):
-        assert "recorded test cell" in gs.check_allowed([n], "explore", pending=True), n
-    assert gs.check_allowed(["e6_kanban", "course_robustness", "lumpy_release", "other_lines", "scv_at_fixed_capacity"],
-                            "explore", pending=True) is None
-    assert "recorded test cell" in gs.check_allowed(["e5_outage"], "explore", pending=True)  # its no outage controls match
-    assert gs.check_allowed(names, "smoke", pending=True) is None  # smoke prints no numbers
-    # the marker in the report is what decides pending, and an unreadable report counts as pending
-    import tempfile
-    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as fh:
-        fh.write("**Status: " + gs.DRAFT_MARKER + "**")
-    assert gs.draft_pending(fh.name)
-    with open(fh.name, "w") as f2:
-        f2.write("Status: approved by Sagar on a date")
-    assert not gs.draft_pending(fh.name) and gs.draft_pending(fh.name + ".missing")
-    os.unlink(fh.name)
-    if gs.draft_pending():  # while the report is still a draft, the command line refuses with exit code 2
-        import contextlib
-        import io
-        try:
-            with contextlib.redirect_stderr(io.StringIO()):
-                gs.main(["--sweep", "recorded_tests", "--mode", "explore", "--out", "/tmp/never_written.json"])
-            raise RuntimeError("explore ran the recorded tests before approval")
-        except SystemExit as e:
-            assert e.code == 2
 
 
 def test_smoke_prints_no_numbers_and_builds_every_sweep():
@@ -1253,7 +1793,7 @@ def test_smoke_prints_no_numbers_and_builds_every_sweep():
         gs.main(["--sweep", "e5_outage", "--mode", "smoke"])
     assert "throughput" not in buf.getvalue() and buf.getvalue().count("ok ") == 2
     rec = gs.run_cell(gs.build("e1_slack", "smoke")[0], "smoke", 1, {})
-    assert rec["factors"]["scv"] == 0.2 and rec["growth"]["outside_backlog"]["level_is_steady"] in (True, False)
+    assert rec["factors"]["scv"] == 0.2 and rec["growth"]["outside_backlog"]["level_is_steady"] is True  # load 0.5, stable
 
 
 # ----------------------------------------------------------------------------------------------------------

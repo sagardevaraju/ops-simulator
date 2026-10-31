@@ -2,137 +2,202 @@
 
 **Status: DRAFT, awaiting Sagar's approval**
 
-This is item 7 of the design, first part only: the recorded tests of the claim. They are written and committed before any reporting sweep runs. The sections for results, the final claim, and the checklist in "Gate outputs required before Stage 3" are not written yet and come after the sweeps. No test below has been run on the plant. Only mechanics and model checks have been run.
+This is item 7 of the design, first part only: the recorded tests of the claim. They are written and committed before any reporting sweep runs. The results, the final claim and the checklist in "Gate outputs required before Stage 3" come after the sweeps. No test below has been run on the plant. Only mechanics and model checks have been run.
 
-The reporting mode of `probe/gate_sweeps.py` refuses to run while the status line above says the tests await approval. Exploration mode also refuses the `recorded_tests` sweep, and any cell whose settings match a recorded test cell, until then. To approve, Sagar edits this file, changes the numbers he wants changed, replaces the status line with his approval and the date, and commits. After that commit the numbers here are fixed. A claim chosen after looking at the data is not tested by that data, so any new claim needs its own test recorded first.
+## How to approve
 
-This draft replaces the first draft. The changes, and why, are listed at the end.
+1. **The only place to edit numbers and cells is `probe/recorded_tests.json`.** The code reads nothing else. The table under "Numbers in force" is a copy that a check keeps equal to the file. Refresh it with `python3 probe/gate_sweeps.py --numbers --write`.
+2. Run `python3 probe/gate_sweeps.py --approval-line`. It prints one line with today's date and a hash of the file. Paste it in place of the status line above, and commit the report and the file together.
+3. Reporting mode checks with git that the committed report holds that line, that the committed file has that hash, and that neither file has an uncommitted change. If any check fails it refuses. A deleted draft marker does not approve anything. After the commit, any change to the file voids the approval, and a claim chosen after looking at data needs its own test recorded first.
+
+Until then, reporting mode refuses to run. Exploration refuses the `recorded_tests` sweep and any cell whose settings match a recorded cell, whatever its horizon or hand off. Smoke runs print no numbers and cannot write a file for those cells. `probe/gate_model.py --settings` refuses them too.
 
 ## The question
 
 From the design: near 100% load with misjudged capacity, how many cards above the tightest workable cap recover most of the output, and how much floor WIP saving remains compared with a wrong release rate?
 
-**Proposed claim to test, in plain words.** When a plant runs close to its capacity and the planner's figure for capacity is too low, a cap a few cards above the arithmetic minimum keeps most of the output (RT1). It also holds floor WIP well below a fixed release rate set from the planner's figure (RT2). Three sub claims can each be kept or dropped on their own. The saving is paid for by the customer, whose wait is at least 10% longer than under release on arrival (RT3). A cap finds capacity nobody knew about (RT4). A rate error costs far more floor WIP than a cap error of the same size, as the course's robustness law says (RT5). A cap cannot create capacity, and it moves the queue off the floor. Those two statements are arithmetic and are taught but not tested.
+**Proposed claim to test, in plain words.** Take a plant whose orders equal its true capacity, where the planner believes capacity is 5%, 10% or 20% lower than it is. Push releases at the planner's figure. A cap sized from that same figure, with 4 cards of headroom, ships at least as much as push and holds floor WIP at 70% of push or less (RT1 and RT2). At orders of 90% and 95% of capacity, with a planner who is right, the same kind of cap keeps the backlog from growing (RT1).
 
-## Words used below
+What the saving is and is not. A larger error lowers the push rate, because push releases at the planner's figure. A slower push line holds less floor WIP. So the saving comes from push running close to capacity, and not from the misjudgment itself. A larger error shrinks it. The tests ask whether a cap beats push at a rate close to capacity. They do not show that a planner's error is what hurts.
 
-* **The plant:** three stations, one success needed per job, success chance 0.80 per round. True capacity is 0.80 jobs per round at every station and the SCV (squared coefficient of variation) of a job's service time is 0.20. The plant is the same in every test cell.
-* **Planner's error e and plan figure:** the planner believes capacity is the plan figure, which is 0.80 divided by (1 + e). A positive e means the planner's figure is too low. The plant does not change with e, only the planner's numbers do, so SCV stays at 0.20 in every cell. The first draft scaled the success chance instead. That moved SCV to 0.16, 0.12 and 0.04 as e rose to 5%, 10% and 20%, so the cell with the largest error was also an almost regular plant, and capacity was confounded with variability. Rates and caps only meet the plant through ratios to true capacity, so moving the plan gives the same questions without that confounding. With one success per job, SCV is 1 minus capacity, so changing capacity through the success chance always moves SCV. Holding SCV steady while truly changing capacity would need another service model, and more than one success per job cannot reach capacity 0.80 because the success chance would pass 1.
-* **Orders over true capacity u:** the steady order rate divided by 0.80. This is the true load.
-* **Load at plan L:** orders divided by the plan figure, which is u times (1 + e). In every decisive push cell L is above 1, so orders are above plan.
-* **Ceiling output:** the smaller of the order rate and true capacity. No method can exceed it. This is arithmetic.
-* **Raw time:** the time one job takes from release to ship with the line otherwise empty. Literal hand off: 3 / 0.80 + 3 = 6.75 rounds. None: 3 / 0.80 = 3.75 rounds. The design derives 3 / p + 2 rounds from the start of work under the literal hand off. The extra round is the wait in Station 1's pile after release, which the capacity 1 trace shows (5 rounds from start, 6 from release). The none value is not derived in the design. It follows from there being no hand off waits, so the job spends only its three service times. Both values are measured, at p = 0.5 and p = 0.80, in `test_raw_time_with_random_service_matches_the_hand_derivation`.
-* **Tightest workable cap, called W0:** the order rate times the raw time, rounded up to a whole card. It uses the plant's own raw time because a cap is sized from orders and loop time, and not from the planner's capacity figure. The misjudgment sits in the release rate. W0 is the fewest cards that could carry the order rate if nothing varied, so it is analytic. `w0()` in `probe/gate_sweeps.py` computes it, and `test_w0_and_the_headroom_cap_by_hand` checks it by hand.
-* **Headroom cap:** W0 plus K cards, with K = 4 proposed.
+Three more sentences can each be kept or dropped on their own, and none of them is part of go:
 
-| u | Order rate | W0 literal | W0 none | Headroom literal | Headroom none |
+* **RT3:** at orders of 90% and 95% of capacity, a cap of that size makes the customer wait at least 10% longer than release on arrival. This stands alone. It is not tied to the saving, which is measured at another load against another baseline.
+* **RT4:** where the planner's figure is 10% or 20% too low, the cap recovers at least half of the capacity the planner missed. The cap is sized from the planner's own figure, so any output above push's rate is capacity the planner did not know about.
+* **RT5:** the course's robustness law on this plant. It is reported as a number and does not decide a sentence.
+
+A cap cannot create capacity, and it moves the queue off the floor. Those are arithmetic, so they are taught and not tested.
+
+## Words used
+
+* **The plant:** three stations, one success needed per job, success chance 0.80 per round. True capacity is 0.80 jobs per round at every station and the SCV (squared coefficient of variation) of a job's service time is 0.20. It is the same in every cell. Only the planner's numbers change with the error e, so SCV stays 0.20. (Scaling the success chance instead moves SCV to 0.16, 0.12 and 0.04, which mixes capacity with variability. Choice 12.)
+* **Planner's error e and planner's figure:** the planner believes capacity per station is 0.80 divided by (1 + e). A positive e means too low.
+* **u:** orders per round divided by 0.80, true capacity.
+* **Ceiling output:** the smaller of the order rate and true capacity. No method can exceed it.
+* **Raw time:** the time one job takes from release to ship with the line otherwise empty. With capacity p per station, 3 / p + 3 rounds under the literal hand off and 3 / p under none. Both are measured in `test_raw_time_with_random_service_matches_the_hand_derivation`.
+* **Same wrong figure for both methods.** Push at plan releases at the planner's figure. The cap is sized from the planner's figure too: **W0** is the order rate times the raw time the planner computes from that figure, rounded up to a whole card. The **headroom cap** is W0 plus K cards. Where the planner is right (the stable cells) W0 comes from true capacity. Neither method sees true capacity.
+
+| Cell | Order rate | W0 literal | W0 none | Headroom cap literal | Headroom cap none |
 | --- | --- | --- | --- | --- | --- |
-| 0.90 | 0.72 | 5 | 3 | 9 | 7 |
-| 0.95 | 0.76 | 6 | 3 | 10 | 7 |
-| 1.00 | 0.80 | 6 | 3 | 10 | 7 |
+| u 0.90, planner right | 0.72 | 5 | 3 | 9 | 7 |
+| u 0.95, planner right | 0.76 | 6 | 3 | 10 | 7 |
+| u 1.00, e 5% | 0.80 | 6 | 4 | 10 | 8 |
+| u 1.00, e 10% | 0.80 | 6 | 4 | 10 | 8 |
+| u 1.00, e 20% | 0.80 | 6 | 4 | 10 | 8 |
 
-* **Push at plan:** fixed rate release at the plan figure, even pacing, releasing only when an order waits.
-* **Cap binds:** orders were held outside the line in at least half of the measured rounds (the metric `held_fraction`). A cap that never holds an order back is release on arrival.
+By hand, u 1.00 with e 20%: figure 0.667, raw time 4.5 (none) or 7.5 (literal), times 0.8 gives 3.6 and 6.0, so W0 is 4 and 6. With the true plant the none value would be exactly 3.00.
+
+* **Push at plan:** fixed rate release at the planner's figure, even pacing, releasing only when an order waits.
+* **Cap binds:** orders were held outside the line in at least half of the measured rounds. A cap that never holds an order back is release on arrival.
+
+## Numbers in force
+
+Horizon, warm up, replications and the seed are listed here. Report mode refuses any other seed. Orders are steady, and release pacing is even. Methods meet the same machine luck at each station and round.
+
+<!-- numbers:start -->
+| Name in recorded_tests.json | Value |
+| --- | --- |
+| seed | 20261110 |
+| replications | 200 |
+| rerun_replications | 800 |
+| horizon | 5000 |
+| warmup | 1000 |
+| bootstrap_resamples | 2000 |
+| bootstrap_seed | 20261110 |
+| thresholds.K | 4 |
+| thresholds.OUTPUT_FRACTION | 0.9 |
+| thresholds.BACKLOG_GROWTH_MAX | 0.005 |
+| thresholds.WIP_RATIO_MAX | 0.7 |
+| thresholds.OUTPUT_MATCH_MIN | 1.0 |
+| thresholds.BINDING_MIN | 0.5 |
+| thresholds.CUSTOMER_RATIO_MIN | 1.1 |
+| thresholds.CAPTURE_MIN | 0.5 |
+| thresholds.BASELINE_GAP_MIN | 0.1 |
+| cells.patterns | steady, random |
+| cells.decides | steady |
+| cells.orders_stable | 0.9, 0.95 |
+| cells.orders_standing | 1.0 |
+| cells.errors_low_plan | 0.05, 0.1, 0.2 |
+| cells.errors_capture | 0.1, 0.2 |
+| cells.error_boundary | 0.0 |
+| cells.errors_high_plan | minus 0.05, minus 0.1, minus 0.2 |
+| cells.cap_curve_max | 20 |
+| cells.analytic_caps | 7, 10 |
+| cells.course_rate | 0.776 |
+| cells.course_error | 0.2 |
+<!-- numbers:end -->
 
 ## Setting common to all tests
 
-* Horizon 5,000 rounds, warm up 1,000 rounds, 200 replications, one fixed seed (replications numbered 0 to 199). Orders are steady, and release pacing is even.
-* Methods meet the same machine luck at each station and round, because every method uses the same seed.
 * Every test runs under both hand off values, literal and none.
 * Metrics are those in the design, measured from job timestamps: throughput, floor WIP, floor cycle time, customer wait, outside backlog and its growth. Floor WIP and backlog average the rounds after the warm up. Cycle time and wait average the jobs that ship after the warm up. Growth runs from the end of the warm up to the last round. The checks in `probe/test_gate_model.py` recompute every one of these from an independent job by job simulation and require exact agreement.
-* **One ratio method.** A ratio is the mean over replications of the numerator metric divided by the mean over replications of the denominator metric. Its 95% interval comes from resampling replication numbers with replacement 2,000 times, the same numbers for numerator and denominator since methods share luck, and taking the 2.5th and 97.5th percentiles. A plain mean has an interval of the mean plus or minus 1.96 standard errors. The code is `ratio_ci`, `boot_ci` and `mean_ci` in `probe/gate_sweeps.py`.
+* **One ratio method.** A ratio is the mean over replications of the numerator divided by the mean of the denominator. Its 95% interval resamples replication numbers 2,000 times, the same numbers for numerator and denominator since methods share luck, and takes the 2.5th and 97.5th percentiles. A plain mean has mean plus or minus 1.96 standard errors.
 * A threshold counts as met only when the whole interval lies on the supporting side of it.
-* The model checks in `probe/test_gate_model.py` must all pass first. If one fails, no result from the sweeps is used.
+* The model checks must all pass first (`python3 probe/test_gate_model.py`). If one fails, no result from the sweeps is used.
 
 ## Cells that carry the claim
 
 | Group | u | e | Release rate over true capacity | Cells | Used by |
 | --- | --- | --- | --- | --- | --- |
-| Stable | 0.90 and 0.95 | not used | not used | CONWIP caps 1 to 20, release on arrival | RT1, RT3 |
-| Standing backlog | 1.00 | 5%, 10%, 20% above plan | 0.952, 0.909, 0.833 | The same CONWIP caps and arrival, plus push at plan and push at 0.9 times plan | RT1, RT2, RT4, RT6 |
-| Course framing | 1.00 | not used | 0.621, 0.776, 0.931 | Push at those rates, CONWIP at the headroom cap and 20% above it | RT5 |
-| Boundary | 1.00 | 0 | 1.000 | Push at plan, which equals release on arrival | Reported, not required |
-| Misjudged high | 1.053, 1.111, 1.25 | 5%, 10%, 20% below plan | Above 1 | Orders sit at a plan figure above true capacity: push at plan, release on arrival, CONWIP with 7 and 10 cards | Analytic, see A2 |
+| Stable | 0.90 and 0.95 | none, the planner is right | not used | CONWIP caps 1 to 20, release on arrival | RT1, RT3 |
+| Standing backlog | 1.00 | 5%, 10%, 20% too low | 0.952, 0.909, 0.833 | The same caps and arrival, push at plan, push at 0.9 times plan | RT1, RT2, RT4, RT6 |
+| Course framing | 1.00 | not used | 0.621, 0.776, 0.931 | Push at those rates, CONWIP at the cap and one step above | RT5 |
+| Boundary | 1.00 | 0 | 1.000 | Push at plan, which equals release on arrival | Reported |
+| Misjudged high | 1.053, 1.111, 1.25 | 5%, 10%, 20% too high | Above 1 | Push at plan, arrival, CONWIP with 7 and 10 cards | Analytic, see A2 |
 
-Why these cells:
-
-* **A wrong rate has to bind.** In the first draft's core cells, orders were at plan (L = 1.0), so the release rate equalled the order rate. With even pacing, push at plan released on the very round each order arrived and was release on arrival, round by round. It tested no wrong rate. `test_push_at_the_order_rate_with_even_pacing_is_release_on_arrival` shows that identity. In every decisive push cell above, the plan figure is below the order rate (L is 1.05, 1.10 and 1.20), so the rate decides how fast work enters. `test_every_decisive_push_cell_differs_from_release_on_arrival_by_mechanics` proves, from release counts alone and without looking at any outcome, that each such cell releases fewer jobs than release on arrival, by about the gap between orders and rate, and in many different rounds. The same test confirms the boundary cell and the misjudged high cells are release on arrival, which is why they carry no claim.
-* **Near 100% load, not past it.** Orders at 1.0 of true capacity leave the line critically loaded, and the stable cells at 0.90 and 0.95 are the loads where a bounded backlog is possible. Orders well above capacity would make growth plain subtraction, so they are analytic.
-* **Rate errors on both sides.** Decisive push rates are 83% to 95% of true capacity, which is below it, since above capacity the floor grows by subtraction (A2). The course framing cells put the rate on both sides of the course's best value of 0.776 of capacity, from 20% below it (0.621) to 20% above it (0.931). That +20% rate is the course's own row, and it stays under capacity. Whether to add a cell just above capacity is a choice below.
-* **The CONWIP and arrival cells carry no error e.** A cap is set from orders and loop time, so the planner's capacity figure does not enter it. Only push cells depend on e.
-
-The sweep named `recorded_tests` in `probe/gate_sweeps.py` holds these cells. It runs steady orders, which decide the tests, and random orders, which are reported as a sensitivity and do not decide.
+* **A wrong rate has to bind.** At e = 0 push at plan releases on the very round an order arrives, so it is release on arrival (`test_push_at_the_order_rate_with_even_pacing_is_release_on_arrival`). In every decisive push cell the planner's figure is below the order rate, so the rate decides how fast work enters. `test_every_decisive_push_cell_differs_from_release_on_arrival_by_mechanics` proves from release counts alone that each such cell releases fewer jobs than arrival.
+* **Near 100% load, not past it.** Above capacity the floor grows by subtraction, so those cells are analytic.
+* **The CONWIP and arrival cells carry no error.** Their caps depend on e only through the planner's figure, and the caps happen to be equal across the three errors in this plant, so one record serves all three.
+* `recorded_tests` in `probe/gate_sweeps.py` builds these cells. Steady orders decide. Random orders are reported as a sensitivity and do not decide.
 
 ## Recorded tests
 
 | ID | Class | Comparison | Metric | Cells | Counts as support when |
 | --- | --- | --- | --- | --- | --- |
-| RT1 | Empirical | CONWIP at the headroom cap against the ceiling output | Throughput divided by ceiling output. Outside backlog growth where orders are below capacity | Stable and standing backlog, 3 cells (u = 0.90, 0.95, 1.00) | The lower end of the interval is at least 0.90 in every cell. In the two stable cells the upper end of the CONWIP backlog growth is also at most 0.005 jobs per round |
-| RT2 | Empirical | CONWIP at the headroom cap against push at plan | Ratio of mean floor WIP, CONWIP over push | Standing backlog, e = 5%, 10%, 20%, counted only where the cap binds | The upper end of the interval is at most 0.70 in every counted cell, a floor WIP saving of at least 30% |
-| RT3 | Empirical for size. The sign is analytic, see A5 | CONWIP at the headroom cap against release on arrival | Ratio of customer wait, CONWIP over arrival | Stable cells (u = 0.90, 0.95), counted only where RT1's backlog bound holds | The lower end of the interval is at least 1.10, so the customer waits at least 10% longer. Sub claim |
-| RT4 | Empirical | CONWIP at the headroom cap against push at plan | Ratio of throughput, CONWIP over push | Standing backlog, e = 10% and 20% | The lower end of the interval is at least 1.03 in both cells. Sub claim |
-| RT5 | Empirical | A rate 20% above the course's best against a cap 20% above its headroom value | Ratio of the extra floor WIP: push at 0.931 minus push at 0.776, over CONWIP at 1.2 times the headroom cap minus CONWIP at the headroom cap | Course framing, u = 1.00 | The lower end of the interval is at least 3. Sub claim |
-| RT6 | Housekeeping | Push at plan against release on arrival | Ratio of mean floor WIP | Standing backlog, e = 5%, 10%, 20% | The interval excludes 1 and the ratio differs from 1 by at least 10%. If not, the two baselines are merged. This does not affect go or no go |
+| RT1 | Empirical | CONWIP at the headroom cap against the ceiling | Throughput over ceiling output. Outside backlog growth where orders are below capacity | 5 cells: u 0.90 and 0.95, and u 1.00 with e 5%, 10%, 20% | Lower end of the output interval at least 0.90 in every cell. In the two stable cells the upper end of backlog growth is also at most 0.005 jobs per round |
+| RT2 | Empirical | CONWIP at the headroom cap against push at plan | (a) ratio of mean floor WIP, CONWIP over push. (b) ratio of throughput, CONWIP over push | u 1.00, e 5%, 10%, 20%, counted only where the cap binds | In the same cell: (a) upper end at most 0.70 and (b) lower end at least 1.00. Both are part of go |
+| RT3 | Empirical size, analytic sign (A5) | CONWIP at the headroom cap against release on arrival | Ratio of customer wait | u 0.90 and 0.95, counted only where RT1's growth bound holds | Lower end at least 1.10. Sub claim |
+| RT4 | Empirical | CONWIP at the headroom cap against push at plan | Share of the missed capacity recovered: (CONWIP output minus push output) over (ceiling minus push output) | u 1.00, e 10% and 20% | Lower end at least 0.50 in both cells. Sub claim |
+| RT5 | Reported | A rate 20% above the course's best against the cap one step above the headroom cap | Extra floor WIP from the rate step over extra floor WIP from the cap step, also per percent of change | u 1.00, course framing | No threshold, no verdict. Reported with its interval |
+| RT6 | Housekeeping | Push at plan against release on arrival | Ratio of mean floor WIP. Floor WIP growth of both is reported | u 1.00, e 5%, 10%, 20% | The whole interval is at least 10% away from 1. If not, the two baselines are merged. No effect on go |
 
 Notes on each test:
 
-* **RT1** answers the "how many cards" part. The pass condition fixes K at 4. The sweep also reports the smallest cap that reaches 90% of the ceiling in each cell, and that number minus W0 is the direct answer to the question. It is reported and is not a pass condition. The backlog bound closes a gap: with output only held to 90% of the ceiling, a backlog could grow by up to 0.08 jobs per round and still pass. 0.005 jobs per round is about 20 extra waiting jobs over the 4,000 measured rounds. At u = 1.00 no cap can hold the backlog, since orders equal capacity and growth is orders minus output. There RT1 holds output only, and the growth is reported, not bounded. RT1 and RT3 together therefore cannot hide a growing queue in the stable cells, and the one place a queue can grow unseen is stated.
-* **RT2** answers the "how much saving" part. It counts a cell only where the cap binds. A cap that never binds is release on arrival (A10), so its ratio against push is arithmetic and not a test. Whether the cap binds is computed from the data (`held_fraction`, at least 0.5 of rounds). In the standing backlog cells orders equal true capacity, so a cap that holds output below capacity builds a backlog and binds. A cell where it does not is dropped as analytic. If no cell counts, RT2 is not met for lack of evidence. The hardest cell for RT2 is e = 20%, where push at plan runs at 83% of true capacity and has the least floor WIP to save. It is not the cell with the highest load. Dropping that cell would make RT2 easier and narrower.
-* **RT3** replaces the first draft's RT3, whose customer half could not fail. With the same luck, a job released earlier cannot ship later, so CONWIP's customer wait cannot be below release on arrival, and a ratio below 1 was impossible. Its floor half was RT2's ratio divided by the throughput ratio (A8), not new evidence. The new RT3 tests how big the customer cost is, which can fail if the cap rarely binds. In a cell where the CONWIP backlog is growing, wait depends on the horizon, so the cell does not count.
-* **RT4** tests the idea that a cap finds capacity nobody knew about. Push at plan is held at its release rate (the plan figure) by arithmetic, so only the CONWIP side is empirical. The ceiling is 10% to 20% above push, which is arithmetic. Whether a cap four cards above W0 captures even 3% of it is empirical, because variability may starve a tight cap. Push at 0.9 times plan is run as a reference and is not a pass condition.
-* **RT5** is the course's robustness law in this plant: a CONWIP system is more robust to errors in WIP level than a pure push system is to errors in release rate. The cap side is nearly arithmetic with orders always waiting (a cap 20% higher holds about 20% more jobs on the floor), so the empirical part is how much floor WIP a rate 20% too high adds. The course's own numbers are used: rate 0.776 of capacity and 20% either way, and the headroom cap as the cap reference. Caps are 8, 10, 12 literal and 6, 7, 8 none. The loss on the low side (output lost from a rate or cap 20% too low) is reported and does not decide. If RT5 fails, the lesson is that the course's law does not show up at this plant's variability and even pacing, and only that sentence is dropped.
-* **RT6** is the design's own requirement that the first two baselines must differ at the decision game's load, or be merged.
+* **RT1** answers "how many cards". K = 4 is the proposed number. The sweep also reports the smallest cap that passes RT1's own conditions in each cell, and its distance above W0 both from true capacity and from the planner's figure. That is the direct answer, and it is not a pass condition. Where a backlog bound exists, the smallest cap must satisfy it too.
+  * **In the stable cells the growth bound decides, not the 90%.** Growth is orders minus output, so a bound of 0.005 asks for output of about 99.3% of the ceiling (1 minus 0.005 / 0.72 = 0.9931 at u 0.90, and 1 minus 0.005 / 0.76 = 0.9934 at u 0.95). The 90% only decides at u 1.00, where orders equal capacity and no cap can hold the backlog. There RT1 holds output only, and growth is reported.
+* **RT2** answers "how much saving", with output held comparable. The course law says "for a given level of throughput" (Week 06, slide 47). Without that, a cap that ships less than push can hold less WIP and still pass. So (b) requires the cap to ship at least what push ships, and (a) and (b) must hold in the same cell. Push floor WIP rises steeply with its release rate near capacity, so even a small output shortfall could pay for much of a 30% saving. That is why (b) is 1.00 and not 0.98 (Choice 4).
+  * **What RT2 really asks.** With a backlog, CONWIP floor WIP equals the cap exactly (`test_with_a_backlog_the_conwip_floor_wip_is_the_cap`). So (a) is a question about push alone: does push hold at least cap / 0.70 jobs on the floor? By Little's Law and A9 (push ships at its release rate), that is also a floor time. These are what the test requires, derived by arithmetic, and not results:
+
+| Hand off | Cap | Push floor WIP needed | Push floor time needed, e 5% | e 10% | e 20% | Raw time |
+| --- | --- | --- | --- | --- | --- | --- |
+| Literal | 10 | 14.3 jobs | 18.8 rounds | 19.6 | 21.4 | 6.75 |
+| None | 8 | 11.4 jobs | 15.0 rounds | 15.7 | 17.1 | 3.75 |
+
+  * It counts a cell only where the cap binds. A cap that never binds is release on arrival (A10), so its ratio against push is arithmetic. If no cell counts, RT2 is not met. The hardest cell is e 20%, where push runs furthest below capacity and has the least floor WIP to save. Dropping it would make RT2 easier and narrower. The customer wait against push at plan is reported inside each RT2 cell. It is not tested, and it depends on the horizon where a backlog grows.
+* **RT3** replaces an earlier sentence that joined a saving at one load against one baseline to a wait at another load against another. It now says only what is tested: stable cells, against release on arrival. The sign is analytic, so the test is about size. A stable cell whose backlog is growing does not count, because its wait depends on the horizon.
+* **RT4** tests "a cap finds capacity the planner did not know". Push at plan ships at the planner's figure by arithmetic (A9), so only the CONWIP side is empirical. The earlier test asked for output 1.03 times push. At e 20% it could not fail once RT1 passed, because RT1's floor of 0.72 is already 1.08 times push's 0.667. The share form is live in both cells: at the floor RT1 allows, the share is at most 0.40 in both cells, and at the output RT2 asks for it is zero (`test_rt4_every_cell_is_live_because_rt1_and_rt2_do_not_imply_it`).
+* **RT5** is the course's robustness law (slide 49) on this plant. Reported, not decisive, for three reasons. The course's best rate of 0.776 is the best for the course's own five station plant and not for this one. Rounding makes the cap step 20.0% (literal, 10 to 12) or 25% (none, 8 to 10), against a 20% rate step. The cap step is never smaller than the rate step, so the comparison does not favour the cap, and the ratio per percent of change is also reported. And near capacity any rate step adds a lot of WIP. If the reported ratio is large it illustrates the law, and if it is small the law does not show here. Either way no sentence of the claim rests on it.
+* **RT6** is the design's own requirement that the first two baselines differ at the decision game's load, or be merged. At u 1.00 release on arrival has no steady floor level (orders equal capacity), so the growth of both floors is reported next to the ratio.
 
 ## Analytic results, listed so they are not counted
 
 | ID | Statement | Why it is arithmetic |
 | --- | --- | --- |
-| A1 | Output of every method is at most the smaller of order rate and true capacity | Nothing can ship faster than the bottleneck or than orders arrive |
-| A2 | Where orders exceed true capacity, open orders grow at order rate minus output, and the floor WIP of a push release above capacity grows at release rate minus capacity. The size of any saving from a cap there is just that difference times time | It is subtraction of rates. Covers the misjudged high cells (plan figure above true capacity), and any rate above capacity. Push releases only when an order waits, so it floods the floor only when orders also exceed capacity. The sweep holds these cells, and the verdict code compares measured growth with orders minus capacity as a model check, not as evidence |
+| A1 | Output of every method is at most the smaller of order rate and true capacity | Nothing ships faster than the bottleneck or than orders arrive |
+| A2 | Where orders exceed true capacity, open orders grow at order rate minus output, and the floor WIP of a push release above capacity grows at release rate minus capacity. Any saving from a cap there is that difference times time | Subtraction of rates. Covers the misjudged high cells and any rate above capacity. The verdict code compares measured growth with orders minus capacity as a model check, not as evidence |
 | A3 | Rate times raw loop time is a floor on the cap. W0 is that floor | Little's Law with no variability |
 | A4 | A cap does not create capacity, and it moves the queue off the floor | Follows from the release rules |
-| A5 | Release on arrival has the shortest customer wait of any method, job by job, with the same luck. A cap can only match it or lose to it. Fixed rate push can lose too. With a release rate above the order rate an order can miss its slot and wait a round, and with a release rate below the order rate the backlog grows by subtraction | A job released earlier cannot ship later in a first in first out line (`test_release_on_arrival_never_ships_a_job_later_than_another_rule_with_the_same_luck`). An order can miss a slot (`test_a_fixed_rate_above_the_order_rate_can_release_an_order_later_than_arrival`). The sign of the difference is analytic. Only its size is empirical, which is why RT3 tests a size |
+| A5 | Release on arrival has the shortest customer wait of any method, job by job, with the same luck. A cap can only match it or lose to it. Fixed rate push can lose too, since an order can miss a slot | A job released earlier cannot ship later in a first in first out line (`test_release_on_arrival_never_ships_a_job_later_than_another_rule_with_the_same_luck`, `test_a_fixed_rate_above_the_order_rate_can_release_an_order_later_than_arrival`). Only the size of the difference is empirical |
 | A6 | With capacity 1 and no randomness, CONWIP output is W over 6 literal and W over 3 none, and kanban runs at half speed literal and full speed none | Hand traces in `probe/slide_rules.py` and `probe/hand_off.py` |
-| A7 | The course's robustness numbers: a cap of 16 and a rate of 0.776, their profits in the design's table, and the +20% push row at 0.9312 | The model should reproduce these. Covered by `test_course_closed_form_conwip_five_stations`, `test_course_closed_form_push_five_stations`, `test_course_profit_table_and_its_optima_by_the_equations`, `test_course_profit_simulated_and_the_derived_column` and `test_course_push_at_a_rate_20_percent_above_best_and_the_gap_to_the_course_value`. This checks the model and is not evidence for the claim. The push line is compared with an exact discrete formula, and its gap to the course's continuous figure is recorded in the last test to inform the Nov 15 tolerance |
-| A8 | Floor cycle time equals floor WIP divided by throughput, so a floor cycle time ratio is the floor WIP ratio divided by the throughput ratio | Little's Law. It is not independent evidence, so floor cycle time is not tested separately |
+| A7 | The course's robustness numbers: a cap of 16, a rate of 0.776, their profits in the design's table, and the +20% push row at 0.9312 | The model should reproduce these. This checks the model and is not evidence for the claim. The tests are named in `probe/test_gate_model.py` under "The course's closed forms" |
+| A8 | Floor cycle time equals floor WIP divided by throughput | Little's Law. Not independent evidence, so floor cycle time is not tested separately |
 | A9 | Push at plan ships at its release rate whenever orders wait and the line is stable | Output equals input in a stable line |
 | A10 | A cap that never holds an order back behaves exactly as release on arrival | The release rules are the same |
 
 ## What counts as go and no go
 
-* **Go:** RT1 and RT2 are both met in every cell they count, under both hand off values, with steady orders, and Sagar agrees. The claim is then written with its conditions, namely the cells and hand off values where the tests held, the numbers K, 90%, 0.005 and 30%, and the order pattern. This matches the design's question, which asks about cards and floor WIP saving. The customer side is no longer part of go, and moves to RT3 as a sub claim.
-* **Sub claims:** RT3, RT4 and RT5 each decide one sentence of the claim. If a sub claim fails, only its sentence is dropped and the claim stands on RT1 and RT2. RT3 is the sentence "the customer waits at least 10% longer". RT4 is "a cap finds capacity the planner did not know". RT5 is "a wrong rate costs far more than a wrong cap".
+* **Go:** RT1 and RT2 are both met in every cell they count, under both hand off values, with steady orders. The cell list is complete, the records are from the recorded seed, horizon and warm up, and Sagar agrees. The claim is then written with its conditions: the cells and hand off values where the tests held, the numbers in force, and the order pattern. A missing cell fails its test and fails go.
+* **Sub claims:** RT3 and RT4 each decide one sentence. If one fails, only its sentence is dropped. RT5 is reported and decides nothing. RT6 only decides whether the baselines are merged.
 * **No go:** RT1 or RT2 fails in any cell it counts, under either hand off value. The single claim is dropped and the project takes the mapping path in the design. The results section then records the mapping path's own outputs: the plants and metrics in the map, what counts as a clear region for each method, and at least one managerial insight it supports. The map draws on the E1, E2b, steady SCV E2b, E3 and other lines sweeps. Interface work starts once those outputs are recorded, with the decision game, hand play and multiplayer unchanged.
 * **No go for lack of evidence:** support found only in analytic cells, or only for one hand off value, or only under random orders, is not support. RT2 with no counted cell is not met. A claim that holds under just one hand off value can be raised as a new claim, with its own recorded test, before further sweeps. It cannot be accepted from the same data.
-* **Straddling a threshold:** if an interval crosses its threshold with 200 replications, one rerun is allowed for that test with 800 replications and the same seed, run as `--reps 800`. It is declared before looking at its result. If it still crosses, the test counts as not met. The verdict code marks every test whose interval straddles.
-* **Required cells:** the stable and standing backlog cells are required. The boundary cell and the cells above capacity are reported and do not decide.
-* **No changes after the sweeps start.** The numbers K, 0.90, 0.005, 0.70, 0.50, 1.10, 1.03, 3, 0.10 and the cell list are fixed once Sagar approves this file.
+* **Straddling a threshold.** The verdict marks every test that has a counted cell whose interval crosses a threshold. That covers the output fraction and the growth bound in RT1, the WIP ratio and the output match in RT2, the ratio in RT3, the share in RT4 and the gap in RT6. A straddling test is not met. It may be rerun once.
+* **The one rerun.** It names the test, runs only that test's cells with 800 replications and the same seed (`python3 probe/gate_sweeps.py --rerun RT2 --reps 800`), and is declared before its result is seen. The command refuses unless the first result shows that test straddling. It writes its own file and never overwrites the first result. If the rerun still crosses, the test counts as not met. No other rerun is allowed.
+* **No changes after the sweeps start.** The numbers and cells in `probe/recorded_tests.json` are fixed once Sagar approves.
 
 ## How the verdicts are computed
 
-`verdicts()` in `probe/gate_sweeps.py` reads the records of the `recorded_tests` sweep and computes W0, the headroom caps, the smallest cap that reaches 90% of the ceiling, every test above with its interval, whether the cap binds, the straddle flag, the analytic growth comparison and the go rule. Report mode runs it and stores the result in `probe/results/gate_model.json`. `probe/test_gate_model.py` runs it on made up records only, where it checks that each test passes in a world built to pass and fails when one cell is broken, and that a growing backlog, a cap that does not bind and an interval that straddles are handled as described above. No real result has been computed.
+`verdicts()` in `probe/gate_sweeps.py` reads the records of the `recorded_tests` sweep. It computes W0 and the headroom caps, the smallest cap that passes RT1, every test with its interval, whether the cap binds, the straddle flags, the analytic growth comparison and the go rule. It first checks the records: the recorded seed, horizon and warm up, one replication count, and the full cell list. Report mode stores the result in `probe/results/gate_model.json`. `probe/test_gate_model.py` runs it on made up records only. In those it checks that each test passes in a world built to pass, fails when one thing is broken, and that missing cells, a growing backlog, a cap that does not bind, a straddling interval and a cap that ships less than push are handled as described. No real result has been computed.
 
 ## Choices for Sagar before approving
 
-1. **K = 4 headroom cards.** Larger is easier to meet and is a weaker claim.
-2. **90% of ceiling output as "most of the output", and a backlog growth bound of 0.005 jobs per round** in the stable cells. The bound is new. Looser bounds let a queue grow unseen. Tighter ones may be unreachable by noise.
-3. **A 30% floor WIP saving as worth having** (the 0.70 in RT2). This is a judgment about size, not a fact.
-4. **RT3 moved out of go, and now asks for a customer wait at least 10% longer than release on arrival.** Keeping the customer side in go is possible. The risk is that go then depends on a size you may not care about. The 10% is a judgment.
-5. **The cells.** Orders at 0.90, 0.95 and 1.00 of true capacity, and errors of 5%, 10% and 20%. RT2 must hold in all three errors, and the 20% error is the hardest, since push has the least WIP to save there. Dropping it makes the claim easier and narrower.
-6. **The course framing (RT5).** The threshold of 3 times, the course's 0.776 and 20% either way as the reference, and the headroom cap as the cap reference. RT5 is a sub claim. Making it part of go is possible.
-7. **Moving the plan, not the plant.** The recorded tests change the planner's figure and hold the plant at 0.80, so SCV stays 0.20. The design's E2b form, which scales the success chance, still runs as its own sweep, and the record lists SCV for every cell. The sweeps `e2b_steady_scv` and `scv_at_fixed_capacity` (capacity 0.40 with k of 1 and 2) show how much it matters. Your call is whether the decision game's hidden capacity should follow the design's form or this one.
-8. **Reading of "wrong release rate".** Decisive push rates are below true capacity, because above capacity the floor grows by subtraction (A2). The course framing cells put the rate on both sides of its best value, and the analytic cells cover rates above capacity. If you want a decisive cell with the rate just above capacity, say so and the tests change before approval.
-9. **Steady orders decide, random orders only inform.** The base plant in the design uses steady orders, and its service is fairly regular (SCV 0.20), so push may look better here than on a more variable plant.
-10. **Hand off values.** Requiring both is strict, and it keeps the claim from depending on the turn order.
-11. **Exploration is blocked for any cell that matches a recorded test cell**, which includes the CONWIP cells of E1, E3 and the no outage controls of E5, until you approve. Smoke runs print no numbers. It keeps the tests honest, and those sweeps can be explored after approval.
+The numbers below are in `probe/recorded_tests.json`. Where a direction is given, "easier" means easier for the claim to pass.
 
-## Changes from the first draft
+1. **K = 4 headroom cards.** A larger K is easier for RT1, because more cards ship more, and harder for RT2, because each added card raises the floor WIP push must hold by 1.43 jobs (1 / 0.70), and it also makes the output match easier. A smaller K does the reverse.
+2. **90% of ceiling and a backlog growth bound of 0.005 jobs per round.** In the stable cells the bound decides, and it asks for about 99.3% of ceiling. The 90% decides only at u 1.00. A looser bound lets a queue grow unseen. A tighter one may be unreachable through noise.
+3. **A 30% floor WIP saving as worth having** (0.70 in RT2). This is a judgment about size, not a fact.
+4. **Output match 1.00 in RT2.** The cap must ship at least what push ships. I chose 1.00 over a looser 0.98 because near capacity a 2% shortfall can buy a large part of the saving. A looser value is weaker and easier.
+5. **Binding 0.50.** A cap that holds an order back in under half the rounds is not counted in RT2.
+6. **Customer ratio 1.10 in RT3, now a stable cell sentence on its own.** I dropped the link to the saving because the two are measured at different loads against different baselines. If you want the link, it needs one cell and one baseline, for example the customer wait against push at plan in the RT2 cells, which is reported now and would then have a threshold.
+7. **Capture share 0.50 in RT4, replacing the ratio 1.03.** Both of the 10% and 20% cells are live under it. Under 1.03 the 20% cell was dead. Half of the missed capacity is a judgment.
+8. **Gap 0.10 in RT6.** Push at plan counts as different from release on arrival if the whole interval is at least 10% away from 1.
+9. **RT5 reported, not decisive.** The threshold of 3 is gone, and so is the sentence "a wrong rate costs far more than a wrong cap" as a claim. You can ask for it back with a stated same size comparison and a rate reference chosen for this plant.
+10. **The planner's figure sizes the cap.** This is a decision about the lesson. The alternative, sizing from true capacity, gives the cap information the push method lacks. I chose equal information. It costs one extra card under the none hand off.
+11. **The claim's wording.** The saving is stated as push running close to capacity, not as the misjudgment. If you want the lesson to say that the misjudgment itself hurts, it needs a different test, because here a larger error makes push slower and lowers its floor WIP.
+12. **Moving the plan, not the plant.** The recorded tests change the planner's figure and hold the plant at 0.80, so SCV stays 0.20. The design's E2b form scales the success chance and still runs as its own sweep. Your call is whether the decision game's hidden capacity should follow the design's form or this one.
+13. **The cells.** Orders at 0.90, 0.95 and 1.00 of true capacity, and errors of 5%, 10% and 20%. RT2 must hold in all three errors, and the 20% cell is the hardest. Dropping it makes the claim easier and narrower.
+14. **Reading of "wrong release rate".** Decisive push rates are below true capacity, since a rate above it floods the floor by subtraction (A2) and so is analytic. No decisive cell above capacity is offered. A decisive cell just under capacity, say at 0.98, is possible if you ask before approval.
+15. **Steady orders decide, random orders only inform.** The base plant in the design uses steady orders and its service is fairly regular (SCV 0.20), so push may look better here than on a more variable plant.
+16. **Both hand off values are required.** It is strict, and it keeps the claim from depending on the turn order.
+17. **Horizon 5,000 rounds, warm up 1,000, 200 replications, seed 20261110.** Customer wait in a growing queue depends on the horizon, so the horizon is part of the claim. Report mode refuses any other seed, and any other horizon or warm up shows up as a failed record check.
+18. **The rerun rule.** One rerun, for one named test, 800 replications, same seed, only if the first result shows that test straddling, and never overwriting the first result.
+19. **Exploration is blocked for any cell that matches a recorded cell** until you approve. That includes the CONWIP cells of E1, E3 and the no outage controls of E5. Those sweeps can be explored after approval.
 
-* Core cells with orders at plan are gone, since push at plan was release on arrival there. Decisive cells now have orders above plan.
-* RT3's customer half could not fail, and its floor half repeated RT2. It is replaced by a size test, and moved to a sub claim.
-* Cells where the cap never binds are analytic. The hardest cell for RT2 is named correctly.
-* RT1 now bounds backlog growth where a bound is possible and states where it is not.
-* A5 is corrected, A7 is covered by tests, the raw time sources are corrected, and one ratio method is stated.
-* The misjudged high cells are in the sweep, as analytic cells.
-* Capacity error moves the plan and not the plant, so SCV is steady.
-* Push that replans starts its first window after the warm up.
+## Changes from the second draft
+
+* RT2 holds output comparable and says so, and the push floor WIP and time it needs are derived by arithmetic.
+* The cap is sized from the planner's figure, the same one push uses.
+* Numbers and cells live in one file, which the code reads, and a check keeps the report's table equal to it.
+* RT3 no longer joins two loads and two baselines. RT4 is live in both cells. RT5 is reported only.
+* The claim's wording now matches what is tested. The growth bound's real size is stated.
+* Missing cells fail the verdict. The straddle flag covers every threshold. The approval check uses git and fails closed.
+* The seed, horizon, warm up and rerun rule are fixed and enforced. The guards also cover `--settings` and smoke runs that write a file.
