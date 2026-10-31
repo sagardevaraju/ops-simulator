@@ -6,13 +6,15 @@ Final project for Operations Excellence (Northwestern MEM, Prof. Michael Watson)
 
 * **Job:** one unit of work moving through a production line. The classroom exercise represented a job with a penny. Nothing here makes, counts or models coins or money.
 * **Penny:** only the classroom's name for a job token. Use "job" in code, schemas and interface text. Use "penny" only when citing the slides.
-* **Plant:** the simulated three station line and its random machine behavior for one game, set by a seed and settings.
+* **Plant:** the simulated production line and its random machine behavior for one game, set by a seed and settings. Hand play always has three stations, and batch experiments may use other line lengths.
 * **Station:** one machine in the line. **Card:** a work authorization token that limits work in process. **Method:** a set of rules for releasing and moving jobs.
 
 ## Rules for every agent
 
+* The goal is a fun, interactive game that builds intuition and teamwork. It never overrides model correctness.
+* Abstract cost and profit units in the model are allowed.
 * Grading puts the operations lesson and model correctness far above the software. Lead with those.
-* `src/core` and `src/methods` import nothing from the board, interface, transport or server.
+* `src/core` imports only itself, and `src/methods` imports only itself and types from `src/core`. Neither imports third party packages.
 * Every rule cites a slide or is marked inferred, using `docs/rule_table.md`. A passing test written by the same agent is not evidence of correctness. The independent checks are hand traces, course numbers and limiting cases.
 * Never show negative WIP. Flag utilization at or above 100%. Keep all times and rates in one unit.
 * Code writing agents use Sonnet or above, never Haiku. Review uses Opus.
@@ -29,6 +31,6 @@ Final project for Operations Excellence (Northwestern MEM, Prof. Michael Watson)
 
 * `docs/design/`: the design, the concept brief and the second review.
 * `docs/rule_table.md`: card ownership, the slide 37 reading and literal rule results.
-* `probe/`: throwaway Python models. `slide_rules.py` holds the traces Sagar checks by hand.
+* `probe/`: Python models. `slide_rules.py` holds the traces Sagar checks by hand, and `hand_off.py` shows the half speed comes from the turn order.
 * `prototype/`: look and feel tests of the 3D board.
 * `references/`: the assignment, course slides, the professor's workbooks, notes and the textbook. Start with `references/README.md`, and read `references/text/` for plain text versions. Course material, ignored by git, so never publish it.

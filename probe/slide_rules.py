@@ -85,12 +85,11 @@ def one_card(raw=3, c1=1, c2=2, c3=1):
 
 
 def conwip(cap=7):
-    inb = {1: 3, 2: 0, 3: 1}
-    ws = {1: 1, 2: 1, 3: 1}
-    free = 0
+    # Slide 33 start at 7 cards. Otherwise every card holds a job in Station 1's pile, with extras free.
+    inb = {1: 3, 2: 0, 3: 1} if cap >= 7 else {1: cap, 2: 0, 3: 0}
+    ws = {1: 1, 2: 1, 3: 1} if cap >= 7 else {1: 0, 2: 0, 3: 0}
+    free = max(cap - 7, 0)
     ship = 0
-    if cap > 7:
-        free = cap - 7
 
     def step():
         nonlocal ship, free
@@ -174,3 +173,6 @@ if __name__ == "__main__":
     for c in [(2, 2, 2, 1), (3, 2, 2, 2), (2, 2, 2, 2), (3, 2, 2, 1), (3, 1, 2, 2)]:
         print(f"  1 card {c}", round(rate(one_card(*c)), 3))
     print("  CONWIP 7", round(rate(conwip()), 3))
+    print("\nLiteral CONWIP against W/6")
+    for w in range(1, 9):
+        print(f"  W={w}: {rate(conwip(w)):.3f}  W/6={min(w / 6, 1):.3f}")

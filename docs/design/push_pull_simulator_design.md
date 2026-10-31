@@ -28,7 +28,7 @@ This project is a teaching simulator of production control methods, for the Oper
 
 A user learns the rules of 2 card kanban, 1 card kanban, CONWIP and MRP by playing them. The user then commits to a release rate or card cap for a plant whose true capacity is hidden, predicts the result, and compares it with other choices on the same machine luck. One person can do all of this alone, with no login and no server calls apart from looking up or saving a server code. Everything is served from one Vercel link. A class can also play in groups of 1 to 3 through class and group codes, with an admin who sets up the session, sees every group, and shares a private chat with each group.
 
-The project is graded mainly on whether the operations lesson is important and whether the model is correct. The software exists to serve those two things.
+**The goal is a fun, interactive game that builds intuition and teamwork.** A player should learn by doing and by arguing about a decision with teammates, not by reading a lesson. The project is graded mainly on whether the operations lesson is important and whether the model is correct, so the game serves that lesson and never replaces it.
 
 ## The Problem
 
@@ -45,6 +45,13 @@ The project is graded mainly on whether the operations lesson is important and w
 3.  Group play with an admin, which lets a class run it together.
 
 ## Goals
+
+**Fun, intuition and teamwork**
+
+*   Each decision is a game moment: the player or group commits, predicts, and then watches the plant reveal whether they were right.
+*   Intuition is tested before any formula is shown. A player forms a prediction first, and the numbers and laws explain the result afterward.
+*   In a group, teammates depend on each other: each station's work reaches the next player, and the group makes one shared prediction and decision, with chat to argue it out. A prompt asks each group to agree on why before it commits.
+*   Fun is judged by Sagar and by the classmate tests. It never overrides model correctness or readability.
 
 **Operations lesson and model (graded first)**
 
@@ -78,7 +85,7 @@ The project is graded mainly on whether the operations lesson is important and w
 
 **Extensibility**
 
-*   A method is one module following a fixed contract. Adding a new method changes no engine or interface code, shown by an empty git diff outside the new module, its test fixtures and one line in `src/methods/index.ts`. 1 card is the first real test, and push that replans is a later plug in test if an experiment needs it.
+*   A method is one module following a fixed contract. Adding a method needs only the new module, its fixtures, one line in the method list and a rule table row. `oneCard.ts` is the test of this.
 
 **Look and feel**
 
@@ -113,9 +120,10 @@ The project is graded mainly on whether the operations lesson is important and w
 ## Open Questions
 
 *   **The lesson and its model**: the final claim and the decision round are gate outputs, listed in "Operations Model and Lesson".
-*   **Turn order effect**: 1 card and 2 card run at half speed (0.5 jobs per round against 1.0) under the literal slide rules, and CONWIP does not. The hand off setting has to show how much of this is real card shortage and how much comes from the game's turn order. This and the two questions below are gate outputs.
+*   **Turn order effect**: largely settled. With no randomness, 1 card and 2 card run at 0.5 jobs per round under the literal rules and at 1.0 with the hand off wait removed, so the half speed comes from the game's turn order. Random behavior is still to be tested at the gate.
+*   **Decisions waiting on Sagar**, listed in `docs/reviews/goldfish_review_report_stage9.md`: E1, how hand play treats a wrong move. E2, the path from hand play to the decision game. E3, keep or drop the stepper. E4, rewind and commit in rooms. Text below that depends on them is marked "open, E1" and so on.
 *   **Capacity and variability**: the current model changes both together. The gate chooses how to separate them.
-*   **First stage form**: hand play with "Check round", or a stepper where the app moves and the user predicts the next state.
+*   **First activity**: hand play with "Check round", unless Sagar chooses otherwise under E1 and E3.
 *   **Hosting facts to confirm**: pause scope and period of Vercel limits, CPU per call, how Turso counts scanned rows and index writes, how a Turso block clears, and whether database backups keep deleted data.
 *   **Terms for reuse**: whether Vercel Hobby's non commercial, personal use terms cover Prof. Watson reusing a hosted copy.
 *   **Deck format**: PowerPoint or another slide format, chosen before the deck starts.
@@ -154,6 +162,8 @@ The project is graded mainly on whether the operations lesson is important and w
 
 ### CUJ 6: A developer adds a new method
 
+This is checked by the contract test in the Verification Plan, not by a browser.
+
 *   **Given**: The project is reused later and someone wants to add a method such as drum buffer rope.
 *   **When**: They write one module following the contract and add its fixtures.
 *   **Then**: The shared test suite runs on it, it appears in batch experiments, and no engine or interface code changes beyond one line in the method list. Hand play and guidance appear only if the module declares support for them.
@@ -173,11 +183,11 @@ The project builds on two laws from the course (Week 06 deck):
 
 **What is new here.** The course notes state the boundary: orders can accumulate outside a capped line, customer time includes that wait, and a cap can be too low. This project lets a user discover where those laws stop helping. A user sets a rate or cap without knowing true capacity, then sees floor results and customer results side by side. The first probe suggests the floor and customer views can disagree sharply, but that probe is unchecked and did not test the robustness law, since its push line had no release rate that could be wrong.
 
-**Candidate claim, gate output:** a WIP cap does not create capacity. It moves the queue off the floor and lets output follow true capacity without anyone knowing it, and you pay in lost output and customer wait if the cap is too low. Two parts hold by how the model is built, so they cannot count as evidence: a cap does not create capacity, and it moves the queue off the floor. The gate confirms, narrows or replaces this wording, and states its conditions.
+**Candidate question, gate output:** near 100% load with misjudged capacity, how many cards above the tightest workable cap recover most of the output, and how much floor WIP saving remains compared with a wrong release rate? The gate turns the answer into a claim with its conditions. Arithmetic facts may still be taught, such as that a cap does not create capacity and that it moves the queue off the floor, but they do not count as evidence.
 
 **How the claim can fail.** Before the sweeps run, `docs/gate_report.md` records what result would support the claim: the named comparison, the metric, the setting and the interval needed. Before the sweeps, each expected result is classified as analytic (follows from arithmetic) or empirical (needs simulation), and only empirical results count. The recorded tests aim at loads near 100% and at tight caps, where queueing effects appear, and consider a standing backlog that makes the release rate matter.
 
-*   **Go:** the recorded tests are met.
+*   **Go:** the recorded tests are met. Sagar approves the recorded tests, which are committed before the sweeps run, and he calls go or no go.
 *   **No go:** the single claim is dropped and the project takes the mapping path. A no go does not stop the project. The report records the mapping path's own outputs: the plants and metrics in the map, what counts as a clear region for each method, and at least one managerial insight it supports. Interface work starts once those are recorded, with the decision game, hand play and multiplayer unchanged. No interface work starts while neither a go nor this record exists.
 
 ### Units and the line
@@ -185,7 +195,7 @@ The project builds on two laws from the course (Week 06 deck):
 *   All times are in rounds, and all rates are jobs per round.
 *   Hand play uses three stations acting in the order 3, 2, 1. Batch experiments may use other line lengths.
 *   Capacity is the long run jobs per round a station can finish, including downtime.
-*   With three stations under the literal turn order at capacity 1, a job takes 5 rounds from start to ship and 6 from release to ship, since a released job waits a round in Station 1's pile. Measured under literal CONWIP, output is W/6 up to 6 cards and then 1.0 per round. At capacity p below 1, raw time from start is 3/p + 2 (derived by hand, not yet measured). The hand off setting changes these figures. The test tab treats best case throughput as an upper bound on output, using the bottleneck rate p, and states which T0 it uses.
+*   With three stations at capacity 1, a job takes 5 rounds from start to ship under the literal turn order, and 6 from release to ship, since a released job waits a round in Station 1's pile. Literal CONWIP output is W/6 up to 6 cards, then 1.0 per round. With the hand off wait removed, output is W/3 up to 3 cards, which matches the textbook best case for three stations. Both come from `probe/hand_off.py`. At capacity p below 1, literal raw time from start is 3/p + 2 (derived by hand, not yet measured). The test tab treats best case throughput as an upper bound on output, using the bottleneck rate p, and states which T0 it uses.
 
 ### Metrics and their boundaries
 
@@ -197,7 +207,7 @@ The project builds on two laws from the course (Week 06 deck):
 | Floor cycle time | Job released | Job shipped | Measured from job timestamps |
 | Customer wait | Order arrives | Job shipped | Measured from timestamps. Unfinished orders and their ages are reported separately, so a growing queue is not hidden |
 | Load | n/a | n/a | Order rate divided by the lowest station capacity, called utilization in the slides. Flagged at or above 100%. A binding cap can create overload below 100%, so a backlog that keeps growing is also flagged |
-| Floor queue cost | n/a | n/a | Gate output, see "The cost of a floor queue" |
+| Floor queue cost | n/a | n/a | Used only in experiment E4, see "The cost of a floor queue" |
 
 Little's Law (WIP = throughput x cycle time) is a check against measured job times, and it is not used to calculate them. When a queue is growing, the app reports the growth rate and not a steady value.
 
@@ -213,17 +223,17 @@ This table is the one list of methods. Fixed rate push and CONWIP carry the deci
 | 1 card kanban | When Station 1 has a free card and stock. Order rule is a gate output | Cards per loop | Class 02, slides 30 and 31 | Module | Gate output | Yes |
 | 2 card kanban | When Station 1 has a free move card. Order rule is a gate output | Cards per loop | Class 02, slides 26 to 28 | Module | Gate output | Yes |
 | MRP | By the 8 round schedule on slide 37 | Nothing | Class 02, slides 36 and 37. Reading inferred in `docs/rule_table.md` | Module | Gate output, since it stops after 8 rounds | Yes |
-| Push that replans | The release rate is reset every N rounds (inferred) | Replan interval | Inferred | Module, only if an experiment needs it in the app | If built | No |
+| Push that replans | The release rate is reset every N rounds (inferred) | Replan interval | Inferred | Gate sweep only, see Future Improvements | Gate only | No |
 
 ### Decision game
 
 *   **Menu:** push with a release rate, or CONWIP with a card cap.
 *   **What the user is told, gate output:** the order rate and pattern, a stated plan figure for capacity and how far it may be wrong. True capacity stays hidden until the reveal. Orders at or above planned capacity are the starting point, so a wrong rate has a real consequence. The gate may replace this with the region its tests aim at.
 *   **What the user predicts:** throughput and customer wait, gate output.
-*   **Objective, gate output:** a stated goal with a floor WIP limit or cost and a customer wait target, so no single setting wins on every metric.
-*   **Baselines always drawn:** push at the plan rate, release on arrival, and two CONWIP caps set by the gate for that plant. They appear even if every group picks the same thing.
+*   **Objective, gate output:** a floor WIP limit and a customer wait target, so no single setting wins on every metric.
+*   **Baselines always drawn:** push at the plan rate, release on arrival, and two CONWIP caps set by the gate for that plant. The gate confirms that the first two differ at that load, or merges them. They appear even if every group picks the same thing.
 *   **Horizon, gate output:** fixed for the game, because customer wait in a growing queue depends on run length. The reveal also has a time budget.
-*   **Reveal:** shows the shared seed result and an interval over many seeds, so one path cannot teach luck. It privately shows whether the decision met the objective.
+*   **Reveal:** shows the shared seed result and an interval over many seeds, so one path cannot teach luck. The interval uses replications at the revealed capacity, so it does not mix capacity with luck. It privately shows whether the decision met the objective.
 
 ### Experiments the app ships
 
@@ -235,9 +245,9 @@ The gate may drop or reword any of these. Each one is a named setting that the d
 | E2a | Which mistake hurts more on the course's own terms? (Robustness law) | Rate or cap, 20% either way around its best value, with work always available | A wrong cap costs little, and a rate set too high costs far more | Course equations, table below |
 | E2b | What changes when capacity is misjudged and orders matter? | Capacity error from 20% below plan to 20% above, with orders at or above plan | A cap finds true capacity with no one knowing it, while a rate above capacity floods the floor. Customer wait may tell a different story. Above capacity, the result may be mostly arithmetic | Not tested |
 | E3 | How tight is too tight? | Card count against capacity | A slightly larger cap can remove most of the harm at nearly the same floor WIP | One probe row |
-| E4 | When is a queue outside the line worth it? | Floor queue cost, cost of outside waiting, or how late orders can change | Pull wins past a stated break even, reported as a condition and not as a discovery | Not tested |
+| E4 | When is a queue outside the line worth it? | Ratio of floor cost to outside waiting cost, shown in one chart | Pull wins past a stated ratio, reported as a condition and not as a discovery | Not tested |
 | E5 | What does a breakdown really cost? | Spare capacity, outage length | Pull changes where the pile sits, and recovery depends on slack | Earlier result withdrawn as mostly arithmetic |
-| E6 | How many cards does a kanban loop need? | Cards per loop, hand off setting | Cards must cover rate times loop time at the very least, and real variability needs more. Size a cap from its throughput curve | Literal traces show the half speed. The cause is not separated yet |
+| E6 | How many cards does a kanban loop need? | Cards per loop, hand off setting | Cards must cover rate times loop time at the very least, and real variability needs more. Size a cap from its throughput curve | With no randomness, the half speed is entirely the turn order. Random behavior not tested |
 
 ### The course's robustness test, worked by hand
 
@@ -253,16 +263,15 @@ The Robustness tab in `references/models/In_Class Queueing Models - All Models v
 
 Profits use unrounded rates (0.776 x 1.2 = 0.9312). Push loses more than half of its profit when the rate is 20% too high, while CONWIP moves from 64.0 to 63.6. This illustrates the law. It is not the new part of the project, because these equations have no capacity error and no customer queue. E2b tests that.
 
-The test tab has two checks. The equation check evaluates the course's equations and must match this table. The simulation check runs the engine in a stated setting close to the equations (low success chance per round, no hand off wait, whole cards) and must agree within a tolerance set at the gate.
+The test tab has two checks. The equation check evaluates the course's equations and must match this table, which shows only that the arithmetic is right, and the tab says so. The simulation check runs the engine in a stated setting close to the equations (low success chance per round, no hand off wait, whole cards) and must agree within a tolerance set by Nov 15. The 22.32 figure elsewhere is the course's cycle time for this push line, 5 / (1 - 0.776).
 
 ### The cost of a floor queue
 
-Without a reason to prefer a queue outside the line, push wins on customer wait by construction: releasing earlier cannot make a job ship later. A floor queue cost is a stated cost per job on the floor in the objective. It must not decide the winner by assumption, so the gate must:
+Without a reason to prefer a queue outside the line, push wins on customer wait by construction: releasing earlier cannot make a job ship later. A floor queue cost is a stated cost per job on the floor. It must not decide the winner by assumption, so:
 
-*   Justify it from a slide or a named example. The course's own holding cost of 1 against profit of 100 is the first candidate, but it comes from a model with no customer queue, so using it here is an assumption the report must state. Obsolescence or a late change of order mix are the alternatives.
-*   Put a stated cost on outside waiting in the same units, because a crossover is otherwise guaranteed.
-*   Report a break even, for example "pull wins once floor WIP costs more than X", instead of one chosen cost. Check X for plausibility against a named example, and report it as a condition, not as a discovery.
-*   Show every result with and without the cost.
+*   The decision game does not use it. Its objective is a floor WIP limit and a customer wait target.
+*   It appears only in experiment E4, as the ratio of floor cost to outside waiting cost, in one chart with results shown with and without it.
+*   The ratio is reported as a condition, not as a discovery, and is checked for plausibility against a named example. The course's holding cost of 1 against profit of 100 comes from a model with no customer queue, so using it here is a stated assumption.
 
 ### Managerial insights
 
@@ -279,21 +288,20 @@ If the sweeps do not support a single claim, the project maps where each method 
 
 ### Gate outputs required before Stage 3
 
-`docs/gate_report.md` must supply each of these, which are then copied into this section:
+`docs/gate_report.md` must supply each of these, and item 46 then copies them into this section:
 
 *   The recorded tests of the claim, classified as analytic or empirical, and their results
 *   The final claim and its conditions, or the mapping path's own outputs
 *   The order rate and pattern, the warm up and the horizon
-*   How capacity and variability are separated
+*   How capacity and variability are separated, starting from the form in item 5
 *   The value of the hand off setting for the decision game, baselines and experiments
-*   Pacing of fixed rate release (even or random), and the order rule for kanban
-*   Whether finished stock is modeled
+*   Pacing of fixed rate release (even or random), and whether finished stock is modeled
 *   The decision event's stated plan, objective and predicted quantities, and the two CONWIP baseline caps
-*   The floor queue cost and outside waiting cost, the break even, and results with and without them
 *   Which kanban methods join comparisons, and whether MRP does
-*   The final list of experiments, and a reveal time budget
-*   The tolerance for the simulation check, and the setting behind the course's 22.32 hour push cycle time
-*   How much pairing reduces noise, and hand play against the stepper as the first activity
+*   The final list of experiments
+*   How much pairing reduces noise
+
+**Build settings, due by Nov 15 and not holding Stage 3:** the reveal time budget and the simulation check tolerance.
 
 --------------------------------------------------------------------------------
 
@@ -351,13 +359,16 @@ Solo screens load with the page and make no function or database calls, except t
 A plant is a seed plus settings. Random values are computed when needed, never stored:
 
 ```text
-value = hash(plantVersion, seed, attempt, replication, stream, station, round)
+value = MurmurHash3_x86_32(plantVersion, seed, attempt, replication, stream, station, round) mod 1,000,000
 ```
 
+Seeds are whole numbers from 0 to 4,294,967,295. The key includes `plantVersion` only, so a fix to a rule does not change machine luck.
+
 *   Streams are separate for service, random breakdowns, orders and hidden capacity.
-*   A station succeeds in a round when its value is below its capacity threshold. A plant at capacity 0.72 is therefore the 0.80 plant with some successes removed, so runs at different capacities stay linked.
+*   A station's service succeeds in a round when its value is below its success chance in parts per million. A plant at capacity 0.72 is therefore the 0.80 plant with some successes removed, so runs at different capacities stay linked. A station needing k successes per job has capacity p/k and SCV (1 - p)/k, the starting form for separating capacity from variability.
+*   Hidden capacity comes from its own stream, uniformly within the stated error range. Random breakdowns are off unless a scenario sets them.
 *   Admin breakdown windows are added to random ones. An index out of range throws an error.
-*   All arithmetic is on integers and rates are stored as parts per 1,000, because floating point sums caused an order to slip a round in the review's hand check, and functions like `Math.log` may differ by browser.
+*   State that feeds the replay hash uses integers only, and rates are stored in parts per million, because floating point sums caused an order to slip a round in the review's hand check, parts per 1,000 changes the +20% profit from 25.4 to about 15.7, and functions like `Math.log` may differ by browser. Metrics and intervals may use ordinary numbers and stay out of the hash.
 *   The app's wording is "same machine luck at each station and round". A good draw on an idle station is wasted, so methods with the same seed do not get identical outcomes.
 *   Each attempt in the decision game uses a new seed and hidden capacity derived from the session seed and attempt number.
 
@@ -365,35 +376,56 @@ value = hash(plantVersion, seed, attempt, replication, stream, station, round)
 
 The engine owns the round order, order stream, plant values, job timestamps, metrics and action log. It stores every method's board as data. A method is a plain object with no rule language and no plugin loader:
 
-```text
-id, version, supports: { batch, handPlay, guided }
-params          names, ranges, validator, and which one is the decision
-zones, tokens   layout and art keys, with a generic fallback
-initialState(params)
-release(state, orders)
-stationTurn(state, station, cell, emit)    the correct turn, as a pure function
-endOfRound(state, cell, emit)              optional, for steps after the station loop
-invariant(state)
-rules           rule id, text, slide citation or "inferred"
+```ts
+type Module = {
+  id: string; version: number;
+  supports: { batch: boolean; handPlay: boolean; guided: boolean };
+  params: ParamSpec[];                       // names, ranges, which one is the decision
+  zones: Zone[]; tokens: Token[];            // layout and art keys, with a generic fallback
+  initialState(params, lineLength): State;
+  release(state, ordersWaiting, draw, emit): State;
+  finish(state, station, draw, emit): State;  // finish the job in process and move it on
+  start(state, station, emit): State;         // start the next job if the rules allow
+  endOfRound?(state, emit): State;            // steps after the stations, such as shipping
+  invariant(state): void;                     // throws if jobs or cards are lost
+  rules: { id: string; text: string; source: string }[]; // slide citation or "inferred"
+};
+type Action = { seq: number; clientId: string; seat: number; round: number } & (
+  | { kind: "finish" | "start"; station: number } | { kind: "move"; station: number; toZone: string }
+  | { kind: "release"; count: number } | { kind: "breakdown"; station: number; rounds: number }
+  | { kind: "rewind"; toRound: number } | { kind: "commit"; method: string; value: number; prediction: number[] }
+  | { kind: "checkRound" });
+runRound(state, module, plantDraws, settings, actions, emit): State
 ```
+
+This is the starting contract. Item 3 fills in `State`, `Zone`, `Token` and `ParamSpec`, and Sagar approves it. `plantDraws` supplies a round's plant values, and the word "cell" is reserved for one experiment setting. The state hash is FNV 1a over a canonical list of integers, leaving out player move order and metrics. A log entry that fails during replay stops that client's game and offers a debug bundle.
+
+### The round
+
+1.  Orders for the round arrive.
+2.  **Literal, always used in hand play:** stations act in the order 3, 2, 1. Each station runs its slide steps in order: finish and move, start, then any step listed after the start. Station 1's release comes last, so a released job cannot start until the next round.
+3.  **None:** all stations finish and move, in the order 3, 2, 1. Cards return at once. Then release fills Station 1. Then all stations start, in the same order.
+4.  `endOfRound` runs, and metrics are sampled. Timestamps use round numbers.
+
+**Starting state:** hand play uses the slide setups on Class 02 slides 26, 30, 33 and 36. Batch runs start with every card holding a job in Station 1's inbound pile, or an empty line for push, then run the warm up. This holds at any line length. The slide order governs, and `probe/probe3.py` used a different order, so its numbers do not carry over.
 
 *   Modules have no access to the network, page, clock or random numbers.
 *   `emit` reports each phase of a turn. Guidance, "Check round" and rule prompts all read those events, so each rule is written once. In batch runs `emit` does nothing, which keeps long runs fast.
-*   Legal moves are not listed separately. A player's turn is accepted when it reaches the same end state as `stationTurn`.
+*   Legal moves are not listed separately. Whether wrong moves can stand is open, E1. The working assumption is free moves within physical limits, with "Check round" comparing the board with what `finish` and `start` would produce.
 *   Queues are first in, first out, and the engine decides which job moves. Player move order is not part of a job's identity or the state hash, so it cannot change a result or raise a drift flag.
-*   Build order: push and CONWIP, then 1 card as the first real plug in test, then 2 card and MRP. Push that replans comes last, as a further plug in test, and only if an experiment needs it in the app. All four classroom methods ship.
+*   Build order: push and CONWIP, then 1 card as the real plug in test, then 2 card and MRP. All four classroom methods ship. Push that replans stays a gate sweep, and is listed under Future Improvements.
 
 ### Hand off setting
 
-The turn order 3, 2, 1 creates a wait between stations, so a job finished by one station cannot start at the next until the following round. A one card loop therefore takes 2 rounds. The hand off wait is an engine setting with two values. **Literal** is that wait, and is always used in hand play, to match the slides. **None** lets a job or card move on within the round, which removes the wait. Modules never see this setting. Experiment E6 reports both. The gate decides which value the decision game, baselines and other experiments use, and the on screen text explains the half speed once its cause is measured.
+The turn order 3, 2, 1 creates a wait between stations, so a job or card a station hands over cannot be used until the following round. A one card loop therefore takes 2 rounds. The engine has one setting with two values, literal and none, defined in "The round". Modules never see it. With no randomness, the half speed of kanban disappears under none, so it comes from the turn order. The on screen text says so, and the test tab shows both, so a player does not conclude that CONWIP doubles output. The gate decides which value the decision game, baselines and other experiments use. A player who meets a different value from hand play is told so.
 
 ### Screens
 
 | Screen | Purpose | Needs server |
 | --- | --- | --- |
-| Start | One code box, player count, method choice | No, except for server codes |
+| Start | One code box, player count, method choice. Built on the solo track, with server lookups added later | No, except for server codes |
 | Hand play | Board, guidance, rewind, "Check round", machine breakdown | No |
-| Decision game | Commit, predict, reveal, retry | No |
+| Decision game | Commit, predict, reveal, retry, typed decisions if rooms fail, and the map on the mapping path | No |
 | Experiments | Sweeps on named settings, with reproducible results for the deck | No |
 | Test tab | Conservation, best case, hand traces, measured Little's Law, replay hashes | No |
 | Admin demo | The admin view with simulated groups, labeled simulated | No |
@@ -404,15 +436,40 @@ The admin demo and the live admin view are the same screen on different transpor
 
 ### Group play on the server
 
-The server is an ordered action log with membership checks. It does not load method modules or run the engine.
+The server is an ordered action log with membership checks. It does not load method modules or run the engine. Everything goes through two Vercel function files, because Hobby allows 12 functions per deployment without a framework (Vercel docs, checked 2026-10-31): `api/index.ts`, a dispatcher for all routes, and `api/cron/clear.ts`. Handlers live in `src/server/`, outside `api/`. Whether a `vercel.json` rewrite reaches one dispatcher is unverified, and the hosting spike checks it.
 
 *   Each action has an identifier made by the client, and each (group, sequence number) is unique. On a conflict, the client reloads and replays.
 *   Clients replay the log through the engine. A state hash lets the admin view spot a group that has drifted.
 *   Each action record also carries a small summary from the client: round, WIP and shipped count. The admin overview reads these in one light call. They are for display only, and the state hash exposes a wrong one.
-*   A rewind is a new record, not a deletion. It needs a second member's agreement, or passes after 20 seconds with no objection, and is not allowed after a commit.
-*   Machines are assigned by a fixed rule per player count. A teammate can take a station idle for about 30 seconds, and the admin can reassign it.
-*   Commits are hidden from other groups until the admin's reveal. Results are computed in the admin's browser from seed, settings and decisions.
+*   A rewind is a new record, not a deletion, and is not allowed after a commit. Who may rewind is open, E4. The working assumption is any member, with a visible notice, and a group of one acts alone.
+*   Stations are assigned by player count: 1 player has all three, 2 players split Stations 1 and 2 and Station 3, 3 players take one each. The admin can reassign a station. There is no automatic takeover, and the stuck flag (no action for 2 minutes on a group's turn) tells the admin to step in.
+*   Commits are hidden from other groups until the admin's reveal. Reveal publishes all decisions and the seed to the session's members, and each browser computes the comparison from them. The objective verdict shows only on a group's own screen, though another group could work it out.
+*   Player tokens last as long as the session, kept in the browser's local storage. Polling backs off to 30 seconds after errors.
 *   Versions are pinned per session, and a client on the wrong version is refused.
+
+### Server routes
+
+All routes are `POST /api/<route>` with JSON, apart from `poll`, a `GET`. Refusals return 401, 403, 404, 409 or 429 with a short error code that the interface maps to its messages.
+
+| Route | Credential | Request | Response | Refusals |
+| --- | --- | --- | --- | --- |
+| `session` | Instructor code | Scenario code or settings | Session, class code, admin link | Limit reached, rooms off |
+| `lookup` | None | Code | Its kind and, for a scenario, its settings | Not active, rate limit |
+| `join` | Class or group code | Nickname | Group, group code, seat, player token | Group full, locked, rate limit |
+| `leave` | Player token | None | Done | Expired |
+| `action` | Player token | One action | New sequence number and version | Wrong seat, sequence conflict, wrong version |
+| `poll` | Player or admin token | Group, last version, last chat id | Short reply if unchanged, or new actions and chat | Expired, wrong group |
+| `chat` | Player or admin token | Text of up to 500 characters | Message id | Wrong group, rate limit |
+| `commit` | Player token | Method, value, prediction | Done | Already committed, wrong group |
+| `reveal` | Admin token | None | All decisions and the seed, published to members | Not admin |
+| `admin/summary` | Admin token | Last session version | Each group's summary and hash | Not admin |
+| `admin/manage` | Admin token | Remove player, reassign, lock, end session | Done | Not admin |
+| `results` | Admin token | Allow listed results | Saved id | Not admin |
+| `scenario` | Instructor code | Save or delete settings, with keep flag | Code | Validator failure |
+| `status` | None | None | Rooms switch | None |
+| `settings` | Instructor code | Rooms switch | Done | Not allowed |
+
+Rate limits: 10 failed lookups a minute per hashed address, and 1 chat message a second per player. The server validator checks shape and limits only. Security headers and the content security policy live in `vercel.json`, and fonts are bundled locally.
 
 ### Codes and access
 
@@ -430,7 +487,7 @@ Generated codes are 6 characters from an alphabet of 32 with no 0, O, 1 or I, an
 
 ### Polling and free limits
 
-*   One combined poll checks a version number on one indexed row and returns a short reply when nothing has changed.
+*   A client's poll checks the version on its own row in `groups`, and returns a short reply when nothing has changed. The admin's call checks a version in `sessions`, bumped when a group's summary changes, at most every 5 seconds.
 *   Poll every 2 s on the group's active turn and every 5 s otherwise. The admin makes one summary call every 5 s.
 *   Polling stops when a tab is hidden, after 10 minutes without input, or when a session ends. It backs off after errors. A poll never writes.
 *   Sessions are limited to 90 minutes of polling and 30 groups. A stored counter refuses new sessions beyond 2 full sessions a month, and a switch turns rooms off. Failed code lookups, joins and chat posts have rate limits.
@@ -441,9 +498,23 @@ Generated codes are 6 characters from an alphabet of 32 with no 0, O, 1 or I, an
 
 ### Data and deletion
 
-Tables: `codes`, `scenarios`, `sessions`, `groups`, `members`, `actions`, `chat_messages`, `saved_results`.
+Starting schema. Item 3 settles types, foreign keys and indexes:
 
-*   Every record has `expires_at`, checked on every read, so expired data stops being visible even if a clearing job fails. The nightly job only reclaims rows.
+| Table | Main columns | Expiry |
+| --- | --- | --- |
+| `sessions` | id, class code, scenario copy, versions, admin token hash, version, created | Nightly rule |
+| `groups` | id, session id, group code, version, summary, last activity | Nightly rule |
+| `members` | id, group id, nickname, token hash, seat | Nightly rule |
+| `actions` | group id, sequence, client id, payload, created. Unique on group and sequence | Nightly rule |
+| `chat_messages` | id, group id, member id, text, created | Nightly rule, or at once on "End session" |
+| `codes` | code, kind, target id | With its target |
+| `scenarios` | code, settings, versions, keep flag | Nightly rule, none when kept |
+| `saved_results` | id, labels, decisions, predictions, outcomes | None, deleted by an instructor |
+| `settings` | one row: rooms switch and session counter, so switching needs no redeploy | None |
+| `clearing_runs` | ran at, counts | Kept for 30 days |
+| `failed_lookups` | hashed address, count, window start | Within the hour |
+
+*   Every record with an expiry has `expires_at`, checked on every read, so expired data stops being visible even if a clearing job fails. The nightly job only reclaims rows.
 *   Activity means an action or chat message, never a poll, so a forgotten tab cannot keep data alive.
 *   Unsaved data expires at the next 3 AM Central. A session with an action or chat message in the last hour at that time gets one more night, and this repeats only while real activity continues. "End session" deletes names and chat at once.
 *   Saving copies an allow list to `saved_results`: generated labels such as "Group 7", decisions, numeric predictions and outcomes. It holds no names, chat or action log.
@@ -482,7 +553,7 @@ Three.js brings these requirements:
 
 *   **Pros**: Closest to what students did in class. Solves the restart problem directly.
 *   **Cons**: Teaches the rules but not when each method wins. A user makes no decision the plant can punish, so the lesson is told, not discovered.
-*   **Reason for Rejection**: The brief asks for something dramatically better than the original, and grading rewards discovery and experiments. Hand play stays as the first stage instead of the whole product.
+*   **Reason for Rejection**: The brief asks for something dramatically better than the original, and grading rewards discovery and experiments. Hand play stays as the first activity instead of the whole product.
 
 #### Alternative B: The original lesson, "pull protects you against misjudged capacity"
 
@@ -494,7 +565,7 @@ Three.js brings these requirements:
 
 *   **Pros**: Least work, and all effort goes to the lesson.
 *   **Cons**: Loses the link to the class exercise and does not solve the restart problem.
-*   **Reason for Rejection**: Kept only as the fallback if hand play and the stepper both fail by Nov 21, since the workbench is part of the chosen design anyway.
+*   **Reason for Rejection**: Kept only as the fallback if hand play fails by Nov 21, since the workbench is part of the chosen design anyway.
 
 #### Alternative D: Solo only, with no rooms
 
@@ -633,6 +704,7 @@ The A/B test is at [Board Engine Comparison](https://claude.ai/artifact/SQ4tUdGM
 ## Future Improvements
 
 *   **Login modes:** "Continue as Student", asking for a name and ID number, and "Continue as Instructor", with a long login code. This would need a decision on storing ID numbers, and the professor must still be able to reach solo play and the demo without an account.
+*   **Push that replans in the app:** it stays a gate sweep for now.
 *   **More methods:** drum buffer rope, POLCA or a partial cap, added as modules.
 *   **Different lines:** assembly points or parallel machines would need a change to the engine's station model, which this design does not cover.
 *   **Real class data:** comparing how groups decide with what the model recommends.
@@ -641,55 +713,56 @@ The A/B test is at [Board Engine Comparison](https://claude.ai/artifact/SQ4tUdGM
 
 ## Detailed Implementation Plan
 
-All paths are relative to this repository, `/Users/sagardevaraju/Workspace/ops-simulator/`. This folder is a git repository, tracked in the private `github.com/sagardevaraju/ops-simulator`, so "no engine change" can be shown by a diff. Stack: TypeScript, Vite, Vitest, Playwright, Three.js, `@libsql/client` and Vercel Functions, with all versions pinned in the lock file.
+All paths are relative to this repository, `/Users/sagardevaraju/Workspace/ops-simulator/`. This folder is a git repository, tracked in the private `github.com/sagardevaraju/ops-simulator`, so "no engine change" can be shown by a diff. Stack: TypeScript, plain HTML with no framework, Vite, Three.js 0.187.0, uPlot for charts, `@libsql/client` and Vercel Functions. Tests use Vitest with V8 coverage and Playwright. ESLint and `dependency-cruiser` enforce boundaries, and `tsx` runs the load script. Screens use hash based routing. Versions are pinned in the lock file at setup, and tool behavior not yet checked is confirmed then.
 
 ### Stages, exit checks and cut rules
 
 Two tracks run side by side after the gate. Sagar's review time is the limit, so the checks below come before speed. Nov 27 is the target and Dec 7 is the backstop.
 
-| By | Solo and lesson track | Solo exit check | Multiplayer track | Multiplayer exit check |
-| --- | --- | --- | --- | --- |
-| Nov 4 | Items 1 to 4 | Every rule cites a slide or is marked inferred. Sagar has done the hand traces himself | | |
-| Nov 10 | Items 5 to 7. Deck outline starts | **Go or no go, by the recorded tests in "How the claim can fail"** | | |
-| Nov 12 | Paper decision round with 3 classmates | Classmates can state the tradeoff in their own words. If not, the round changes before item 23 | Item 22 | CPU per call measured |
-| Nov 15 | Items 8 to 16 | Oracle checks pass. Replay hashes match in Chrome and Safari | Items 17 to 21 | Two devices stay in sync. Direct API refusals pass |
-| Nov 18 | Items 23 to 25 | A new user commits, predicts, sees the reveal and retries with server functions blocked | Item 26 | Two groups commit, reveal and compare |
-| Nov 21 | Items 27 to 30 and 33 | Hand traces pass. Numbers readable on a phone. **Engine frozen and tagged at the end of this stage, including replay and action handling, whichever first stage ships** | Items 31, 32 and 34 | A saved code survives clearing. Two groups finish a guided game, and a dropped player does not stall it |
-| Nov 24 | Item 39, deck complete from the frozen engine. Final art. Items 37 and 38 | A classmate explains the lesson from the link and deck alone, with server functions blocked | Items 35 and 36 | Direct chat refusal passes. Measured usage recorded |
-| Nov 27 | Freeze and submit | Final link check | | |
-| Dec 7 | Backstop for anything that failed a check | Deadline, 4 PM | | |
+| Stage | By | Solo and lesson track | Solo exit check | Multiplayer track | Multiplayer exit check |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Nov 4 | Items 1 to 4 and 45. Decisions E1 to E4 | Every rule cites a slide or is marked inferred. Sagar has done the hand traces himself and approved item 3 | | |
+| 2 | Nov 10 | Items 5 to 7 and 46. Deck outline starts | **Go or no go, by the recorded tests in "How the claim can fail"** | | |
+| 2 | Nov 12 | Paper decision round with 3 classmates, including materials | Classmates can state the tradeoff in their own words, and say whether it was fun. If not, the round changes before item 23 | Item 22 | CPU per call measured, dispatcher confirmed, phone named |
+| 3 | Nov 15 | Items 8 to 16, the interface and local fake from item 21, item 42 | Oracle checks pass. Hashes match in Chromium and WebKit | Items 17 to 21, on a bare test page | Two devices stay in sync. Access tests for these routes pass |
+| 4 | Nov 18 | Items 23 to 25 | A new user commits, predicts, sees the reveal and retries with server functions blocked | Item 26 | Two groups commit, reveal and compare |
+| 5 | Nov 21 | Items 27 to 30 and 33 | Hand traces pass. Numbers readable on a phone. Sagar confirms hashes on real Safari and a phone. **Engine and method modules frozen and tagged at the end of this stage, including replay and action handling** | Items 31, 32, 34 and 47 | A saved code survives clearing. Two groups finish a guided game, and a dropped player does not stall it |
+| 6 | Nov 24 | Item 39, deck complete from the frozen engine. Final art. Items 37 and 38 | A classmate explains the lesson from the link and deck alone, with server functions blocked | Items 35 and 36 | Chat access test passes. Measured usage recorded |
+| | Nov 27 | Freeze and submit | Final link check | | |
+| | Dec 7 | Backstop for anything that failed a check | Deadline, 4 PM | | |
 
 A failed multiplayer check holds only the multiplayer track.
 
 **Rules that hold throughout**
 
 *   **The solo track never waits on multiplayer, and the deck never waits on multiplayer.**
-*   **Hard stop on server features:** items 17 to 21 may start after the gate, since they are the foundation. Items 26, 31, 32 and 35 do not start until the oracle checks in item 42 pass.
+*   **Hard stop on server features:** items 17 to 21 may start after the gate, since they are the foundation. Items 26, 31, 32, 34, 35 and 47 do not start until the oracle checks in item 42 pass.
 *   **Sagar's review order:** until item 42 passes, he reviews the engine and hand traces first. Items 17 to 21 get his review only for access tests.
-*   **Gate extension:** no interface or server feature work starts before a go. The gate can extend to Nov 13 at the latest. After that, the project moves to mapping where each system wins.
-*   **Correctness fixes after the freeze:** a model error found later is fixed only through a new tag and version, and every deck number is then regenerated. Nothing else changes the engine after the freeze.
-*   **Solo decision game not working on Nov 18:** stop other work until it does.
+*   **Gate extension:** no interface or server feature work starts until the report records a go or the mapping path. The gate can extend to Nov 13 at the latest. After that, the project takes the mapping path.
+*   **Correctness fixes after the engine freeze:** a model error found later is fixed only through a new tag and version, and every deck number is then regenerated. Nothing else changes the engine after the freeze.
+*   **Solo decision game failing its Nov 18 check:** solo work stops on anything else until it passes.
 
 **If a stage slips, in this order**
 
 *   Solo track:
     1.  Reduce effects and prop detail on the Three.js board. If the board is late, hand play runs on the table view (item 29) first.
     2.  Reduce "Check round" to rule messages.
-    3.  Replace hand play with the stepper, if it is not passing by Nov 20.
-    4.  Build 2 card and MRP with reduced art, and leave push that replans out of the app.
-    5.  If hand play and the stepper both fail by Nov 21, ship the experiment workbench and decision game (Alternative C), with hand play following before Dec 7.
-*   Multiplayer track, first to slip first: art beyond the first pass, chat extras, the builder screen, board detail in the admin view, synced hand play.
+    3.  Build 2 card and MRP with reduced art.
+    4.  If hand play is failing its traces on Nov 20, ship CONWIP hand play only.
+    5.  If that also fails on Nov 21, ship the experiment workbench and decision game (Alternative C), and add hand play before Dec 7, with its rewind. Whether a stepper fallback is built is open, E3, and the working assumption is no.
+*   Multiplayer track, first cut first: art beyond the first pass, chat length and rate extras, the builder screen (share links remain), board detail in the admin view, synced hand play (item 47, with rooms still carrying the decision event). Group teamwork through the shared decision is kept as long as possible.
 *   Never ship a chat that failed its access test.
-*   **Never cut:** seeds, the test tab, the demand queue, the solo decision game and the deck. Rewind is also kept unless Alternative C is triggered, since that version has no hand play to rewind.
+*   **Never cut:** seeds, the test tab, the order stream, the solo decision game and the deck. Rewind ships with hand play.
 
-**Sagar's position on the schedule:** he expects to meet these dates by building with Claude and its agents, and asked for hours not to be planned around. The second review estimated this work well above what the dates allow for one person, and that estimate has not been tested. The exit checks and slip order above are how the plan reacts if the dates do not hold.
+**Sagar's position on the schedule:** he expects to meet these dates by building with Claude and its agents, and asked that the plan not be built around hours. The second review estimated this work well above what the dates allow for one person, and that estimate has not been tested. The exit checks and slip order above are how the plan reacts if the dates do not hold.
 
 ### Rules for every agent working on this
 
 These go in `CLAUDE.md` and at the top of every agent brief:
 
-*   The definitions at the top of this design. This is a production control teaching simulator. A job is a unit of work, and a penny is only the classroom's token for one. Nothing here makes, counts or models coins or money. Code and interface text say "job".
-*   `src/core` and `src/methods` import nothing from the board, interface, transport or server.
+*   The definitions at the top of this design. This is a production control teaching simulator. A job is a unit of work, and a penny is only the classroom's token for one. Nothing here makes, counts or models coins or money. Abstract cost and profit units in the model are allowed. Code and interface text say "job".
+*   `src/core` imports only itself, and `src/methods` imports only itself and types from `src/core`. Neither imports third party packages.
+*   The goal is a fun, interactive game that builds intuition and teamwork, and it never overrides model correctness.
 *   Every rule cites a slide or is marked inferred. A passing test written by the same agent is not evidence of correctness. The independent checks are hand traces, course numbers and limiting cases.
 *   Never show negative WIP. Flag utilization at or above 100%. Keep all times and rates in one unit.
 *   Code writing agents use Sonnet or above, never Haiku. Review uses Opus.
@@ -702,252 +775,284 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 1. `docs/rule_table.md` (Modify)
 
 *   **Type / Scope**: Reference.
-*   **Proposed Changes**: Mark each trace as checked once Sagar has done the first 8 rounds by hand, and record any differences. Every method module cites this table.
+*   **Proposed Changes**: Mark each trace as checked once Sagar has done the first 8 rounds by hand, and record any differences. Add rule ids and rows for fixed rate push, release on arrival and the order rules, marked inferred. Modules cite the rule ids.
 
 ##### 2. `README.md` (Create), `CLAUDE.md` (Modify)
 
 *   **Type / Scope**: Documentation and agent instructions.
-*   **Proposed Changes**: The definitions, how to run and test, and the agent rules above. Prevents an agent from misreading the project, which was a stated concern.
+*   **Proposed Changes**: The definitions, how to run and test, and the agent rules above. `CLAUDE.md` is updated to match the glossary, including the plant's line lengths and abstract cost units, so agents do not misread the project.
 
 ##### 3. `docs/plant_spec.md`, `docs/module_contract.md`, `docs/data_model.md` (Create)
 
 *   **Type / Scope**: One page specs.
-*   **Proposed Changes**: The plant function and streams, the module contract with a paper sketch of 2 card to test it, and the tables with keys and expiry. They settle the interfaces before parallel work starts.
+*   **Proposed Changes**: The plant function and streams, the module contract with a paper sketch of 2 card to test it, and the data model, starting from the contract, round and schema in the Technical Plan. They fill in `State`, `Zone`, `Token` and `ParamSpec`, record decisions E1 and E4, and need Sagar's approval. The plant spec stays provisional until the gate.
 
-##### 4. `package.json`, `tsconfig.json`, `.gitignore`, `.env.example`, `vitest.config.ts`, `playwright.config.ts` (Create)
+##### 4. `package.json`, `tsconfig.core.json`, `tsconfig.web.json`, `tsconfig.server.json`, `.env.example`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `.dependency-cruiser.js` (Create), `.gitignore` (Modify)
 
 *   **Type / Scope**: Project setup.
-*   **Proposed Changes**: Scripts for build, test, lint and golden checks. `.env.example` lists setting names with no values.
+*   **Proposed Changes**: Scripts: `build`, `test` (only `tests/core`, `tests/methods` and `tests/oracle`), `lint`, `test:e2e` and `test:api` (both through `vercel dev` with the development database), and `test:load` (needs a manual flag, and targets a preview deployment with the development database). `.env.example` lists `TURSO_URL`, `TURSO_TOKEN`, `INSTRUCTOR_CODE` and `CRON_SECRET`, with no values. `.gitignore` keeps `references/` and adds test output folders. A minimal page keeps `build` working until item 16.
 
 #### Stage 2, by Nov 10: the gate
 
 ##### 5. `probe/gate_model.py` (Create)
 
-*   **Type / Scope**: Throwaway Python model.
-*   **Proposed Changes**: Starts from `probe/probe3.py`. A shared order stream, a separate release rate, job timestamps, keyed random values, the hand off setting, separate capacity and variability, a cost for a floor queue that can be varied or switched off to find a break even, and the kanban and CONWIP rules from `probe/slide_rules.py`. Being written apart from the TypeScript engine, it later serves as a statistical cross check.
+*   **Type / Scope**: Python model, kept as a cross check.
+*   **Proposed Changes**: Starts from `probe/probe3.py`, using the slide order from `probe/slide_rules.py` and the sequence in "The round". Settings: line length, capacity per station, k successes per job, the hand off setting, an order stream, a separate release rate, job timestamps, keyed random values, and CONWIP and kanban rules, with kanban's raw loop releasing only when an order waits. It is written apart from the TypeScript engine. Its results are stored in `probe/results/gate_model.json` with the generating command.
 
 ##### 6. `probe/gate_sweeps.py` (Create)
 
-*   **Type / Scope**: Throwaway experiments.
-*   **Proposed Changes**: The sweeps from brief Objections 1, 2, 5, 6, 7 and 8, the course's robustness test, capacity error from 20% below to 20% above plan with orders at or above plan, wrong cap against wrong rate, a margin push planner, a replanning push planner, lumpy releases, an unbalanced line, and the hand off delay. Above capacity, it reports growth rate and not a level.
+*   **Type / Scope**: Gate experiments.
+*   **Proposed Changes**: All runs use 200 replications with 95% intervals, and replication seeds from the hash. Default horizon is 5,000 rounds with a 1,000 round warm up. Metrics are throughput, floor WIP, outside backlog, floor cycle time, customer wait and unfinished order ages. Each row runs under both hand off values. Above capacity, it reports growth rate and not a level. These are starting values.
+
+| Sweep | Line | Factors and levels |
+| --- | --- | --- |
+| Course robustness | 5 stations, near exponential setting, longer horizon | Cap and rate at 20% steps either side of best value |
+| E1 slack | 3 stations | Load 0.5, 0.7, 0.8, 0.9, 1.0 |
+| E2b capacity error | 3 stations | Capacity error from -20% to +20% in 5% steps. Load at plan 0.9, 1.0, 1.1. Fixed rate at plan and at plan -10% (a margin planner). Cap fixed, and cap reset after the error |
+| Below plan demand, lumpy release | 3 stations | Load 0.7. Steady and random orders |
+| E3 tight caps | 3 stations | Cap from 1 to 20 at load 0.8, 0.9, 1.0 |
+| E4 cost ratio | Same as E2b | Ratio of floor cost to outside waiting cost, with and without the cost |
+| E5 outage | 3 stations | Spare capacity 0%, 10%, 20%. Outage at one station, 8 and 20 rounds |
+| Other lines | 5 stations, unbalanced 3 stations | Repeat E2b's main row, with the bottleneck at each station |
+| E6 kanban | 3 stations | Cards per loop from 1 to 6 |
+| Push that replans | 3 stations | Replan every 10 and 50 rounds |
 
 ##### 7. `docs/gate_report.md` (Create)
 
 *   **Type / Scope**: Decision record.
-*   **Proposed Changes**: The tests of the claim, recorded before the sweeps run and then their results, followed by every item in "Gate outputs required before Stage 3", which is this report's checklist. It also records the setting that reproduces the course's 22.32 figure, how much pairing reduces noise, and hand play against the stepper.
+*   **Proposed Changes**: First, before the sweeps run and committed to git: the tests of the claim, approved by Sagar. Afterward: their results, then every item in "Gate outputs required before Stage 3", which is this report's checklist.
 
 #### Stage 3, by Nov 15: core
 
 ##### 8. `src/core/types.ts` (Create)
 
 *   **Type / Scope**: Shared types.
-*   **Proposed Changes**: Job, Card, Station, PlantSettings, Scenario, Action, Metrics and Versions. Rates are integers in parts per 1,000.
+*   **Proposed Changes**: Job, Card, Station, PlantSettings, Scenario, Action, Metrics and Versions. Rates are integers in parts per million. Fields follow item 3.
 
 ##### 9. `src/core/rng.ts`, `src/core/plant.ts` (Create)
 
 *   **Type / Scope**: Plant function.
-*   **Proposed Changes**: `plantValue(versions, seed, attempt, replication, stream, station, round)`, using integer math only. Streams for service, breakdowns, orders and hidden capacity. Seed normalization. Throws on a bad index.
+*   **Proposed Changes**: `plantValue(plantVersion, seed, attempt, replication, stream, station, round)`, using the named hash and integer math only. Streams for service, breakdowns, orders and hidden capacity. Seed normalization, with `007` and `7` treated as one seed. Throws on a bad index.
 
 ##### 10. `src/core/engine.ts`, `src/core/metrics.ts`, `src/core/replay.ts` (Create)
 
 *   **Type / Scope**: Engine.
-*   **Proposed Changes**: `runRound(state, module, plant, actions)`, job timestamps, measured throughput, floor WIP, floor cycle time, outside backlog, customer wait and unfinished order ages, and `replay(settings, log)` returning state and a hash. Station order is an explicit array. Rewind is a log record.
+*   **Proposed Changes**: `runRound` as defined in the Technical Plan, following "The round", plus job timestamps, measured throughput, floor WIP, floor cycle time, outside backlog, customer wait and unfinished order ages, and `replay(settings, log)` returning state and a hash. Station order is an explicit array, and queues are first in, first out. Rewind is a log record.
 
 ##### 11. `src/core/validator.ts`, `src/core/scenario.ts`, `src/core/shareLink.ts` (Create)
 
 *   **Type / Scope**: Scenario handling.
-*   **Proposed Changes**: One versioned validator, used by the builder, share links and server. Rejects impossible values and enforces limits on horizon and counts. Warns at 100% utilization, counting downtime and a short seeded dry run that catches tight caps. Share links encode the full scenario.
+*   **Proposed Changes**: One versioned validator, in two parts. Shape and limit checks are shared with the server, with stated limits: horizon up to 100,000 rounds, up to 10 stations, up to 100 cards. It rejects impossible values. In the browser only, it warns at or above 100% utilization, with downtime included in capacity, and a separate seeded dry run warns on tight caps. Share links encode the full scenario as compressed JSON in the link fragment. Replay links do the same with the action log.
 
 ##### 12. `src/methods/contract.ts`, `src/methods/index.ts`, `src/methods/push.ts`, `src/methods/conwip.ts` (Create)
 
 *   **Type / Scope**: First modules.
-*   **Proposed Changes**: The contract, the method list, and the first two methods, with rule citations.
+*   **Proposed Changes**: The contract, the method list, and the first two methods, with rule ids from `docs/rule_table.md`. Release on arrival is a setting of `push.ts`.
 
 ##### 13. `src/experiments/settings.ts`, `src/experiments/runner.ts`, `src/experiments/worker.ts` (Create)
 
 *   **Type / Scope**: Batch runs.
 *   **Proposed Changes**: Named settings that the deck cites, replications with intervals, and a web worker, falling back to timed chunks if a browser blocks it. Batch outcomes are never stored.
 
-##### 14. `src/ui/testTab.ts` (Create)
+##### 14. `src/ui/testTab.ts`, `src/checks/*.ts`, `src/checks/fixtures/` (Create)
 
 *   **Type / Scope**: Visible correctness checks.
-*   **Proposed Changes**: Live results for conservation, best case, hand traces, measured Little's Law, the course's CONWIP and push figures, and replay hashes.
+*   **Proposed Changes**: Live results for conservation, best case as a bound, hand traces, measured Little's Law, the course's CONWIP and push figures, the seed checks, and replay hashes. Check logic and fixtures live in `src/checks/`, including `fixtures/traces/*.json` and `fixtures/hashes.json`. The tab and Vitest both use them, so the two cannot drift.
 
 ##### 15. `src/ui/experiments.ts`, `src/ui/charts.ts`, `src/ui/styles.css` (Create)
 
 *   **Type / Scope**: Experiment screen.
-*   **Proposed Changes**: Sweep charts with separate axes where a growing line would flatten others, and the shared look.
+*   **Proposed Changes**: uPlot sweep charts with separate axes where a growing line would flatten others, and the shared look.
 
 ##### 16. `vite.config.ts`, `index.html`, `src/entries/main.ts` (Create)
 
 *   **Type / Scope**: The one site build.
-*   **Proposed Changes**: A static site with all screens, deployed to Vercel. Solo screens use the local transport and make no function calls.
+*   **Proposed Changes**: A static site with all screens, deployed to Vercel, with hash based routing. Solo screens use the local fake and make no function calls, except to look up or save a server code. Later screens are added to `main.ts` as they arrive.
 
 #### Stage 3, multiplayer track, by Nov 15
 
 ##### 17. `db/schema.sql` (Create)
 
 *   **Type / Scope**: Database schema.
-*   **Proposed Changes**: Tables `codes`, `scenarios`, `sessions`, `groups`, `members`, `actions`, `chat_messages` and `saved_results`, with `expires_at`, a version column, an index on the polled row, a unique (group, sequence), and a usage counter.
+*   **Proposed Changes**: The schema from "Data and deletion", as filled in by item 3, with indexes on polled rows. A script applies it to a database.
 
-##### 18. `api/_lib/db.ts`, `api/_lib/auth.ts`, `api/_lib/codes.ts`, `api/_lib/limits.ts` (Create)
+##### 18. `src/server/db.ts`, `src/server/auth.ts`, `src/server/codes.ts`, `src/server/limits.ts` (Create)
 
 *   **Type / Scope**: Server helpers.
-*   **Proposed Changes**: Database access, token hashing and checks, secure code generation from the agreed alphabet, session limits and the off switch. Every read checks `expires_at`.
+*   **Proposed Changes**: Database access, token hashing and checks, secure code generation from the alphabet in "Codes and access", session limits, rate limits and the rooms switch. Every read checks `expires_at`.
 
-##### 19. `api/session.ts`, `api/join.ts`, `api/action.ts`, `api/poll.ts`, `api/leave.ts` (Create)
+##### 19. `api/index.ts`, `src/server/routes/session.ts`, `lookup.ts`, `join.ts`, `action.ts`, `poll.ts`, `leave.ts` (Create)
 
-*   **Type / Scope**: Server functions.
-*   **Proposed Changes**: Create a session with the instructor code, join by class or group code, append an action with seat and sequence checks, the combined poll with a version check and no writes, and leave and reassign.
+*   **Type / Scope**: The dispatcher and first routes.
+*   **Proposed Changes**: The routes as defined in "Server routes". Each later route adds a file in `src/server/routes/` and one line in the dispatcher.
 
 ##### 20. `api/cron/clear.ts`, `vercel.json` (Create)
 
 *   **Type / Scope**: Nightly clearing.
-*   **Proposed Changes**: Daily schedule, secret check, the one night extension for a session active in the last hour, explicit child row deletes, an assertion that no orphans remain, and a record of the run and its counts.
+*   **Proposed Changes**: Daily schedule, secret check, the one night extension for a session active in the last hour, explicit child row deletes, an assertion that no orphans remain, and a row in `clearing_runs`. `vercel.json` also holds the rewrite to the dispatcher and the security headers.
 
 ##### 21. `src/transport/transport.ts`, `src/transport/localFake.ts`, `src/transport/polling.ts` (Create)
 
 *   **Type / Scope**: Transport.
-*   **Proposed Changes**: One interface, a local fake, and live polling with the agreed intervals, stop rules, backoff and failure messages.
+*   **Proposed Changes**: `transport.ts` and `localFake.ts` belong to the solo track. `polling.ts` belongs to multiplayer, with the intervals in "Polling and free limits", stop rules, backoff and failure messages.
 
 ##### 22. `spike/hosting_notes.md` (Create)
 
 *   **Type / Scope**: Spike record, by Nov 12.
-*   **Proposed Changes**: Measured CPU per call, and the Vercel and Turso facts still open.
+*   **Proposed Changes**: Using the spike function from item 45: measured CPU per call, whether a rewrite reaches one dispatcher, ESM imports in functions, the cron time zone, and the other Vercel and Turso facts still open. Sagar also names the reference phone here.
 
 #### Stage 4, by Nov 18
 
-##### 23. `src/ui/decisionGame.ts`, `src/ui/comparison.ts` (Create)
+##### 23. `src/ui/decisionGame.ts`, `src/ui/comparison.ts`, `src/ui/start.ts` (Create)
 
 *   **Type / Scope**: Solo decision game.
-*   **Proposed Changes**: Commit, predict, reveal and retry on a new plant, per the gate report. The comparison shows output, floor WIP and customer wait against baselines with intervals, and no ranking. Scoring covers prediction accuracy only.
+*   **Proposed Changes**: Commit, predict, reveal and retry on a new plant, per the gate report, on the path chosen in E2. The comparison shows output, floor WIP and customer wait against baselines with intervals, and no ranking. It includes typed decisions for the classroom fallback. Scoring covers prediction accuracy, with a private verdict on the objective. On the mapping path, it also shows the map from a static file generated from the frozen engine, with a button to rerun one cell. `src/ui/start.ts` moves here from item 32, with the code box and its separate messages.
 
 ##### 24. `src/transport/simulatedGroups.ts`, `src/ui/adminView.ts`, `src/ui/adminDemo.ts` (Create)
 
 *   **Type / Scope**: Simulated class and admin view.
-*   **Proposed Changes**: Scripted groups on the local fake. The admin view has an overview table, health strip, reveal control and projector mode, and the demo is the same screen labeled simulated.
+*   **Proposed Changes**: Six scripted groups on the local fake. The admin view has an overview table, a health strip (each group's last sequence, age of last action, version and hash match), reveal control and projector mode, and the demo is the same screen labeled simulated.
 
 ##### 25. `src/methods/oneCard.ts` (Create)
 
 *   **Type / Scope**: First plug in test.
-*   **Proposed Changes**: 1 card with hand off settings, added with no engine or interface change. If the contract has to change, it changes here, before more modules depend on it.
+*   **Proposed Changes**: 1 card, added with no engine or interface change, under either hand off value. If the contract has to change, it changes here, before more modules depend on it. Also modifies `src/methods/index.ts` and `docs/rule_table.md`.
 
-##### 26. `api/commit.ts`, `api/reveal.ts`, `src/ui/liveRound.ts` (Create)
+##### 26. `src/server/routes/commit.ts`, `reveal.ts`, `src/ui/liveRound.ts` (Create)
 
 *   **Type / Scope**: Live decision round.
-*   **Proposed Changes**: Hidden commits with one member proposing and a second confirming, a reveal by the admin only, and comparison computed in the admin's browser.
+*   **Proposed Changes**: A shared group decision: any member proposes, teammates see it and discuss, and the group commits, under the rule chosen in E4. A prompt asks the group to agree on why. Hidden commits, a reveal by the admin only, and comparison computed in each browser. Tests cover decisions staying hidden until reveal.
 
 #### Stage 5, by Nov 21
 
 ##### 27. `src/board/board.ts`, `src/board/layout.ts`, `src/board/effects.ts`, `src/board/input.ts` (Create)
 
-*   **Type / Scope**: Three.js board, adapted from the prototype.
-*   **Proposed Changes**: Fixed camera, draws from engine state, tap and drag by ray casting on simple hit shapes, smoke and sparks, stacks with counts, and reduced motion support. It is built from module `zones` and `tokens`, with a generic look for unknown tokens.
+*   **Type / Scope**: Three.js board, adapted from `prototype/factory_floor_threejs.html`, which does not run as it stands.
+*   **Proposed Changes**: Fixed camera, draws from engine state, and tap and drag by ray casting on simple hit shapes, which is new work. The prototype's own `Sim`, `UI` and hash are not carried over. New work also includes outbound piles, card boxes and a second card type, and queues that spread flat before stacking. Includes smoke and sparks, stacks with counts, and reduced motion support. It is built from module `zones` and `tokens`, with a generic look for unknown tokens.
 
 ##### 28. `src/board/models/machines.ts`, `src/board/models/line.ts`, `src/board/models/jobs.ts`, `src/board/models/props.ts` (Create)
 
 *   **Type / Scope**: Procedural models.
-*   **Proposed Changes**: The press, robot arm, packer, conveyors, buffer tables, crate, card tag, truck and surroundings from the prototype, with queue tables widened if the counting test requires it.
+*   **Proposed Changes**: The press, robot arm, packer, conveyors, buffer tables, crate, card tag, truck and surroundings from the prototype, with queue tables widened if the readability test under Goals requires it.
 
 ##### 29. `src/board/tableView.ts` (Create)
 
 *   **Type / Scope**: Fallback and accessibility.
-*   **Proposed Changes**: A text view of each station's jobs and cards, used if the 3D view cannot start.
+*   **Proposed Changes**: A text view of each station's jobs and cards with buttons for moves, used if the 3D view cannot start or the board is late, so hand play can run on it.
 
 ##### 30. `src/ui/handPlay.ts`, `src/guidance/guidance.ts`, `src/guidance/checkRound.ts` (Create)
 
 *   **Type / Scope**: Hand play.
-*   **Proposed Changes**: Phase based guidance from `emit` events, rewind by log, breakdown control, and "Check round", which names the first differing station in order 3, 2, 1 and cites the rule. A tutorial plant fires every rule within a stated number of rounds. If the gate keeps the stepper as a fallback, this item also includes its spec and a basic version by Nov 20.
+*   **Proposed Changes**: Phase based guidance from `emit` events, rewind by log, breakdown control and "Check round", which names the first differing station in order 3, 2, 1 and cites the rule, under the rule chosen in E1. A tutorial plant at capacity 1 with no random breakdowns fires every rule within 12 rounds, and the player triggers Station 2's breakdown as in the slides.
 
-##### 31. `src/ui/scenarioBuilder.ts`, `api/scenario.ts` (Create)
+##### 31. `src/ui/scenarioBuilder.ts`, `src/server/routes/scenario.ts` (Create)
 
 *   **Type / Scope**: Scenario builder.
-*   **Proposed Changes**: Settings form using the validator, share link, and save with a `keep` flag, an owner key and delete.
+*   **Proposed Changes**: Settings form using the validator, share link, and save with a keep flag and delete, using the instructor code.
 
-##### 32. `api/admin.ts`, `src/ui/adminBoards.ts`, `src/ui/start.ts` (Create)
+##### 32. `src/server/routes/admin.ts`, `results.ts`, `src/ui/adminBoards.ts` (Create)
 
-*   **Type / Scope**: Admin access, boards and the code box.
-*   **Proposed Changes**: Exchange the admin token for a cookie, remove players, lock joining, end a session, and save results by allow list. Click through boards, and one code box with separate messages.
+*   **Type / Scope**: Admin access and boards.
+*   **Proposed Changes**: Exchange the admin token for a cookie, the admin summary, remove players, reassign stations, lock joining, end a session, and save results by allow list. Each group's board opens from the overview. Adds server lookups to `start.ts`, and refuses a client on the wrong version.
 
-##### 33. `src/methods/twoCard.ts`, `src/methods/mrp.ts`, `src/methods/pushReplan.ts` (Create)
+##### 33. `src/methods/twoCard.ts`, `src/methods/mrp.ts` (Create)
 
 *   **Type / Scope**: Remaining methods.
-*   **Proposed Changes**: 2 card and MRP per slides, with hand traces. Push that replans is a further plug in test, timeboxed to 2 hours, and is built only if an experiment needs it in the app.
+*   **Proposed Changes**: 2 card and MRP per slides, with hand traces. Also modifies `src/methods/index.ts` and `docs/rule_table.md`.
 
-##### 34. `api/status.ts`, `docs/usage_log.md` (Create)
+##### 34. `src/server/routes/status.ts`, `settings.ts`, `docs/usage_log.md` (Create)
 
 *   **Type / Scope**: Usage guard.
-*   **Proposed Changes**: A status route that reports the rooms switch, called only when a code or room needs the server, so solo use makes no call. Room options show an unavailable message when it is off. Also a dated log of the dashboard checks.
+*   **Proposed Changes**: A status route, called only when a code or room needs the server, so solo use makes no call, and a route to set the rooms switch. Room options show an unavailable message when it is off. Also a dated log of the dashboard checks.
 
 #### Stage 6, by Nov 24
 
-##### 35. `api/chat.ts`, `src/ui/chat.ts` (Create)
+##### 35. `src/server/routes/chat.ts`, `src/ui/chat.ts` (Create)
 
 *   **Type / Scope**: Group chat.
-*   **Proposed Changes**: Member and admin access only, length and rate limits, plain text display, delivery through the combined poll, and the notice that the group and admin can read it.
+*   **Proposed Changes**: Member and admin access only, length and rate limits, plain text display, delivery through the combined poll (modifies the poll route), and the notice that the group and admin can read it.
 
 ##### 36. `tests/load/class_load.ts` (Create)
 
 *   **Type / Scope**: Load test.
-*   **Proposed Changes**: 40 simulated clients for 10 minutes against the development database. Results replace the estimates in the design.
+*   **Proposed Changes**: 40 simulated clients for 10 minutes on a preview deployment with the development database, behind a manual flag. Results replace the estimate in "Polling and free limits", reported as an extrapolation to 90 minutes.
 
 ##### 37. `docs/asset_licenses.md`, `docs/deploy_your_own.md`, `docs/preclass_checklist.md`, `docs/class_run_sheet.md` (Create)
 
 *   **Type / Scope**: Documentation.
-*   **Proposed Changes**: Art sources, how someone deploys their own copy, a usage and health check before class, and a 90 minute class plan.
+*   **Proposed Changes**: Art and font sources, how someone deploys their own copy, a usage and health check before class, and a 90 minute class plan with time for teams to argue and discuss.
 
 ##### 38. `docs/run_instructions.md` (Create)
 
 *   **Type / Scope**: Submission instructions.
-*   **Proposed Changes**: The Vercel link, what each screen is for, and how to build and run the source locally if the link is unavailable. The assignment requires clear run instructions.
+*   **Proposed Changes**: The Vercel link, the repository, what each screen is for, and how to build and run the source locally if the link is unavailable. A clean clone must build and run solo with no environment settings and no `references/`. The assignment requires clear run instructions.
 
 ##### 39. `deck/` (Create)
 
 *   **Type / Scope**: Standalone slide deck.
-*   **Proposed Changes**: The seven required parts: concept, app, how the model represents the concept, correctness, experiments, what they teach, and managerial insights. Every number cites a named setting in `src/experiments/settings.ts`. The outline starts at the gate and final numbers come from the frozen engine.
+*   **Proposed Changes**: The seven required parts: concept, app, how the model represents the concept, correctness, experiments, what they teach, and managerial insights. Every number cites a named setting in `src/experiments/settings.ts`, and each can be rerun as one cell. The outline starts at the gate and final numbers come from the frozen engine. Format chosen by Sagar before it starts.
 
 #### Tests across all stages
 
 ##### 40. `tests/core/*.test.ts` (Create)
 
 *   **Type / Scope**: Unit tests.
-*   **Proposed Changes**: Plant function, a longer run sharing its start with a shorter one, a 5 station plant leaving stations 1 to 3 unchanged, validator cases, and share link round trips.
+*   **Proposed Changes**: Plant values stay the same when the horizon grows, and stations 1 to 3 keep their values when the line grows to 5. Success rates fall within a stated interval of capacity, and values show no correlation across stations, rounds and replications. Validator cases and share link round trips. Due Nov 15.
 
-##### 41. `tests/methods/contract.test.ts`, `tests/fixtures/traces/*.json` (Create)
+##### 41. `tests/methods/contract.test.ts` (Create)
 
 *   **Type / Scope**: Shared module suite, run on every module.
-*   **Proposed Changes**: Conservation, purity, hand traces, replay hash, and every rule having text and firing in a test trace. Traces are checked by hand and not generated from the code they test.
+*   **Proposed Changes**: Conservation, purity, hand traces from `src/checks/fixtures/traces/` starting with `probe/slide_rules.py`, replay hash, and every rule having text and firing in a test trace. Traces are 8 rounds, checked by hand and not generated from the code they test.
 
 ##### 42. `tests/oracle/*.test.ts` (Create)
 
 *   **Type / Scope**: Independent checks.
-*   **Proposed Changes**: Output against the upper bound min(W/T0, p), output of W/6 up to 6 cards under literal CONWIP at capacity 1, the course's CONWIP and push figures, the Robustness tab's values as worked in the operations section, Little's Law with measured job times, limiting cases, and a statistical comparison with `gate_model.py`.
+*   **Proposed Changes**: Due Nov 15. Output against the upper bound min(W/T0, p). Output of W/6 up to 6 cards under literal CONWIP, and W/3 up to 3 cards with the wait removed, both at capacity 1. Half speed under literal kanban, and full speed with the wait removed. The Robustness tab's values as worked in the operations section. The course's figures: CT = WIP + 4, and about 22.32 for push. Little's Law within 1% with measured job times. Limiting cases: capacity 1 with no randomness, one card, zero load. Oracle checks must fall within the 95% interval of `probe/results/gate_model.json`.
 
 ##### 43. `tests/api/access.test.ts`, `tests/api/clearing.test.ts` (Create)
 
 *   **Type / Scope**: Server tests against a development database.
-*   **Proposed Changes**: Refusal for group A reading B's board or chat, a player on admin routes, an expired token, a fourth seat, and a cron call with no secret. Clearing deletes unsaved data, extends a session active in the last hour, keeps saved data and leaves no child rows.
+*   **Proposed Changes**: Each case is due with its route: refusal for group A reading B's board or chat, a player on admin routes, an expired token, a fourth seat, decisions before reveal, a wrong version, a guessing rate limit, and a cron call with no secret. Clearing deletes unsaved data, extends a session active in the last hour, keeps saved data and leaves no child rows.
 
 ##### 44. `tests/e2e/*.spec.ts` (Create)
 
 *   **Type / Scope**: Browser tests.
-*   **Proposed Changes**: The six user journeys in Chromium and WebKit, golden state hashes across browsers, solo play with all server functions blocked, and numbers readable at phone width.
+*   **Proposed Changes**: CUJs 1 to 5 in Chromium and WebKit, with polling failures injected for CUJ 5. Golden state hashes read from the test tab. Solo play with all server functions blocked. Numbers readable at 375 pixels wide, 30 frames per second with 40 visible jobs, a 30 second experiment cell, and a first load under 5 MB.
+
+#### Added items
+
+##### 45. `spike/spike_function.ts`, `scripts/apply_schema.ts` (Create)
+
+*   **Type / Scope**: Provisioning, in Stage 1.
+*   **Proposed Changes**: Create the Vercel project and link the repository, create production and development Turso databases, set environment settings, apply the schema, and deploy a small function so item 22 can measure CPU by Nov 12. Sagar owns the accounts.
+
+##### 46. `docs/design/push_pull_simulator_design.md` (Modify)
+
+*   **Type / Scope**: Carrying gate results forward, in Stage 2.
+*   **Proposed Changes**: Copy the gate outputs into "Operations Model and Lesson", and rerun the Stage 9 audit before item 8.
+
+##### 47. `src/ui/groupPlay.ts` (Create)
+
+*   **Type / Scope**: Synced hand play, Multiplayer, by Nov 21.
+*   **Proposed Changes**: Guidance limited to a player's own stations, seats by player count, a shared board from the action log, leave and rejoin, and the rewind rule from E4. Teammates see each other's moves, so the group learns together.
 
 ### Verification Plan
 
 *   **Compilation/Build**: `npm run build`.
 *   **Unit Tests**: `npm test`, covering core, methods and oracle checks.
-*   **Static Analysis & Linting**: `npm run lint`, plus a check that `src/core` and `src/methods` import nothing outside themselves and never use `Math.random`, `Date` or floating point rate sums.
+*   **Static Analysis & Linting**: `npm run lint`, with `dependency-cruiser` enforcing the import rule above, and a lint rule banning `Math.random`, `Date` and `Math.log` in `src/core` and `src/methods`.
 *   **Test Coverage Requirement**: 90% branch coverage of `src/core` and `src/methods`, and every rule firing in a test. Coverage is not used elsewhere as evidence of correctness.
-*   **E2E/Integration**: `npm run test:e2e`, `npm run test:api` and `npm run test:load`, the last two against a development database.
-*   **Plug in test**: adding `pushReplan.ts` shows an empty git diff outside `src/methods/` and `tests/fixtures/`, apart from one line in `src/methods/index.ts`.
+*   **E2E/Integration**: `npm run test:e2e` and `npm run test:api` through `vercel dev` with the development database. `npm run test:load --confirm` is run once, by hand, on a preview deployment.
+*   **Plug in test**: adding `oneCard.ts` changes only the new module, its fixtures, one line in `src/methods/index.ts` and its rows in `docs/rule_table.md`, shown by a git diff.
 *   **Human checks that no agent can do**:
-    *   Sagar checks the first 8 rounds of each system by hand and can explain the lesson without notes.
-    *   Three classmates test the decision round on paper by Nov 12.
+    *   Sagar checks the first 8 rounds of each method by hand and can explain the lesson without notes.
+    *   Three classmates test the decision round on paper by Nov 12, and say whether it was fun and whether they argued about it.
     *   A classmate explains the lesson from the link and deck alone.
     *   Someone counts a queue with numbers hidden, on a real phone.
     *   The deployed link is opened as a new visitor in Chrome, in Safari and on a phone.
     *   Two real devices finish a guided game in one room.
+    *   Sagar compares golden hashes on real Safari and on the named phone.
+    *   A real group of classmates plays together and says whether it built intuition and teamwork.
 
 --------------------------------------------------------------------------------
 

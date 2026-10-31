@@ -57,4 +57,4 @@ That is 25 pennies against capacity for 8. This is taken as deliberate, not an e
 
 **Correction:** the earlier probe ran Station 3 and Station 1 steps in a different order than the slides. Its result that moving one card doubles output does not hold under the literal rules.
 
-**Teaching use:** hand play follows the literal rules. The half speed is treated as intended experience, because slide 29 asks whether a lack of cards ever stopped you from acting. How much of it comes from the turn order is still open: the batch model needs a hand off delay setting to separate real card shortage from the game's turn structure.
+**Teaching use:** hand play follows the literal rules, because slide 29 asks whether a lack of cards ever stopped you from acting. `probe/hand_off.py` shows that, with no randomness, the half speed comes entirely from the turn order: with the hand off wait removed, 1 card and 2 card run at 1.0 per round, and CONWIP reaches 1.0 at 3 cards. So the app must never imply that CONWIP doubles output. Random behavior is still to be tested at the gate.
