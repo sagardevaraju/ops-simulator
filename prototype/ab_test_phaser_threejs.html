@@ -1,0 +1,283 @@
+<title>Board Engine Comparison</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Figtree:wght@400;600&display=swap">
+<style>
+/* Layout: a game cabinet. One large stage, a control deck under it, and a short scoring guide. */
+:root{
+  --floor:#1d3a4f; --panel:#26495f; --panel2:#2f5a73; --ink:#f4f8ee; --muted:#b6cdd3;
+  --job:#ffb52e; --card:#ff6b57; --ok:#6fdc8c; --line:#3f6f89;
+  --display:"Baloo 2","Trebuchet MS",system-ui,sans-serif; --body:"Figtree","Segoe UI",system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--floor);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+.wrap{max-width:1040px;margin:0 auto;padding-block:18px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:14px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-family:var(--display);font-weight:800;font-size:clamp(24px,4vw,34px);line-height:1.05;margin:0;text-wrap:balance}
+.seg{display:inline-flex;background:var(--panel);border-radius:14px;padding:4px;gap:4px}
+.seg button{all:unset;cursor:pointer;font-family:var(--display);font-weight:700;font-size:17px;padding:6px 14px;border-radius:10px;color:var(--muted);white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--job);color:#2b2108}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#stage{position:relative;width:100%;aspect-ratio:1000/560;border-radius:18px;overflow:hidden;background:#27485d;touch-action:manipulation}
+#stage canvas{display:block;width:100%!important;height:100%!important}
+#tag{position:absolute;left:10px;top:10px;background:#0d2230cc;border-radius:9px;padding:3px 10px;font-family:var(--display);font-weight:700;font-size:14px;pointer-events:none}
+#fps{position:absolute;right:10px;top:10px;background:#0d2230cc;border-radius:9px;padding:3px 10px;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none}
+.counts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.tile{background:var(--panel);border-radius:12px;padding:8px 10px;min-width:0}
+.tile b{display:block;font-family:var(--display);font-weight:800;font-size:clamp(20px,4vw,28px);line-height:1.1;font-variant-numeric:tabular-nums}
+.tile span{font-size:12.5px;color:var(--muted)}
+.tile.down{background:#7a2f2a}
+.deck{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{all:unset;cursor:pointer;background:var(--panel2);border-radius:11px;padding:8px 13px;font-weight:600;font-size:14px}
+.btn:hover{background:var(--line)}
+.btn.hot{background:var(--card);color:#2b0c08}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.guide div{background:var(--panel);border-radius:12px;padding:10px 12px;min-width:0}
+.guide h2{font-family:var(--display);font-size:17px;font-weight:700;margin:0 0 2px}
+.guide p{margin:0;font-size:14px;color:var(--muted)}
+.foot{font-size:13px;color:var(--muted);margin:0;max-width:75ch}
+table{border-collapse:collapse;font-size:14px;width:100%}
+th,td{text-align:left;padding:5px 10px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th{color:var(--muted);font-weight:600}
+.tw{overflow-x:auto;background:var(--panel);border-radius:12px;padding:6px}
+.nums-off .num{visibility:hidden}
+@media (max-width:640px){.counts{grid-template-columns:repeat(3,minmax(0,1fr))}.guide{grid-template-columns:1fr}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Same factory, two engines</h1>
+    <div class="seg" role="group" aria-label="Choose engine">
+      <button id="btnA" aria-pressed="true">A Phaser 4</button>
+      <button id="btnB" aria-pressed="false">B Three.js</button>
+    </div>
+  </header>
+
+  <div id="stage"><div id="tag"></div><div id="fps"></div></div>
+
+  <div class="counts">
+    <div class="tile"><b id="mRound">0</b><span>Round</span></div>
+    <div class="tile" id="t1"><b class="num" id="m1">0</b><span>Jobs at Station 1</span></div>
+    <div class="tile" id="t2"><b class="num" id="m2">0</b><span>Jobs at Station 2</span></div>
+    <div class="tile" id="t3"><b class="num" id="m3">0</b><span>Jobs at Station 3</span></div>
+    <div class="tile"><b id="mShip">0</b><span>Jobs shipped</span></div>
+  </div>
+
+  <div class="deck">
+    <div class="seg" role="group" aria-label="Choose method">
+      <button id="mCon" aria-pressed="true">CONWIP, 7 cards</button>
+      <button id="mPush" aria-pressed="false">Push, no cards</button>
+    </div>
+    <button class="btn hot" id="bBreak">Break Station 2</button>
+    <button class="btn" id="bNums" aria-pressed="false">Hide numbers</button>
+    <button class="btn" id="bPause">Pause</button>
+    <button class="btn" id="bReset">Restart</button>
+  </div>
+
+  <div class="guide">
+    <div><h2>Can you count it?</h2><p>Press Hide numbers, switch to Push and break Station 2. Guess the queue size, then show the numbers. The lesson depends on reading this at a glance.</p></div>
+    <div><h2>Does it feel like a game?</h2><p>Watch the breakdown and the recovery. Ask which one you would want to keep playing, and which one looks like the fun game you described.</p></div>
+    <div><h2>Does it run well?</h2><p>Try this on your phone too. The corner of the stage shows frames per second on your device. Under 30 will feel rough in class.</p></div>
+  </div>
+
+  <div class="tw"><table>
+    <thead><tr><th>Measured</th><th>A Phaser 4.2.1</th><th>B Three.js r187</th></tr></thead>
+    <tbody>
+      <tr><td>Library, minified</td><td>__PMIN__</td><td>__TMIN__</td></tr>
+      <tr><td>Library, compressed</td><td>__PGZ__</td><td>__TGZ__</td></tr>
+      <tr><td>Art in this demo</td><td>Drawn by code, 2D</td><td>Built by code, simple 3D shapes</td></tr>
+    </tbody>
+  </table></div>
+
+  <p class="foot">This is a look and feel test, not the final game. The machines run on made up settings, the art is a first sketch in both versions, and the rules are simplified. Both engines draw the same running game, so switching keeps your place.</p>
+</div>
+
+<script>/*__PHASER__*/</script>
+<script>/*__THREE__*/</script>
+<script>
+/* ---------- Shared game state. Neither engine holds any rules. ---------- */
+const hash=(a,b,c)=>{let h=(a*73856093)^(b*19349663)^(c*83492791);h=Math.imul(h^(h>>>13),1274126177);h=Math.imul(h^(h>>>16),2654435761);return ((h^(h>>>15))>>>0)%1000;};
+const Sim={
+  seed:1234,method:'conwip',round:0,shipped:0,jobs:[],nextId:1,free:0,acc:0,downUntil:0,paused:false,listeners:[],
+  reset(){this.round=0;this.shipped=0;this.jobs=[];this.nextId=1;this.free=0;this.acc=0;this.downUntil=0;
+    if(this.method==='conwip'){[[0,'wait'],[0,'wait'],[0,'wait'],[0,'work'],[1,'work'],[2,'wait'],[2,'work']].forEach(([s,a])=>this.add(s,a));}
+    else{[[0,'wait'],[0,'work'],[1,'work'],[2,'work']].forEach(([s,a])=>this.add(s,a));}
+    this.emit();},
+  add(st,at){const j={id:this.nextId++,st,at,card:this.method==='conwip',seq:this.nextId};this.jobs.push(j);return j;},
+  wait(s){return this.jobs.filter(j=>j.st===s&&j.at==='wait').sort((a,b)=>a.seq-b.seq);},
+  work(s){return this.jobs.find(j=>j.st===s&&j.at==='work');},
+  down(s){return s===1&&this.round<this.downUntil;},
+  breakIt(){this.downUntil=this.round+9;this.emit('break');},
+  step(){this.round++;
+    if(this.round%34===9&&!this.down(1))this.downUntil=this.round+8;
+    const orders=[];
+    for(const s of [2,1,0]){const w=this.work(s);
+      if(w&&!this.down(s)&&hash(this.seed,s,this.round)<880){
+        if(s===2){this.jobs=this.jobs.filter(j=>j!==w);this.shipped++;if(this.method==='conwip')this.free++;orders.push('ship');}
+        else{w.st=s+1;w.at='wait';w.seq=this.nextId++;}
+      }
+      if(s===0){if(this.method==='conwip'){while(this.free>0){this.free--;this.add(0,'wait');}}
+        else{this.acc+=950;while(this.acc>=1000){this.acc-=1000;this.add(0,'wait');}}}
+      if(!this.work(s)&&!this.down(s)){const q=this.wait(s);if(q.length)q[0].at='work';}
+    }
+    if(this.round>=150)this.reset();
+    this.emit(orders[0]);},
+  emit(ev){this.listeners.forEach(f=>f(ev));}
+};
+/* Shared layout in logical board units (1000 by 560). Both engines read these same spots. */
+const SX=[235,495,755],BELT=320,ROWS=3,COLS=3,LAYERS=3;
+function spot(j){
+  if(j.at==='work')return{x:SX[j.st],y:BELT,l:0};
+  const i=Sim.wait(j.st).indexOf(j),n=ROWS*COLS;
+  if(i>=n*LAYERS)return{x:SX[j.st]-126,y:BELT-14,l:LAYERS,hidden:true};
+  const l=Math.floor(i/n),k=i%n,c=k%COLS,r=Math.floor(k/COLS);
+  return{x:SX[j.st]-92-c*34,y:BELT-32+r*32,l};
+}
+const queueLen=s=>Sim.wait(s).length;
+
+/* ---------- Art shared as canvas drawings ---------- */
+function cv(w,h,f){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');f(g,w,h);return c;}
+function rr(g,x,y,w,h,r){g.beginPath();g.roundRect(x,y,w,h,r);}
+const Art={
+  crate:()=>cv(64,64,g=>{g.fillStyle='#c97a14';rr(g,6,16,52,42,7);g.fill();g.fillStyle='#ffb52e';rr(g,6,6,52,40,7);g.fill();g.strokeStyle='#c97a14';g.lineWidth=4;g.beginPath();g.moveTo(14,14);g.lineTo(50,38);g.moveTo(50,14);g.lineTo(14,38);g.stroke();}),
+  card:()=>cv(40,28,g=>{g.fillStyle='#ff6b57';rr(g,1,1,38,26,6);g.fill();g.fillStyle='#fff2e6';rr(g,6,7,20,4,2);g.fill();rr(g,6,15,27,4,2);g.fill();}),
+  puff:()=>cv(48,48,g=>{const r=g.createRadialGradient(24,24,2,24,24,23);r.addColorStop(0,'#e9eef0');r.addColorStop(1,'rgba(233,238,240,0)');g.fillStyle=r;g.fillRect(0,0,48,48);}),
+  spark:()=>cv(20,20,g=>{g.fillStyle='#ffe26b';g.beginPath();g.arc(10,10,7,0,7);g.fill();}),
+  gear:()=>cv(70,70,g=>{g.translate(35,35);g.fillStyle='#d9e6ea';for(let i=0;i<8;i++){g.rotate(Math.PI/4);g.fillRect(-6,-34,12,14);}g.beginPath();g.arc(0,0,23,0,7);g.fill();g.fillStyle='#35607a';g.beginPath();g.arc(0,0,9,0,7);g.fill();}),
+  machine:(n)=>cv(170,170,g=>{g.fillStyle='#14293a55';rr(g,12,132,146,30,14);g.fill();g.fillStyle='#2a6f8f';rr(g,16,20,138,132,20);g.fill();g.fillStyle='#3a8fb5';rr(g,16,14,138,118,20);g.fill();g.fillStyle='#173447';rr(g,34,32,102,72,14);g.fill();g.fillStyle='#ffffff';g.font='800 22px "Baloo 2",Trebuchet MS,sans-serif';g.textAlign='center';g.fillText('Station '+n,85,127);}),
+  belt:()=>cv(64,64,g=>{g.fillStyle='#32464f';g.fillRect(0,0,64,64);g.fillStyle='#46626e';g.fillRect(0,0,28,64);}),
+  floor:()=>cv(1000,560,g=>{g.fillStyle='#27485d';g.fillRect(0,0,1000,560);g.strokeStyle='#2e536a';g.lineWidth=2;for(let x=0;x<=1000;x+=62){g.beginPath();g.moveTo(x,0);g.lineTo(x,560);g.stroke();}for(let y=0;y<=560;y+=62){g.beginPath();g.moveTo(0,y);g.lineTo(1000,y);g.stroke();}
+    g.fillStyle='#f2c744';for(let x=0;x<1000;x+=52){g.fillRect(x,70,28,8);g.fillRect(x,508,28,8);}
+    g.fillStyle='#3b6680';rr(g,14,245,92,150,14);g.fill();g.fillStyle='#ffffff';g.font='700 18px "Baloo 2",Trebuchet MS,sans-serif';g.textAlign='center';g.fillText('New jobs',60,378);}),
+  truck:()=>cv(170,150,g=>{g.fillStyle='#14293a55';rr(g,10,120,150,22,11);g.fill();g.fillStyle='#ff6b57';rr(g,12,20,100,96,10);g.fill();g.fillStyle='#ffd66b';rr(g,112,48,46,68,10);g.fill();g.fillStyle='#173447';rr(g,122,58,28,24,5);g.fill();g.fillStyle='#10202c';g.beginPath();g.arc(42,122,16,0,7);g.arc(130,122,16,0,7);g.fill();g.fillStyle='#ffffff';g.font='800 20px "Baloo 2",Trebuchet MS,sans-serif';g.textAlign='center';g.fillText('Ship',62,74);})
+};
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const follow=dt=>reduce?1:1-Math.pow(0.0012,dt);
+
+/* ---------- A: Phaser 4 ---------- */
+class BoardA{
+  start(el){const self=this;this.el=el;
+    this.game=new Phaser.Game({type:Phaser.WEBGL,parent:el,width:1000,height:560,backgroundColor:'#27485d',banner:false,
+      scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},audio:{noAudio:true},
+      scene:{create(){self.create(this);},update(t,d){self.update(d/1000);}}});}
+  create(sc){this.sc=sc;const T=sc.textures;
+    T.addCanvas('floor',Art.floor());T.addCanvas('crate',Art.crate());T.addCanvas('card',Art.card());T.addCanvas('puff',Art.puff());T.addCanvas('spark',Art.spark());T.addCanvas('gear',Art.gear());T.addCanvas('belt',Art.belt());T.addCanvas('truck',Art.truck());
+    [1,2,3].forEach(n=>T.addCanvas('m'+n,Art.machine(n)));
+    sc.add.image(500,280,'floor');
+    this.belt=sc.add.tileSprite(520,BELT+6,860,46,'belt').setDepth(1);
+    this.truck=sc.add.image(925,BELT-8,'truck').setDepth(600);
+    this.mach=SX.map((x,i)=>{const m=sc.add.image(x,BELT-34,'m'+(i+1)).setDepth(700);const g=sc.add.image(x,BELT-68,'gear').setDepth(701).setScale(.82);const l=sc.add.circle(x+58,BELT-98,9,0x6fdc8c).setDepth(702);return{m,g,l};});
+    this.badges=SX.map(x=>sc.add.text(x-126,BELT-92,'',{fontFamily:'"Baloo 2",Trebuchet MS,sans-serif',fontSize:'30px',fontStyle:'800',color:'#ffffff',backgroundColor:'#0d2230cc',padding:{x:10,y:0}}).setOrigin(.5).setDepth(900));
+    this.puff=sc.add.particles(0,0,'puff',{speed:{min:15,max:50},angle:{min:245,max:295},lifespan:1100,scale:{start:.8,end:2.1},alpha:{start:.75,end:0},emitting:false}).setDepth(800);
+    this.spark=sc.add.particles(0,0,'spark',{speed:{min:70,max:190},angle:{min:200,max:340},lifespan:420,scale:{start:.9,end:0},gravityY:320,emitting:false}).setDepth(801);
+    this.sprites=new Map();this.tick=0;this.sync();
+  }
+  make(j){const sc=this.sc;const c=sc.add.container(62,BELT);const b=sc.add.image(0,0,'crate').setScale(.56);c.add(b);if(j.card){c.add(sc.add.image(10,-13,'card').setScale(.56));}c.setScale(.2);c.gone=false;return c;}
+  sync(ev){if(!this.sc)return;
+    if(ev==='break'){this.sc.cameras.main.shake(320,.006);this.spark.explode(16,SX[1],BELT-70);}
+    if(ev==='ship'&&!reduce){this.sc.tweens.add({targets:this.truck,y:BELT-14,duration:90,yoyo:true});}
+    Sim.jobs.forEach(j=>{if(!this.sprites.has(j.id))this.sprites.set(j.id,this.make(j));});
+    this.sprites.forEach((c,id)=>{if(!Sim.jobs.some(j=>j.id===id))c.gone=true;});
+    SX.forEach((_,i)=>{const n=queueLen(i);this.badges[i].setText(n>0?String(n):'').setVisible(n>0&&!UI.hideNums);
+      const down=Sim.down(i),busy=!!Sim.work(i);this.mach[i].l.setFillStyle(down?0xff5340:busy?0x6fdc8c:0xf2c744);});
+  }
+  update(dt){if(!this.sc)return;this.tick+=dt;const k=follow(dt);
+    if(!Sim.paused)this.belt.tilePositionX-=dt*(Sim.down(1)?24:62);
+    SX.forEach((x,i)=>{const down=Sim.down(i),m=this.mach[i];if(!Sim.paused&&!down&&Sim.work(i))m.g.rotation+=dt*3.4;
+      m.m.x=down&&!reduce?x+Math.sin(this.tick*46)*1.8:x;
+      if(down&&!Sim.paused&&Math.random()<dt*7)this.puff.explode(1,x+Math.random()*40-20,BELT-112);});
+    const byId=new Map(Sim.jobs.map(j=>[j.id,j]));
+    this.sprites.forEach((c,id)=>{const j=byId.get(id);
+      if(!j){c.x+=(925-c.x)*k;c.y+=(BELT-6-c.y)*k;c.setScale(c.scale*(1-dt*3.2));c.setDepth(650);if(c.x>895){this.spark.explode(5,c.x,c.y);c.destroy();this.sprites.delete(id);}return;}
+      const s=spot(j);c.setVisible(!s.hidden);const ty=s.y-s.l*17-(j.at==='work'?44:0);
+      c.x+=(s.x-c.x)*k;c.y+=(ty-c.y)*k;const sc2=c.scale+(1-c.scale)*k;c.setScale(sc2);
+      c.setDepth(j.at==='work'?705:10+s.y+s.l*40);});
+  }
+  stop(){if(this.game){this.game.destroy(true);this.game=null;this.sc=null;}}
+}
+
+/* ---------- B: Three.js ---------- */
+const CX=2;
+class BoardB{
+  start(el){this.el=el;const T=THREE;
+    const r=this.r=new T.WebGLRenderer({antialias:true,alpha:false});r.setPixelRatio(Math.min(devicePixelRatio,2));r.shadowMap.enabled=true;r.shadowMap.type=T.PCFShadowMap;el.prepend(r.domElement);
+    const s=this.s=new T.Scene();s.background=new T.Color('#27485d');
+    this.cam=new T.OrthographicCamera(-1,1,1,-1,.1,200);this.cam.position.set(CX,24,23);this.cam.lookAt(0,0,0);
+    s.add(new T.HemisphereLight(0xdff2ff,0x34505f,1.5));
+    const sun=new T.DirectionalLight(0xfff1d6,2.4);sun.position.set(-8,18,10);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-16,right:16,top:14,bottom:-14,far:60});s.add(sun);
+    const lam=c=>new T.MeshStandardMaterial({color:c,roughness:.72,metalness:.04});
+    const floorTex=new T.CanvasTexture(Art.floor());floorTex.colorSpace=T.SRGBColorSpace;floorTex.anisotropy=8;
+    const fl=new T.Mesh(new T.PlaneGeometry(40,22.4),new T.MeshStandardMaterial({map:floorTex,roughness:.95}));fl.rotation.x=-Math.PI/2;fl.position.y=-.02;fl.receiveShadow=true;s.add(fl);
+    this.beltTex=new T.CanvasTexture(Art.belt());this.beltTex.wrapS=this.beltTex.wrapT=T.RepeatWrapping;this.beltTex.repeat.set(14,1);this.beltTex.colorSpace=T.SRGBColorSpace;
+    const beltTop=new T.Mesh(new T.BoxGeometry(34.4,.34,5.0),[lam(0x24343c),lam(0x24343c),new T.MeshStandardMaterial({map:this.beltTex,roughness:.8}),lam(0x24343c),lam(0x24343c),lam(0x24343c)]);beltTop.position.set(.8,.17,this.wz(BELT));beltTop.castShadow=beltTop.receiveShadow=true;s.add(beltTop);
+    this.mach=SX.map((x,i)=>{const g=new T.Group();g.position.set(this.wx(x),0,this.wz(BELT));
+      const base=new T.Mesh(new T.BoxGeometry(4.2,3.2,3.6),lam(0x3a8fb5));base.position.y=1.6;base.castShadow=base.receiveShadow=true;g.add(base);
+      const roof=new T.Mesh(new T.BoxGeometry(4.5,.34,3.9),lam(0x2a6f8f));roof.position.y=3.36;roof.castShadow=true;g.add(roof);
+      const win=new T.Mesh(new T.BoxGeometry(2.9,1.5,.08),lam(0x173447));win.position.set(0,1.95,1.82);g.add(win);
+      const gear=new T.Mesh(new T.CylinderGeometry(.82,.82,.2,8),lam(0xd9e6ea));gear.rotation.x=Math.PI/2;gear.position.set(0,1.95,1.92);gear.castShadow=true;g.add(gear);
+      const hub=new T.Mesh(new T.CylinderGeometry(.28,.28,.26,12),lam(0x35607a));hub.rotation.x=Math.PI/2;hub.position.copy(gear.position);g.add(hub);
+      const lm=new T.MeshStandardMaterial({color:0x6fdc8c,emissive:0x6fdc8c,emissiveIntensity:.9});const lamp=new T.Mesh(new T.SphereGeometry(.3,16,12),lm);lamp.position.set(1.65,3.8,1.2);g.add(lamp);
+      const lab=this.label('Station '+(i+1),'#ffffff',null,250,64);lab.position.set(0,.72,2.2);lab.scale.set(3.1,.8,1);g.add(lab);
+      s.add(g);return{g,gear,lm};});
+    const tk=new T.Group();tk.position.set(this.wx(925),0,this.wz(BELT));
+    const box=new T.Mesh(new T.BoxGeometry(2.8,2.2,2.6),lam(0xff6b57));box.position.set(-.3,1.45,0);box.castShadow=true;tk.add(box);const cab=new T.Mesh(new T.BoxGeometry(1.1,1.5,2.4),lam(0xffd66b));cab.position.set(1.65,1.1,0);cab.castShadow=true;tk.add(cab);
+    const wg=new T.CylinderGeometry(.42,.42,.3,16);[[-1,1.25],[-1,-1.25],[1.5,1.25],[1.5,-1.25]].forEach(([x,z])=>{const w=new T.Mesh(wg,lam(0x10202c));w.rotation.x=Math.PI/2;w.position.set(x,.42,z);tk.add(w);});s.add(tk);this.truck=tk;
+    const crateTex=new T.CanvasTexture(cv(64,64,g=>{g.fillStyle='#ffb52e';g.fillRect(0,0,64,64);g.strokeStyle='#c97a14';g.lineWidth=6;g.strokeRect(3,3,58,58);g.beginPath();g.moveTo(8,8);g.lineTo(56,56);g.moveTo(56,8);g.lineTo(8,56);g.stroke();}));crateTex.colorSpace=T.SRGBColorSpace;
+    this.crateG=new T.BoxGeometry(1.05,1.05,1.05);this.crateM=new T.MeshStandardMaterial({map:crateTex,roughness:.7});this.cardG=new T.BoxGeometry(.8,.06,.52);this.cardM=lam(0xff6b57);
+    this.badges=SX.map(()=>{const b=this.label('0','#ffffff','#0d2230',128,84);b.scale.set(1.8,1.18,1);s.add(b);return b;});
+    const puffTex=new T.CanvasTexture(Art.puff());this.puffs=[];for(let i=0;i<26;i++){const p=new T.Sprite(new T.SpriteMaterial({map:puffTex,transparent:true,opacity:0,depthWrite:false}));p.visible=false;p.life=0;s.add(p);this.puffs.push(p);}
+    this.meshes=new Map();this.tick=0;this.shake=0;this.last=performance.now();
+    this.ro=new ResizeObserver(()=>this.fit());this.ro.observe(el);this.fit();this.sync();
+    const loop=t=>{this.raf=requestAnimationFrame(loop);const dt=Math.min(.05,(t-this.last)/1000);this.last=t;this.update(dt);r.render(s,this.cam);};this.raf=requestAnimationFrame(loop);
+  }
+  wx(x){return (x-500)/25;} wz(y){return (y-280)/25;}
+  label(txt,col,bg,w,h){const c=document.createElement('canvas');c.width=w*2;c.height=h*2;const tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;const m=new THREE.Sprite(new THREE.SpriteMaterial({map:tx,transparent:true,depthTest:false}));m.renderOrder=20;m.paint=t=>{const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);if(bg){g.fillStyle=bg+'dd';g.beginPath();g.roundRect(4,4,c.width-8,c.height-8,28);g.fill();}g.fillStyle=col;g.font='800 '+Math.round(c.height*.62)+'px "Baloo 2",Trebuchet MS,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(t,c.width/2,c.height/2+6);tx.needsUpdate=true;};m.paint(txt);return m;}
+  fit(){const w=this.el.clientWidth,h=this.el.clientHeight;if(!w||!h)return;this.r.setSize(w,h,false);const a=w/h,H=12.2,W=H*a;Object.assign(this.cam,{left:-W,right:W,top:H,bottom:-H});this.cam.updateProjectionMatrix();}
+  make(j){const T=THREE,g=new T.Group();const m=new T.Mesh(this.crateG,this.crateM);m.castShadow=true;m.position.y=.525;g.add(m);if(j.card){const c=new T.Mesh(this.cardG,this.cardM);c.position.set(.03,1.08,.03);g.add(c);}g.position.set(this.wx(62),.4,this.wz(BELT));g.scale.setScalar(.2);this.s.add(g);return g;}
+  drop(g){this.s.remove(g);}
+  sync(ev){if(!this.s)return;if(ev==='break')this.shake=.4;
+    Sim.jobs.forEach(j=>{if(!this.meshes.has(j.id))this.meshes.set(j.id,this.make(j));});
+    SX.forEach((x,i)=>{const n=queueLen(i),b=this.badges[i];b.visible=n>0&&!UI.hideNums;if(b.txt!==n){b.paint(String(n));b.txt=n;}b.position.set(this.wx(x-126),3.6,this.wz(BELT-10));
+      const down=Sim.down(i),busy=!!Sim.work(i),c=down?0xff5340:busy?0x6fdc8c:0xf2c744;this.mach[i].lm.color.setHex(c);this.mach[i].lm.emissive.setHex(c);});
+  }
+  update(dt){this.tick+=dt;const k=follow(dt);
+    if(!Sim.paused)this.beltTex.offset.x-=dt*(Sim.down(1)?.25:.72);
+    if(this.shake>0&&!reduce){this.shake-=dt;this.cam.position.x=CX+Math.sin(this.tick*60)*.5*this.shake;}else this.cam.position.x=CX;
+    SX.forEach((x,i)=>{const down=Sim.down(i),m=this.mach[i];if(!Sim.paused&&!down&&Sim.work(i))m.gear.rotation.y+=dt*3.4;
+      m.g.position.x=this.wx(x)+(down&&!reduce?Math.sin(this.tick*46)*.035:0);
+      if(down&&!Sim.paused&&Math.random()<dt*7){const p=this.puffs.find(q=>q.life<=0);if(p){p.life=1.1;p.visible=true;p.position.set(this.wx(x)+Math.random()*1.4-.7,3.9,this.wz(BELT)+Math.random()-.5);}}});
+    this.puffs.forEach(p=>{if(p.life>0){p.life-=dt;p.position.y+=dt*1.4;const a=Math.max(0,p.life/1.1);p.material.opacity=a*.75;const s=.8+(1-a)*2;p.scale.set(s,s,s);if(p.life<=0)p.visible=false;}});
+    const byId=new Map(Sim.jobs.map(j=>[j.id,j]));
+    this.meshes.forEach((g,id)=>{const j=byId.get(id);
+      if(!j){g.position.x+=(this.wx(925)-g.position.x)*k;g.position.z+=(this.wz(BELT)-g.position.z)*k;g.position.y+=(1.8-g.position.y)*k;g.scale.multiplyScalar(1-dt*3.2);if(g.position.x>this.wx(895)){this.drop(g);this.meshes.delete(id);}return;}
+      const s=spot(j);g.visible=!s.hidden;const ty=j.at==='work'?3.53:.34+s.l*1.07;
+      g.position.x+=(this.wx(s.x)-g.position.x)*k;g.position.z+=(this.wz(s.y)-g.position.z)*k;g.position.y+=(ty-g.position.y)*k;g.scale.setScalar(g.scale.x+(1-g.scale.x)*k);});
+  }
+  stop(){cancelAnimationFrame(this.raf);this.ro&&this.ro.disconnect();if(this.r){this.r.domElement.remove();this.r.dispose();this.r.forceContextLoss&&this.r.forceContextLoss();this.r=null;}this.s=null;}
+}
+
+/* ---------- Page controls ---------- */
+const $=id=>document.getElementById(id);
+const UI={hideNums:false,board:null,which:'A'};
+function setBoard(w){if(UI.board)UI.board.stop();UI.which=w;const el=$('stage');
+  [...el.querySelectorAll('canvas')].forEach(c=>c.remove());
+  $('btnA').setAttribute('aria-pressed',w==='A');$('btnB').setAttribute('aria-pressed',w==='B');
+  $('tag').textContent=w==='A'?'A: Phaser 4, 2D':'B: Three.js, 3D';
+  UI.board=w==='A'?new BoardA():new BoardB();UI.board.start(el);window.__board=UI.board;}
+function render(ev){$('mRound').textContent=Sim.round;$('mShip').textContent=Sim.shipped;
+  [0,1,2].forEach(i=>{$('m'+(i+1)).textContent=Sim.jobs.filter(j=>j.st===i).length;$('t'+(i+1)).classList.toggle('down',Sim.down(i));});
+  if(UI.board)UI.board.sync(ev);}
+Sim.listeners.push(render);
+function setMethod(m){Sim.method=m;$('mCon').setAttribute('aria-pressed',m==='conwip');$('mPush').setAttribute('aria-pressed',m==='push');Sim.reset();}
+$('btnA').onclick=()=>setBoard('A');$('btnB').onclick=()=>setBoard('B');
+$('mCon').onclick=()=>setMethod('conwip');$('mPush').onclick=()=>setMethod('push');
+$('bBreak').onclick=()=>Sim.breakIt();$('bReset').onclick=()=>Sim.reset();
+$('bPause').onclick=()=>{Sim.paused=!Sim.paused;$('bPause').textContent=Sim.paused?'Resume':'Pause';};
+$('bNums').onclick=()=>{UI.hideNums=!UI.hideNums;$('bNums').textContent=UI.hideNums?'Show numbers':'Hide numbers';$('bNums').setAttribute('aria-pressed',UI.hideNums);document.body.classList.toggle('nums-off',UI.hideNums);render();};
+let fr=0,ft=performance.now();(function fpsLoop(t){fr++;if(t-ft>=700){$('fps').textContent=Math.round(fr*1000/(t-ft))+' fps';fr=0;ft=t;}requestAnimationFrame(fpsLoop);})(ft);
+setInterval(()=>{if(!Sim.paused&&!document.hidden)Sim.step();},reduce?1500:950);
+Sim.reset();
+function boot(){setBoard(location.hash==='#b'?'B':'A');}
+(document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(boot,boot);
+</script>

@@ -1,0 +1,184 @@
+--- docs/design/push_pull_simulator_design.md	2026-10-31 14:32:02
++++ docs/reviews/design_n_fixes_proposed.md	2026-10-31 14:41:26
+@@ -163,8 +163,13 @@
+ 
+ **What is new here.** The course notes state the boundary: orders can accumulate outside a capped line, customer time includes that wait, and a cap can be too low. This project lets a user discover where those laws stop helping. A user sets a rate or cap without knowing true capacity, then sees floor results and customer results side by side. The first probe suggests the floor and customer views can disagree sharply, but that probe is unchecked and did not test the robustness law, since its push line had no release rate that could be wrong.
+ 
+-**Candidate claim, gate output:** a WIP cap does not create capacity. It moves the queue off the floor and lets output follow true capacity without anyone knowing it, and you pay in lost output and customer wait if the cap is too low. The gate confirms, narrows or replaces this wording, and states its conditions.
++**Candidate claim, gate output:** a WIP cap does not create capacity. It moves the queue off the floor and lets output follow true capacity without anyone knowing it, and you pay in lost output and customer wait if the cap is too low. Parts of this hold by how the model is built, so they cannot count as evidence. The gate confirms, narrows or replaces this wording, and states its conditions.
+ 
++**How the claim can fail.** Before the sweeps run, `docs/gate_report.md` records what result would support the claim: the named comparison, the metric, the setting and the interval needed. Results that hold by construction do not count.
++
++*   **Go:** the recorded tests are met.
++*   **No go:** no Stage 3 interface work starts, and the project moves to mapping where each system wins.
++
+ ### Units and the line
+ 
+ *   All times are in rounds, and all rates are jobs per round.
+@@ -189,9 +194,9 @@
+ 
+ | Method | When a job is released | What the user controls | Source | Used in comparisons |
+ | --- | --- | --- | --- | --- |
+-| Fixed rate push | At the planned rate, if an order is waiting | Release rate | Week 04, slide 52: control release rate, observe WIP | Yes |
+-| Release on arrival | As soon as an order arrives | Nothing, used as a baseline | `probe/probe3.py` | Baseline |
+-| CONWIP | When a card is free and an order is waiting | Card count | Class 02, slides 33 and 34. Week 04, slide 52: control WIP, observe throughput | Yes |
++| Fixed rate push | At the planned rate. In the course's test, work is always available. With an order stream, only if an order is waiting (inferred), so a rate can flood the floor only when orders also exceed true capacity | Release rate | Week 04, slide 52: control release rate, observe WIP | Yes |
++| Release on arrival | As soon as an order arrives | Nothing, used as a baseline | Inferred, from `probe/probe3.py` | Baseline |
++| CONWIP | When a card is free and, with an order stream, an order is waiting (inferred) | Card count | Class 02, slides 33 and 34. Week 04, slide 52: control WIP, observe throughput | Yes |
+ | 1 card kanban | When Station 1 has a free card and stock | Cards per loop | Class 02, slides 30 and 31 | Gate output |
+ | 2 card kanban | When Station 1 has a free move card | Cards per loop | Class 02, slides 26 to 28 | Gate output |
+ | MRP | By the 8 round schedule on slide 37 | Nothing | Class 02, slides 36 and 37. Reading inferred in `docs/rule_table.md` | Hand play. It stops after 8 rounds, so whether it joins long comparisons is open |
+@@ -199,10 +204,10 @@
+ ### Decision game
+ 
+ *   **Menu:** push with a release rate, or CONWIP with a card cap.
+-*   **What the user is told, gate output:** a stated plan figure for capacity and how far it may be wrong. True capacity stays hidden until the reveal.
++*   **What the user is told, gate output:** the order rate and pattern, a stated plan figure for capacity and how far it may be wrong. True capacity stays hidden until the reveal. Orders are set at or above planned capacity, so a wrong rate has a real consequence.
+ *   **What the user predicts:** throughput and customer wait, gate output.
+ *   **Objective, gate output:** a stated goal with a floor WIP limit or cost and a customer wait target, so no single setting wins on every metric.
+-*   **Baselines always drawn:** release on arrival, CONWIP with 7 cards and CONWIP with 12 cards. They appear even if every group picks the same thing.
++*   **Baselines always drawn:** push at the plan rate, release on arrival, and two CONWIP caps set by the gate for that plant. They appear even if every group picks the same thing.
+ *   **Horizon, gate output:** fixed for the game, because customer wait in a growing queue depends on run length. The reveal also has a time budget.
+ 
+ ### Experiments the app ships
+@@ -212,17 +217,32 @@
+ | # | Question | What varies | Possible insight | Evidence so far |
+ | --- | --- | --- | --- | --- |
+ | E1 | When does push equal pull? (Week 04, slide 54) | Orders against capacity | With enough slack a cap never binds, so the choice of method hardly matters | One probe row |
+-| E2 | Which mistake hurts more: a wrong rate or a wrong cap? (Robustness law) | Capacity error from 20% below plan to 20% above | A wrong cap costs some output, while a rate above capacity floods the floor | Not tested |
++| E2a | Which mistake hurts more on the course's own terms? (Robustness law) | Rate or cap, 20% either way around its best value, with work always available | A wrong cap costs little, and a rate set too high costs far more | Course equations, table below |
++| E2b | What changes when capacity is misjudged and orders matter? | Capacity error from 20% below plan to 20% above, with orders at or above plan | A cap finds true capacity with no one knowing it, while a rate above capacity floods the floor. Customer wait may tell a different story | Not tested |
+ | E3 | How tight is too tight? | Card count against capacity | A slightly larger cap can remove most of the harm at nearly the same floor WIP | One probe row |
+ | E4 | When is a queue outside the line worth it? | Cost of floor WIP, or how late orders can change | Pull wins once floor WIP costs more than a break even value | Not tested |
+ | E5 | What does a breakdown really cost? | Spare capacity, outage length | Pull changes where the pile sits, and recovery depends on slack | Earlier result withdrawn as mostly arithmetic |
+ | E6 | How many cards does a kanban loop need? | Cards per loop, hand off delay | Cards must cover rate times loop time, which is kanban sizing | Literal traces show the half speed. The cause is not separated yet |
+ 
++### The course's robustness test, worked by hand
++
++The Robustness tab in `references/models/In_Class Queueing Models - All Models v2.xlsx` varies each control by 20% either way, with five stations, process time 1, SCV 1 and holding cost 1. Its profit equations are blank in this copy. Profit = 100 x throughput minus 1 x WIP reproduces both optimal values the tab lists, a cap of 16 and a rate of 0.776, so this formula is an inference with strong support. The figures below use the course's CONWIP equation (TH = W / (W + 4)) and open line (WIP = 5r / (1 minus r)).
++
++| Error | CONWIP cap | Profit | Push rate | Profit |
++| --- | --- | --- | --- | --- |
++| -20% | 12.8 | 63.4 | 0.621 | 53.9 |
++| -10% | 14.4 | 63.9 | 0.698 | 58.3 |
++| +0% | 16.0 | 64.0 | 0.776 | 60.3 |
++| +10% | 17.6 | 63.9 | 0.854 | 56.2 |
++| +20% | 19.2 | 63.6 | 0.931 | 25.4 |
++
++Push loses more than half of its profit when the rate is 20% too high, while CONWIP barely moves. This reproduces the law, and the app must match these figures. It is not the new part of the project, because these equations have no capacity error and no customer queue. E2b tests that.
++
+ ### The cost of a floor queue
+ 
+ Without a reason to prefer a queue outside the line, push wins on customer wait by construction. The mechanism must not decide the winner by assumption, so the gate must:
+ 
+-*   Justify it from a slide or a named example, such as holding cost, obsolescence or a late change of order mix.
++*   Justify it from a slide or a named example. The course's own holding cost of 1 against profit of 100 is the first candidate, followed by obsolescence or a late change of order mix.
+ *   Report a break even, for example "pull wins once floor WIP costs more than X", instead of one chosen cost.
+ *   Show every result with and without the mechanism.
+ 
+@@ -241,7 +261,7 @@
+ 
+ ### Gate outputs required before Stage 3
+ 
+-`docs/gate_report.md` must supply the final claim and its conditions, the warm up and horizon, the split of capacity and variability, the decision round's stated plan, objective and predicted quantities, the floor queue mechanism and its break even, which kanban methods join comparisons, whether MRP does, the final list of experiments, and a reveal time budget. These are then copied into this section.
++`docs/gate_report.md` must supply the recorded tests of the claim and their results, the final claim and its conditions, the order rate and pattern, the warm up and horizon, the split of capacity and variability, the decision round's stated plan, objective and predicted quantities, the floor queue mechanism and its break even with results shown with and without it, which kanban methods join comparisons, whether MRP does, the final list of experiments, and a reveal time budget. These are then copied into this section.
+ 
+ --------------------------------------------------------------------------------
+ 
+@@ -558,35 +578,40 @@
+ 
+ Two tracks run side by side after the gate. Sagar's review time is the limit, so the checks below come before speed. Nov 27 is the target and Dec 7 is the backstop.
+ 
+-| By | Solo and lesson track | Multiplayer track | Exit check |
+-| --- | --- | --- | --- |
+-| Nov 4 | Items 1 to 4 | | Every rule cites a slide or is marked inferred. Sagar has done the hand traces himself |
+-| Nov 10 | Items 5 to 7. Deck outline starts | | **Go or no go: gate outputs filled in, operations section updated** |
+-| Nov 12 | Paper decision round with 3 classmates | Item 22 | Reactions recorded. CPU per call measured |
+-| Nov 15 | Items 8 to 16 | Items 17 to 21 | Oracle checks pass. Replay hashes match in Chrome and Safari. Two devices stay in sync. Direct API refusals pass |
+-| Nov 18 | Items 23 to 25 | Item 26 | A new user commits, predicts, sees the reveal and retries with server functions blocked. Two groups commit, reveal and compare |
+-| Nov 21 | Items 27 to 30 and 33 | Items 31, 32 and 34 | Hand traces pass. Numbers readable on a phone. A saved code survives clearing. Two groups finish a guided game, and a dropped player does not stall it. **Engine frozen and tagged at the end of this stage** |
+-| Nov 24 | Item 39, deck complete from the frozen engine. Final art. Items 37 and 38 | Items 35 and 36 | A classmate explains the lesson from the link and deck alone, with server functions blocked. Direct chat refusal passes. Measured usage recorded |
+-| Nov 27 | Freeze and submit | | Final link check |
+-| Dec 7 | Backstop for anything that failed a check. Changes never touch the frozen engine tag | | Deadline, 4 PM |
++| By | Solo and lesson track | Solo exit check | Multiplayer track | Multiplayer exit check |
++| --- | --- | --- | --- | --- |
++| Nov 4 | Items 1 to 4 | Every rule cites a slide or is marked inferred. Sagar has done the hand traces himself | | |
++| Nov 10 | Items 5 to 7. Deck outline starts | **Go or no go, by the recorded tests in "How the claim can fail"** | | |
++| Nov 12 | Paper decision round with 3 classmates | Classmates can state the tradeoff in their own words. If not, the round changes before item 23 | Item 22 | CPU per call measured |
++| Nov 15 | Items 8 to 16 | Oracle checks pass. Replay hashes match in Chrome and Safari | Items 17 to 21 | Two devices stay in sync. Direct API refusals pass |
++| Nov 18 | Items 23 to 25 | A new user commits, predicts, sees the reveal and retries with server functions blocked | Item 26 | Two groups commit, reveal and compare |
++| Nov 21 | Items 27 to 30 and 33 | Hand traces pass. Numbers readable on a phone. **Engine frozen and tagged at the end of this stage, including replay and action handling, whichever first stage ships** | Items 31, 32 and 34 | A saved code survives clearing. Two groups finish a guided game, and a dropped player does not stall it |
++| Nov 24 | Item 39, deck complete from the frozen engine. Final art. Items 37 and 38 | A classmate explains the lesson from the link and deck alone, with server functions blocked | Items 35 and 36 | Direct chat refusal passes. Measured usage recorded |
++| Nov 27 | Freeze and submit | Final link check | | |
++| Dec 7 | Backstop for anything that failed a check | Deadline, 4 PM | | |
+ 
++A failed multiplayer check holds only the multiplayer track.
++
+ **Rules that hold throughout**
+ 
+ *   **The solo track never waits on multiplayer, and the deck never waits on multiplayer.**
+ *   **Hard stop on server features:** items 17 to 21 may start after the gate, since they are the foundation. Items 26, 31, 32 and 35 do not start until the oracle checks in item 42 pass.
+-*   **Sweeps unfinished on Nov 13:** stop all interface work until the lesson is settled.
++*   **Sagar's review order:** until item 42 passes, he reviews the engine and hand traces first. Items 17 to 21 get his review only for access tests.
++*   **Gate extension:** no interface or server feature work starts before a go. The gate can extend to Nov 13 at the latest. After that, the project moves to mapping where each system wins.
++*   **Correctness fixes after the freeze:** a model error found later is fixed only through a new tag and version, and every deck number is then regenerated. Nothing else changes the engine after the freeze.
+ *   **Solo decision game not working on Nov 18:** stop other work until it does.
+ 
+ **If a stage slips, in this order**
+ 
+ *   Solo track:
+-    1.  Reduce "Check round" to rule messages.
+-    2.  Replace hand play with the stepper, if it is not passing by Nov 20.
+-    3.  Build 2 card and MRP as hand traces with reduced art, and leave push that replans out of the app.
+-    4.  If hand play and the stepper both fail by Nov 21, ship the experiment workbench and decision game (Alternative C), with hand play following before Dec 7.
++    1.  Reduce effects and prop detail on the Three.js board. If the board is late, hand play runs on the table view (item 29) first.
++    2.  Reduce "Check round" to rule messages.
++    3.  Replace hand play with the stepper, if it is not passing by Nov 20.
++    4.  Build 2 card and MRP with reduced art, and leave push that replans out of the app.
++    5.  If hand play and the stepper both fail by Nov 21, ship the experiment workbench and decision game (Alternative C), with hand play following before Dec 7.
+ *   Multiplayer track, first to slip first: art beyond the first pass, chat extras, the builder screen, board detail in the admin view, synced hand play.
+ *   Never ship a chat that failed its access test.
+-*   **Never cut:** seeds, the test tab, the demand queue, the solo decision game, rewind and the deck.
++*   **Never cut:** seeds, the test tab, the demand queue, the solo decision game and the deck. Rewind is also kept unless Alternative C is triggered, since that version has no hand play to rewind.
+ 
+ **Sagar's position on the schedule:** he expects to meet these dates by building with Claude and its agents, and asked for hours not to be planned around. The second review estimated this work well above what the dates allow for one person, and that estimate has not been tested. The exit checks and slip order above are how the plan reacts if the dates do not hold.
+ 
+@@ -630,17 +655,17 @@
+ ##### 5. `probe/gate_model.py` (Create)
+ 
+ *   **Type / Scope**: Throwaway Python model.
+-*   **Proposed Changes**: A shared order stream, a separate release rate, job timestamps, keyed random values, a hand off delay, separate capacity and variability, and at least one cost for a floor queue. Being written apart from the TypeScript engine, it later serves as a statistical cross check.
++*   **Proposed Changes**: Starts from `probe/probe3.py`. A shared order stream, a separate release rate, job timestamps, keyed random values, a hand off delay, separate capacity and variability, a cost for a floor queue that can be varied or switched off to find a break even, and the kanban and CONWIP rules from `probe/slide_rules.py`. Being written apart from the TypeScript engine, it later serves as a statistical cross check.
+ 
+ ##### 6. `probe/gate_sweeps.py` (Create)
+ 
+ *   **Type / Scope**: Throwaway experiments.
+-*   **Proposed Changes**: The sweeps from brief Objections 1, 2, 5, 6, 7 and 8, capacity error from 20% below to 20% above plan, wrong cap against wrong rate, a margin push planner, a replanning push planner, lumpy releases, an unbalanced line, and the hand off delay. Above capacity, it reports growth rate and not a level.
++*   **Proposed Changes**: The sweeps from brief Objections 1, 2, 5, 6, 7 and 8, the course's robustness test, capacity error from 20% below to 20% above plan with orders at or above plan, wrong cap against wrong rate, a margin push planner, a replanning push planner, lumpy releases, an unbalanced line, and the hand off delay. Above capacity, it reports growth rate and not a level.
+ 
+ ##### 7. `docs/gate_report.md` (Create)
+ 
+ *   **Type / Scope**: Decision record.
+-*   **Proposed Changes**: The final lesson wording, how capacity and variability are separated, the setting that reproduces the course's 22.32 figure, how much pairing reduces noise, and the decision round spec: objective, cost of a floor queue, horizon, stated plan and error range, and what is predicted. It must show that no setting wins on every metric, or narrow the round. It also settles hand play against the stepper.
++*   **Proposed Changes**: The tests of the claim, recorded before the sweeps run and then their results, followed by every item in "Gate outputs required before Stage 3", which is this report's checklist. It also records the setting that reproduces the course's 22.32 figure, how much pairing reduces noise, and hand play against the stepper.
+ 
+ #### Stage 3, by Nov 15: core
+ 
+@@ -763,7 +788,7 @@
+ ##### 30. `src/ui/handPlay.ts`, `src/guidance/guidance.ts`, `src/guidance/checkRound.ts` (Create)
+ 
+ *   **Type / Scope**: Hand play.
+-*   **Proposed Changes**: Phase based guidance from `emit` events, rewind by log, breakdown control, and "Check round", which names the first differing station in order 3, 2, 1 and cites the rule. A tutorial plant fires every rule within a stated number of rounds.
++*   **Proposed Changes**: Phase based guidance from `emit` events, rewind by log, breakdown control, and "Check round", which names the first differing station in order 3, 2, 1 and cites the rule. A tutorial plant fires every rule within a stated number of rounds. If the gate keeps the stepper as a fallback, this item also includes its spec and a basic version by Nov 20.
+ 
+ ##### 31. `src/ui/scenarioBuilder.ts`, `api/scenario.ts` (Create)
+ 
+@@ -827,7 +852,7 @@
+ ##### 42. `tests/oracle/*.test.ts` (Create)
+ 
+ *   **Type / Scope**: Independent checks.
+-*   **Proposed Changes**: Best case min(W/T0, 1), T0 of 5 rounds under the slide order, the course's CONWIP and push figures, Little's Law with measured job times, limiting cases, and a statistical comparison with `gate_model.py`.
++*   **Proposed Changes**: Best case min(W/T0, 1), T0 of 5 rounds under the slide order, the course's CONWIP and push figures, the Robustness tab's values as worked in the operations section, Little's Law with measured job times, limiting cases, and a statistical comparison with `gate_model.py`.
+ 
+ ##### 43. `tests/api/access.test.ts`, `tests/api/clearing.test.ts` (Create)
+ 

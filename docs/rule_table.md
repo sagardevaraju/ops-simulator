@@ -1,0 +1,58 @@
+# Rule Table: Week 2 Penny Exercise
+
+Source deck: `references/slides/Class 02 Instructor MRP and Kanban v3.pptx`, with plain text in `references/text/`. Each rule cites a slide or is marked inferred. Executable traces are in `probe/slide_rules.py`. Sagar still needs to check the first 8 rounds of each trace by hand.
+
+## Shared rules
+
+| Rule | Source |
+| --- | --- |
+| Three stations act in the order 3, 2, 1 each round | Slides 28, 31, 34, 37 |
+| Machine 2 can break down, and its current job stays stuck | Slides 29, 32, 35, 38 |
+| A station has one job in process, which finishes at the start of its next turn | Inferred from the starting positions and "Finish jobs in process" |
+| Steps run in the listed order within a station's turn | Inferred from the numbered steps |
+
+## 1 card (slides 22, 30, 31)
+
+**Card ownership:** a station owns the cards on the job in its machine and on finished jobs waiting in the next station's inbound pile. The card returns to the owner when the next station takes that job. This follows slide 22 and slide 31, step 2. Iravani, section 15.9.3, describes the same loop: cards on parts in a stage's output buffer return to that stage's post when the next stage takes them.
+
+| Position at the start (slide 30) | Card belongs to |
+| --- | --- |
+| Station 1 inbound, 3 pennies | Raw material loop (inferred, slide 31 says Station 1 gets pennies with free cards) |
+| Station 1 in process | Station 1 |
+| Station 2 in process | Station 2 |
+| Station 3 inbound, 1 penny | Station 2 |
+| Station 3 in process | Station 3 |
+
+Cards by loop: raw 3, Station 1 has 1, Station 2 has 2, Station 3 has 1. Total 7.
+
+Steps: finish and move the job with its card. If a card is in your box and inbound stock exists, start a job with your card and return the old card upstream. Then Station 3 ships finished jobs and frees their cards, and Station 1 brings in pennies for free cards.
+
+## 2 card (slides 26 to 28)
+
+Starting position is on slide 26, with 12 cards in total. Steps: finish to your outbound pile. With a free P card and inbound stock, start a job and free its M card. With a free M card, collect from the previous outbound pile and leave its P card behind. Then Station 3 ships from outbound and frees the P card, and Station 1 brings in pennies for free M cards.
+
+## CONWIP (slides 33, 34)
+
+Starting position is the same as 1 card, with 7 cards. The card stays with the penny through the whole line. Finish and move on, start from inbound if possible, Station 3 returns the card to the front, and Station 1 brings in pennies for free cards.
+
+## MRP (slides 36, 37)
+
+No cards. Finish and move on, start from inbound if possible, then Station 1 releases new pennies by schedule.
+
+**Schedule reading (best reading, inferred):** the list on slide 37 is one release amount per round for 8 rounds: 4, 2, 2, 1, 4, 4, 4, 4. Nothing says it repeats, so releases stop after round 8.
+
+That is 25 pennies against capacity for 8. This is taken as deliberate, not an error: a schedule fixed in advance ignores capacity (slide 51: push controls release and observes WIP), and slide 38 asks where inventory piles up. By literal trace, Station 1 holds 21 pennies at the end of round 8.
+
+## What the literal traces show
+
+| System | Long run output per round | Note |
+| --- | --- | --- |
+| CONWIP, 7 cards | 1.0 | |
+| 1 card, slide cards, 7 cards | 0.5 | Stations 1 and 3 each take 2 rounds to reuse their one card |
+| 1 card, 1 extra card at Station 1 | 0.5 | Station 3 still limits output |
+| 1 card, 2 cards at Stations 1, 2 and 3 | 1.0 | Tested with 2 and 3 raw cards, so 8 or 9 cards in total |
+| 2 card, slide cards, 12 cards | 0.5 | After a faster start from the initial stock |
+
+**Correction:** the earlier probe ran Station 3 and Station 1 steps in a different order than the slides. Its result that moving one card doubles output does not hold under the literal rules.
+
+**Teaching use:** hand play follows the literal rules. The half speed is treated as intended experience, because slide 29 asks whether a lack of cards ever stopped you from acting. How much of it comes from the turn order is still open: the batch model needs a hand off delay setting to separate real card shortage from the game's turn structure.
