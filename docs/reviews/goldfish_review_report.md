@@ -1,3 +1,5 @@
+Status: resolved. All 22 proposed fixes and 3 nits applied. Sagar's answers: M16 reasons recorded, M20 client summaries in action records, M21 instructor code now with login modes as a Future Improvement, M22 private GitHub repository.
+
 # Goldfish Annotated Review Report
 
 **Target:** `docs/design/push_pull_simulator_design.md` (lines 1 to 572, with matching edits later in the file where a fix requires them)
