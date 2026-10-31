@@ -1,7 +1,7 @@
 # Push and Pull Production Control Simulator
 
 *   **Author:** Sagar Devaraju
-*   **Status:** Draft
+*   **Status:** In Review, Stage 9 findings resolved
 *   **Date:** 2026-10-31
 
 --------------------------------------------------------------------------------
@@ -90,7 +90,7 @@ A user learns the rules by playing CONWIP by hand, can also play 2 card kanban, 
 **Look and feel**
 
 *   The look of a modern, fun game is Sagar's preference, and he judges it. It uses custom or licensed art for job tokens, cards, machines and the factory floor. At 375 pixels wide on a real phone, a tester with numbers hidden is within 2 jobs on a queue of 12 or fewer, and always sees the count badge with numbers on.
-*   Scores reward prediction accuracy and never speed. The reveal privately shows whether the decision met the objective, with no ranking between groups.
+*   Scores reward prediction accuracy and never speed: 100 minus the mean absolute percent error across predicted quantities, floored at 0. The reveal privately shows whether the decision met the objective, with no ranking between groups.
 
 **Cost and data**
 
@@ -382,32 +382,38 @@ type Module = {
   supports: { batch: boolean; handPlay: boolean; guided: boolean };
   params: ParamSpec[];                       // names, ranges, which one is the decision
   zones: Zone[]; tokens: Token[];            // layout and art keys, with a generic fallback
-  initialState(params, lineLength): State;
+  initialState(params, lineLength, mode: "slide" | "batch"): State;
   release(state, ordersWaiting, draw, emit): State;
   finish(state, station, draw, emit): State;  // finish the job in process and move it on
   start(state, station, emit): State;         // start the next job if the rules allow
-  endOfRound?(state, emit): State;            // steps after the stations, such as shipping
+  transfer(state, station, emit): State;      // ship, collect and return cards
   invariant(state): void;                     // throws if jobs or cards are lost
   rules: { id: string; text: string; source: string }[]; // slide citation or "inferred"
 };
-type Action = { seq: number; clientId: string; seat: number; round: number } & (
+type Action = { seq: number; actionId: string; seat: number; round: number; hash: number; summary: Summary; flagged: boolean } & (
   | { kind: "finish" | "start"; station: number } | { kind: "move"; station: number; toZone: string }
   | { kind: "release"; count: number } | { kind: "breakdown"; station: number; rounds: number }
-  | { kind: "rewind"; toRound: number } | { kind: "commit"; method: string; value: number; prediction: number[] }
-  | { kind: "checkRound" });
+  | { kind: "endTurn"; station: number } | { kind: "rewind"; toRound: number }
+  | { kind: "propose"; method: string; value: number; prediction: number[] }
+  | { kind: "committed"; attempt: number } | { kind: "checkRound" });
 runRound(state, module, plantDraws, settings, actions, emit): State
+replay(settings, log, module): { state: State; hash: number }
 ```
 
-This is the starting contract. Item 3 fills in `State`, `Zone`, `Token` and `ParamSpec`, and Sagar approves it. `plantDraws` supplies a round's plant values, and the word "cell" is reserved for one experiment setting. The state hash is FNV 1a over a canonical list of integers, leaving out player move order and metrics. A log entry that fails during replay stops that client's game and offers a debug bundle.
+This is the starting contract. Types live in `src/core/types.ts`, and the module is passed in, so core imports no method. Item 3 fills in `State`, `Zone`, `Token`, `ParamSpec`, `Summary`, error codes and the `transport.ts` methods, and Sagar approves it. `plantDraws` supplies a round's plant values, and the word "cell" is reserved for one experiment setting. The state hash is 32 bit FNV 1a over a canonical list of little endian 32 bit integers, leaving out player move order and metrics. A log entry that fails during replay stops that client's game and offers a debug bundle.
 
 ### The round
 
 1.  Orders for the round arrive.
-2.  **Literal, always used in hand play:** stations act in the order 3, 2, 1. Each station runs its slide steps in order: finish and move, start, then any step listed after the start. Station 1's release comes last, so a released job cannot start until the next round.
-3.  **None:** all stations finish and move, in the order 3, 2, 1. Cards return at once. Then release fills Station 1. Then all stations start, in the same order.
-4.  `endOfRound` runs, and metrics are sampled. Timestamps use round numbers.
+2.  **Literal, always used in hand play:** for each station in the order 3, 2, 1: finish, start, transfer. Release comes after Station 1, so a released job cannot start until the next round.
+3.  **None:** all stations finish, then all transfer, then release, then all start, each in the order 3, 2, 1.
+4.  Metrics are sampled, and timestamps use round numbers.
 
-**Starting state:** hand play uses the slide setups on Class 02 slides 26, 30, 33 and 36. Batch runs start with every card holding a job in Station 1's inbound pile, or an empty line for push, then run the warm up. This holds at any line length. The slide order governs, and `probe/probe3.py` used a different order, so its numbers do not carry over.
+`probe/round_contract.py` is the reference. It runs all four classroom methods through these hooks, with one engine holding the setting, and matches `probe/slide_rules.py` at capacity 1 with no randomness.
+
+**Starting state:** mode `slide` uses the setups on Class 02 slides 26, 30, 33 and 36, and hand play uses those card counts only. Mode `batch` starts with an empty line and every card free in its owner's box, so jobs enter only through `release`, each with an arrival time, and the warm up handles the transient. This holds at any line length. The slide order governs, and `probe/probe3.py` used a different order, so its numbers do not carry over.
+
+**Turns in hand play:** a player ends a station's turn with "Done" (`endTurn`). Turns run 3, 2, 1, and a round ends after Station 1's. The active turn is worked out from the log. A `finish` needs the station's plant value to succeed, or the app shows the machine did not finish this round. Hand play defaults to capacity 1, and the tutorial plant has no random failures.
 
 *   Modules have no access to the network, page, clock or random numbers.
 *   `emit` reports each phase of a turn. Guidance, "Check round" and rule prompts all read those events, so each rule is written once. In batch runs `emit` does nothing, which keeps long runs fast.
@@ -439,37 +445,40 @@ The admin demo and the live admin view are the same screen on different transpor
 The server is an ordered action log with membership checks. It does not load method modules or run the engine. Everything goes through two Vercel function files, because Hobby allows 12 functions per deployment without a framework (Vercel docs, checked 2026-10-31): `api/index.ts`, a dispatcher for all routes, and `api/cron/clear.ts`. Handlers live in `src/server/`, outside `api/`. Whether a `vercel.json` rewrite reaches one dispatcher is unverified, and the hosting spike checks it.
 
 *   Each action has an identifier made by the client, and each (group, sequence number) is unique. On a conflict, the client reloads and replays.
-*   Clients replay the log through the engine. A state hash lets the admin view spot a group that has drifted.
-*   Each action record also carries a small summary from the client: round, WIP and shipped count. The admin overview reads these in one light call. They are for display only, and the state hash exposes a wrong one.
+*   Clients replay the log through the engine.
+*   Any member can send `propose`, which teammates see through their poll. This is the group's discussion step before a commit.
+*   Each action also carries the sender's state hash and a small summary (round, WIP and shipped count), stored in `actions`. The admin overview reads the latest summaries in one light call, for display only. Other clients compare their own hash at that sequence. A client that differs shows "out of sync, reload" and flags its next action, and the health strip shows the flag.
 *   A rewind is a new record, not a deletion, and is not allowed after a commit. Any member can rewind, with a visible notice and no vote or timer, which keeps replay exact. A group of one acts alone.
 *   Stations are assigned by player count: 1 player has all three, 2 players split Stations 1 and 2 and Station 3, 3 players take one each. The admin can reassign a station. There is no automatic takeover, and the stuck flag (no action for 2 minutes on a group's turn) tells the admin to step in.
-*   Commits are hidden from other groups until the admin's reveal. Reveal publishes all decisions and the seed to the session's members, and each browser computes the comparison from them. The objective verdict shows only on a group's own screen, though another group could work it out.
+*   `commit` is a route that stores the decision in `decisions` and logs a `committed` marker, so rewind is blocked. Commits are hidden from other groups until the admin's reveal. The decision seed and hidden capacity stay on the server until then. Reveal bumps every group's version, publishes all decisions and the seed through `poll`, and each browser computes the comparison. The objective verdict shows only on a group's own screen, though another group could work it out.
+*   A retry is a new attempt: at once when solo, and in a room when the admin starts it. Rooms use the slide setup and tutorial plant for hand play, and the admin moves the session from guided play to the decision.
 *   Player tokens last as long as the session, kept in the browser's local storage. Polling backs off to 30 seconds after errors.
 *   Versions are pinned per session, and a client on the wrong version is refused.
 
 ### Server routes
 
-All routes are `POST /api/<route>` with JSON, apart from `poll`, a `GET`. Refusals return 401, 403, 404, 409 or 429 with a short error code that the interface maps to its messages.
+All routes are `POST /api/<route>` with JSON, apart from `poll`, a `GET`. Refusals return 401, 403, 404, 409 or 429 with a short error code that the interface maps to its messages. Tokens travel in the `Authorization` header, and the admin's in a cookie after `admin/login`. If the rewrite to one dispatcher fails, routes merge into up to 11 grouped function files.
 
 | Route | Credential | Request | Response | Refusals |
 | --- | --- | --- | --- | --- |
 | `session` | Instructor code | Scenario code or settings | Session, class code, admin link | Limit reached, rooms off |
 | `lookup` | None | Code | Its kind and, for a scenario, its settings | Not active, rate limit |
-| `join` | Class or group code | Nickname | Group, group code, seat, player token | Group full, locked, rate limit |
+| `join` | Class or group code | Nickname | Group, group code, seat, player token, scenario, versions, hand play seed | Group full, locked, rate limit |
 | `leave` | Player token | None | Done | Expired |
 | `action` | Player token | One action | New sequence number and version | Wrong seat, sequence conflict, wrong version |
-| `poll` | Player or admin token | Group, last version, last chat id | Short reply if unchanged, or new actions and chat | Expired, wrong group |
-| `chat` | Player or admin token | Text of up to 500 characters | Message id | Wrong group, rate limit |
+| `poll` | Player or admin token | Group, last version, last chat id | Short reply if unchanged, or new actions, chat, phase and revealed decisions | Expired, wrong group, session past its 90 minutes |
+| `chat` | Player or admin token | Text of up to 500 characters. An admin also names a group | Message id | Wrong group, rate limit |
 | `commit` | Player token | Method, value, prediction | Done | Already committed, wrong group |
 | `reveal` | Admin token | None | All decisions and the seed, published to members | Not admin |
+| `admin/login` | Admin token | Token | Cookie | Invalid |
 | `admin/summary` | Admin token | Last session version | Each group's summary and hash | Not admin |
-| `admin/manage` | Admin token | Remove player, reassign, lock, end session | Done | Not admin |
-| `results` | Admin token | Allow listed results | Saved id | Not admin |
+| `admin/manage` | Admin token | Remove player, reassign, lock, start decision, start next attempt, end session | Done | Not admin |
+| `results` | Admin token, or instructor code to read and delete | Allow listed results, or read and delete | Saved id or results | Not admin |
 | `scenario` | Instructor code | Save or delete settings, with keep flag | Code | Validator failure |
 | `status` | None | None | Rooms switch | None |
 | `settings` | Instructor code | Rooms switch | Done | Not allowed |
 
-Rate limits: 10 failed lookups a minute per hashed address, and 1 chat message a second per player. The server validator checks shape and limits only. Security headers and the content security policy live in `vercel.json`, and fonts are bundled locally.
+Rate limits: 10 failed lookups and 10 joins a minute per hashed address, and 1 chat message a second per player. The server validator checks shape and limits only. Security headers and the content security policy live in `vercel.json`, and fonts are bundled locally.
 
 ### Codes and access
 
@@ -494,7 +503,7 @@ Generated codes are 6 characters from an alphabet of 32 with no 0, O, 1 or I, an
 *   Estimate, unmeasured: 12 to 20 polls a second for 40 students, or about 67,000 to 108,000 calls in 90 minutes, before actions and chat. Polls do not write, so the stored counter cannot see poll volume, and the dashboards are the check.
 *   Batch outcomes are never stored.
 *   Development and tests use a separate database, never the production one.
-*   **Usage guard:** Sagar checks the Vercel and Turso dashboards before each class, and daily from the day functions go live until Dec 7. He switches rooms off at 50% of any limit, so the rest of the allowance stays available for the graded parts. After submission, rooms stay off unless a class is booked. Automated tests never run against the production deployment, apart from the one planned load test, whose script has a manual guard.
+*   **Usage guard:** Sagar checks the Vercel and Turso dashboards before each class, and daily from the day functions go live until Dec 7. He switches rooms off at 50% of any limit, so the rest of the allowance stays available for the graded parts. After submission, rooms stay off unless a class is booked. Automated tests never run against the production deployment, apart from the one planned load test on a preview deployment, whose script has a manual guard, and which runs on a preview deployment.
 
 ### Data and deletion
 
@@ -502,10 +511,11 @@ Starting schema. Item 3 settles types, foreign keys and indexes:
 
 | Table | Main columns | Expiry |
 | --- | --- | --- |
-| `sessions` | id, class code, scenario copy, versions, admin token hash, version, created | Nightly rule |
+| `sessions` | id, class code, scenario copy, versions, admin token hash, version, attempt, revealed attempt, locked, guided rounds, phase, created | Nightly rule |
 | `groups` | id, session id, group code, version, summary, last activity | Nightly rule |
 | `members` | id, group id, nickname, token hash, seat | Nightly rule |
-| `actions` | group id, sequence, client id, payload, created. Unique on group and sequence | Nightly rule |
+| `actions` | group id, sequence, action id, payload, hash, summary, flagged, created. Unique on group and sequence | Nightly rule |
+| `decisions` | group id, attempt, method, value, prediction, created | Nightly rule |
 | `chat_messages` | id, group id, member id, text, created | Nightly rule, or at once on "End session" |
 | `codes` | code, kind, target id | With its target |
 | `scenarios` | code, settings, versions, keep flag | Nightly rule, none when kept |
@@ -516,7 +526,7 @@ Starting schema. Item 3 settles types, foreign keys and indexes:
 
 *   Every record with an expiry has `expires_at`, checked on every read, so expired data stops being visible even if a clearing job fails. The nightly job only reclaims rows.
 *   Activity means an action or chat message, never a poll, so a forgotten tab cannot keep data alive.
-*   Unsaved data expires at the next 3 AM Central. A session with an action or chat message in the last hour at that time gets one more night, and this repeats only while real activity continues. "End session" deletes names and chat at once.
+*   Unsaved data expires at the next 3 AM Central. A session with an action or chat message in the last hour at that time gets one more night, and this repeats only while real activity continues. Reads treat an active session as extended, so it is not cut off before the job runs. "End session" deletes names and chat at once.
 *   Saving copies an allow list to `saved_results`: generated labels such as "Group 7", decisions, numeric predictions and outcomes. It holds no names, chat or action log.
 *   The Vercel cron runs once a day near 3 AM Central, on a fixed schedule that may drift an hour with daylight time (time zone to be confirmed in the hosting spike). Expiry checks on every read make that harmless. Child rows are deleted explicitly and the job records its counts for the admin view.
 
@@ -724,11 +734,11 @@ Two tracks run side by side after the gate. Sagar's review time is the limit, so
 | 1 | Nov 4 | Items 1 to 4 and 45 | Every rule cites a slide or is marked inferred. Sagar has done the hand traces himself and approved item 3 | | |
 | 2 | Nov 10 | Items 5 to 7 and 46. Deck outline starts | **Go or no go, by the recorded tests in "How the claim can fail"** | | |
 | 2 | Nov 12 | Paper decision round with 3 classmates, including materials | Classmates can state the tradeoff in their own words, and say whether it was fun. If not, the round changes before item 23 | Item 22 | CPU per call measured, dispatcher confirmed, phone named |
-| 3 | Nov 15 | Items 8 to 16, the interface and local fake from item 21, item 42 | Oracle checks pass. Hashes match in Chromium and WebKit | Items 17 to 21, on a bare test page | Two devices stay in sync. Access tests for these routes pass |
+| 3 | Nov 15 | Items 8 to 16, the interface and local fake from item 21, the CONWIP and push part of item 42, and `tests/e2e/hash.spec.ts` | Those oracle checks pass. Hashes match in Chromium and WebKit | Items 17 to 21, on `spike/sync_test.html` | Two devices stay in sync. Access tests for these routes pass |
 | 4 | Nov 18 | Items 23 to 25 | A new user commits, predicts, sees the reveal and retries with server functions blocked | Item 26 | Two groups commit, reveal and compare |
-| 5 | Nov 21 | Items 27 to 30 and 33 | Hand traces pass. Numbers readable on a phone. Sagar confirms hashes on real Safari and a phone. **Engine and method modules frozen and tagged at the end of this stage, including replay and action handling** | Items 31, 32, 34 and 47 | A saved code survives clearing. Two groups finish a guided game, and a dropped player does not stall it |
+| 5 | Nov 21 | Items 27 to 30, 33 and 48 | Hand traces pass. Numbers readable on a phone. Sagar confirms hashes on real Safari and a phone. **Engine and method modules frozen and tagged at the end of this stage, including replay and action handling** | Items 31, 32, 34 and 47 | A saved code survives clearing. Two groups finish a guided game, and a dropped player does not stall it |
 | 6 | Nov 24 | Item 39, deck complete from the frozen engine. Final art. Items 37 and 38 | A classmate explains the lesson from the link and deck alone, with server functions blocked | Items 35 and 36 | Chat access test passes. Measured usage recorded |
-| | Nov 27 | Freeze and submit | Final link check | | |
+| | Nov 27 | Submit | Final link check | | |
 | | Dec 7 | Backstop for anything that failed a check | Deadline, 4 PM | | |
 
 A failed multiplayer check holds only the multiplayer track.
@@ -736,7 +746,7 @@ A failed multiplayer check holds only the multiplayer track.
 **Rules that hold throughout**
 
 *   **The solo track never waits on multiplayer, and the deck never waits on multiplayer.**
-*   **Hard stop on server features:** items 17 to 21 may start after the gate, since they are the foundation. Items 26, 31, 32, 34, 35 and 47 do not start until the oracle checks in item 42 pass.
+*   **Hard stop on server features:** items 17 to 21 may start after the gate, since they are the foundation. Items 26, 31, 32, 34, 35 and 47 do not start until the CONWIP and push oracle checks in item 42 pass. Kanban cases are due with items 25 and 33.
 *   **Sagar's review order:** until item 42 passes, he reviews the engine and hand traces first. Items 17 to 21 get his review only for access tests.
 *   **Gate extension:** no interface or server feature work starts until the report records a go or the mapping path. The gate can extend to Nov 13 at the latest. After that, the project takes the mapping path.
 *   **Correctness fixes after the engine freeze:** a model error found later is fixed only through a new tag and version, and every deck number is then regenerated. Nothing else changes the engine after the freeze.
@@ -785,37 +795,38 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 3. `docs/plant_spec.md`, `docs/module_contract.md`, `docs/data_model.md` (Create)
 
 *   **Type / Scope**: One page specs.
-*   **Proposed Changes**: The plant function and streams, the module contract with a paper sketch of 2 card to test it, and the data model, starting from the contract, round and schema in the Technical Plan. They fill in `State`, `Zone`, `Token` and `ParamSpec`, define free moves and wrong states in hand play, and need Sagar's approval. The plant spec stays provisional until the gate.
+*   **Proposed Changes**: The plant function and streams, the module contract with a paper sketch of 2 card to test it, and the data model, starting from the contract, round and schema in the Technical Plan. They fill in the open types, sketch all four methods under both hand off values, define free moves and wrong states in hand play, and need Sagar's approval. The plant spec stays provisional until the gate.
 
-##### 4. `package.json`, `tsconfig.core.json`, `tsconfig.web.json`, `tsconfig.server.json`, `.env.example`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `.dependency-cruiser.js` (Create), `.gitignore` (Modify)
+##### 4. `package.json`, `index.html`, `vite.config.ts`, `tsconfig.core.json`, `tsconfig.web.json`, `tsconfig.server.json`, `.env.example`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `.dependency-cruiser.js` (Create), `.gitignore` (Modify)
 
 *   **Type / Scope**: Project setup.
-*   **Proposed Changes**: Scripts: `build`, `test` (only `tests/core`, `tests/methods` and `tests/oracle`), `lint`, `test:e2e` and `test:api` (both through `vercel dev` with the development database), and `test:load` (needs a manual flag, and targets a preview deployment with the development database). `.env.example` lists `TURSO_URL`, `TURSO_TOKEN`, `INSTRUCTOR_CODE` and `CRON_SECRET`, with no values. `.gitignore` keeps `references/` and adds test output folders. A minimal page keeps `build` working until item 16.
+*   **Proposed Changes**: Scripts: `dev`, `build`, `preview`, `test` (only `tests/core`, `tests/methods` and `tests/oracle`), `lint`, `test:e2e` and `test:api` (both through `vercel dev` with the development database), and `test:load` (needs `-- --confirm`, and targets a preview deployment with the development database). `.env.example` lists `TURSO_URL`, `TURSO_TOKEN`, `INSTRUCTOR_CODE` and `CRON_SECRET`, with no values. `.gitignore` keeps `references/` and adds test output folders. A minimal `index.html` and `vite.config.ts` keep `build` working until item 16 replaces them.
 
 #### Stage 2, by Nov 10: the gate
 
 ##### 5. `probe/gate_model.py` (Create)
 
 *   **Type / Scope**: Python model, kept as a cross check.
-*   **Proposed Changes**: Starts from `probe/probe3.py`, using the slide order from `probe/slide_rules.py` and the sequence in "The round". Settings: line length, capacity per station, k successes per job, the hand off setting, an order stream, a separate release rate, job timestamps, keyed random values, and CONWIP and kanban rules, with kanban's raw loop releasing only when an order waits. It is written apart from the TypeScript engine. Its results are stored in `probe/results/gate_model.json` with the generating command.
+*   **Proposed Changes**: Starts from `probe/probe3.py`, using the slide order from `probe/slide_rules.py` and the sequence in "The round", with `probe/round_contract.py` and `probe/hand_off.py` as references for the hand off values. Settings: line length, capacity per station, k successes per job, the hand off setting, an order stream, a separate release rate, job timestamps, keyed random values, and CONWIP and kanban rules, with kanban's raw loop releasing only when an order waits. It is written apart from the TypeScript engine. Its results are stored in `probe/results/gate_model.json`, listing cell, settings, means and standard errors, with the generating command. Vectorized code keeps runtime workable.
 
 ##### 6. `probe/gate_sweeps.py` (Create)
 
 *   **Type / Scope**: Gate experiments.
-*   **Proposed Changes**: All runs use 200 replications with 95% intervals, and replication seeds from the hash. Default horizon is 5,000 rounds with a 1,000 round warm up. Metrics are throughput, floor WIP, outside backlog, floor cycle time, customer wait and unfinished order ages. Each row runs under both hand off values. Above capacity, it reports growth rate and not a level. These are starting values.
+*   **Proposed Changes**: Reported runs use 200 replications with 95% intervals, and exploration uses 50. Replication seeds come from the hash. Default horizon is 5,000 rounds with a 1,000 round warm up. Metrics are throughput, floor WIP, outside backlog, floor cycle time, customer wait and unfinished order ages. Each row runs under both hand off values. Above capacity, it reports growth rate and not a level. These are starting values, and Sagar approves them with the recorded tests. **Base plant:** three stations, k = 1, success chance 0.80, so plan capacity is 0.80 per round, with even release pacing and steady orders. Load is measured against true capacity. Simulation rounds fractional caps to the nearest card.
 
 | Sweep | Line | Factors and levels |
 | --- | --- | --- |
-| Course robustness | 5 stations, near exponential setting, longer horizon | Cap and rate at 20% steps either side of best value |
+| Course robustness | 5 stations, success chance 0.05, so one job takes 20 rounds on average and rates scale by 0.05, horizon 200,000 rounds, work always available | Cap and rate at 10% steps, from 20% below to 20% above best value |
 | E1 slack | 3 stations | Load 0.5, 0.7, 0.8, 0.9, 1.0 |
-| E2b capacity error | 3 stations | Capacity error from -20% to +20% in 5% steps. Load at plan 0.9, 1.0, 1.1. Fixed rate at plan and at plan -10% (a margin planner). Cap fixed, and cap reset after the error |
+| E2b capacity error | 3 stations | Capacity error from -20% to +20% in 5% steps. Load at plan 0.9, 1.0, 1.1. Fixed rate at plan and at plan -10% (a margin planner). Caps 7 and 12 fixed, and reset after the error |
 | Below plan demand, lumpy release | 3 stations | Load 0.7. Steady and random orders |
 | E3 tight caps | 3 stations | Cap from 1 to 20 at load 0.8, 0.9, 1.0 |
 | E4 cost ratio | Same as E2b | Ratio of floor cost to outside waiting cost, with and without the cost |
-| E5 outage | 3 stations | Spare capacity 0%, 10%, 20%. Outage at one station, 8 and 20 rounds |
-| Other lines | 5 stations, unbalanced 3 stations | Repeat E2b's main row, with the bottleneck at each station |
+| E5 outage | 3 stations | Spare capacity 0%, 10%, 20%. Outage at Station 2 from round 2,000, for 8 and 20 rounds |
+| Other lines | 5 stations, unbalanced 3 stations with one station at 0.70 | Repeat E2b's main row, with the bottleneck at each station |
 | E6 kanban | 3 stations | Cards per loop from 1 to 6 |
-| Push that replans | 3 stations | Replan every 10 and 50 rounds |
+| Push that replans | 3 stations | Replan every 10 and 50 rounds, resetting to the last measured output |
+| Pairing | 3 stations | The E2b main row with shared and unshared plant values, to measure the noise saved |
 
 ##### 7. `docs/gate_report.md` (Create)
 
@@ -827,7 +838,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 8. `src/core/types.ts` (Create)
 
 *   **Type / Scope**: Shared types.
-*   **Proposed Changes**: Job, Card, Station, PlantSettings, Scenario, Action, Metrics and Versions. Rates are integers in parts per million. Fields follow item 3.
+*   **Proposed Changes**: Job, Card, Station, State, Module, PlantSettings, Scenario, Action, Summary, Metrics and Versions. Rates are integers in parts per million. Fields follow item 3.
 
 ##### 9. `src/core/rng.ts`, `src/core/plant.ts` (Create)
 
@@ -839,15 +850,15 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 *   **Type / Scope**: Engine.
 *   **Proposed Changes**: `runRound` as defined in the Technical Plan, following "The round", plus job timestamps, measured throughput, floor WIP, floor cycle time, outside backlog, customer wait and unfinished order ages, and `replay(settings, log)` returning state and a hash. Station order is an explicit array, and queues are first in, first out. Rewind is a log record.
 
-##### 11. `src/core/validator.ts`, `src/core/scenario.ts`, `src/core/shareLink.ts` (Create)
+##### 11. `src/core/validator.ts`, `src/core/scenario.ts`, `src/ui/shareLink.ts` (Create)
 
 *   **Type / Scope**: Scenario handling.
-*   **Proposed Changes**: One versioned validator, in two parts. Shape and limit checks are shared with the server, with stated limits: horizon up to 100,000 rounds, up to 10 stations, up to 100 cards. It rejects impossible values. In the browser only, it warns at or above 100% utilization, with downtime included in capacity, and a separate seeded dry run warns on tight caps. Share links encode the full scenario as compressed JSON in the link fragment. Replay links do the same with the action log.
+*   **Proposed Changes**: One versioned validator, in two parts. Shape and limit checks are shared with the server, with stated limits: horizon up to 100,000 rounds, up to 10 stations, up to 100 cards. It rejects impossible values. In the browser only, it warns at or above 100% utilization, with downtime included in capacity, and a separate seeded dry run warns on tight caps. Share links encode the full scenario in the link fragment, using the browser's `CompressionStream` and base64url. Replay links do the same with the action log. Browser support is checked at setup.
 
-##### 12. `src/methods/contract.ts`, `src/methods/index.ts`, `src/methods/push.ts`, `src/methods/conwip.ts` (Create)
+##### 12. `src/methods/index.ts`, `src/methods/push.ts`, `src/methods/conwip.ts` (Create)
 
 *   **Type / Scope**: First modules.
-*   **Proposed Changes**: The contract, the method list, and the first two methods, with rule ids from `docs/rule_table.md`. Release on arrival is a setting of `push.ts`.
+*   **Proposed Changes**: The method list and the first two methods, with rule ids from `docs/rule_table.md`. Release on arrival is a setting of `push.ts`.
 
 ##### 13. `src/experiments/settings.ts`, `src/experiments/runner.ts`, `src/experiments/worker.ts` (Create)
 
@@ -871,17 +882,17 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 
 #### Stage 3, multiplayer track, by Nov 15
 
-##### 17. `db/schema.sql` (Create)
+##### 17. `db/schema.sql`, `scripts/apply_schema.ts` (Create)
 
 *   **Type / Scope**: Database schema.
-*   **Proposed Changes**: The schema from "Data and deletion", as filled in by item 3, with indexes on polled rows. A script applies it to a database.
+*   **Proposed Changes**: The schema from "Data and deletion", as filled in by item 3, with indexes on polled rows. `scripts/apply_schema.ts` applies it to a database.
 
 ##### 18. `src/server/db.ts`, `src/server/auth.ts`, `src/server/codes.ts`, `src/server/limits.ts` (Create)
 
 *   **Type / Scope**: Server helpers.
 *   **Proposed Changes**: Database access, token hashing and checks, secure code generation from the alphabet in "Codes and access", session limits, rate limits and the rooms switch. Every read checks `expires_at`.
 
-##### 19. `api/index.ts`, `src/server/routes/session.ts`, `lookup.ts`, `join.ts`, `action.ts`, `poll.ts`, `leave.ts` (Create)
+##### 19. `api/index.ts`, `spike/sync_test.html`, `src/server/routes/session.ts`, `lookup.ts`, `join.ts`, `action.ts`, `poll.ts`, `leave.ts` (Create)
 
 *   **Type / Scope**: The dispatcher and first routes.
 *   **Proposed Changes**: The routes as defined in "Server routes". Each later route adds a file in `src/server/routes/` and one line in the dispatcher.
@@ -898,15 +909,15 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 
 ##### 22. `spike/hosting_notes.md` (Create)
 
-*   **Type / Scope**: Spike record, by Nov 12.
-*   **Proposed Changes**: Using the spike function from item 45: measured CPU per call, whether a rewrite reaches one dispatcher, ESM imports in functions, the cron time zone, and the other Vercel and Turso facts still open. Sagar also names the reference phone here.
+*   **Type / Scope**: Spike record, Stage 2, by Nov 12.
+*   **Proposed Changes**: Using a temporary `api/spike.ts` and a minimal `vercel.json` with the rewrite, which items 19 and 20 replace: measured CPU per call, whether a rewrite reaches one dispatcher, ESM imports in functions, the cron time zone, and the other Vercel and Turso facts still open. Sagar also names the reference phone here.
 
 #### Stage 4, by Nov 18
 
 ##### 23. `src/ui/decisionGame.ts`, `src/ui/comparison.ts`, `src/ui/start.ts` (Create)
 
 *   **Type / Scope**: Solo decision game.
-*   **Proposed Changes**: Commit, predict, reveal and retry on a new plant, per the gate report. It follows CONWIP hand play and a short watched run of push, so a player has seen both options before deciding. The comparison shows output, floor WIP and customer wait against baselines with intervals, and no ranking. It includes typed decisions for the classroom fallback. Scoring covers prediction accuracy, with a private verdict on the objective. On the mapping path, it also shows the map from a static file generated from the frozen engine, with a button to rerun one cell. `src/ui/start.ts` moves here from item 32, with the code box and its separate messages.
+*   **Proposed Changes**: Commit, predict, reveal and retry on a new plant, per the gate report. In the finished game, the player reaches it after CONWIP hand play and the watched run of push, so they have seen both options. Before hand play exists, the game opens directly, and the Nov 18 check runs that way. The comparison shows output, floor WIP and customer wait against baselines with intervals, and no ranking. It includes typed decisions for the classroom fallback. Scoring uses the formula under Goals, with a private verdict on the objective. On the mapping path, it also shows the map from a static file generated from the frozen engine, with a button to rerun one cell. `src/ui/start.ts` holds the code box and its separate messages.
 
 ##### 24. `src/transport/simulatedGroups.ts`, `src/ui/adminView.ts`, `src/ui/adminDemo.ts` (Create)
 
@@ -918,17 +929,17 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 *   **Type / Scope**: First plug in test.
 *   **Proposed Changes**: 1 card, added with no engine or interface change, under either hand off value. If the contract has to change, it changes here, before more modules depend on it. Also modifies `src/methods/index.ts` and `docs/rule_table.md`.
 
-##### 26. `src/server/routes/commit.ts`, `reveal.ts`, `src/ui/liveRound.ts` (Create)
+##### 26. `src/server/routes/commit.ts`, `reveal.ts`, `adminLogin.ts`, `src/ui/liveRound.ts` (Create)
 
 *   **Type / Scope**: Live decision round.
-*   **Proposed Changes**: A shared group decision: any member proposes, teammates see it and discuss, and any member commits, with a visible notice. A group of one commits alone. A prompt asks the group to agree on why. Hidden commits, a reveal by the admin only, and comparison computed in each browser. Tests cover decisions staying hidden until reveal.
+*   **Proposed Changes**: A shared group decision: any member proposes, teammates see it and discuss, and any member commits, with a visible notice. A group of one commits alone. A prompt asks the group to agree on why. Hidden commits, `admin/login`, a reveal by the admin only, and comparison computed in each browser. `join` is wired into `start.ts` here. Tests cover decisions staying hidden until reveal.
 
 #### Stage 5, by Nov 21
 
 ##### 27. `src/board/board.ts`, `src/board/layout.ts`, `src/board/effects.ts`, `src/board/input.ts` (Create)
 
 *   **Type / Scope**: Three.js board, adapted from `prototype/factory_floor_threejs.html`, which does not run as it stands.
-*   **Proposed Changes**: Fixed camera, draws from engine state, and tap and drag by ray casting on simple hit shapes, which is new work. The prototype's own `Sim`, `UI` and hash are not carried over. New work also includes outbound piles, card boxes and a second card type, and queues that spread flat before stacking. Includes smoke and sparks, stacks with counts, and reduced motion support. It is built from module `zones` and `tokens`, with a generic look for unknown tokens.
+*   **Proposed Changes**: Fixed camera, draws from engine state, and tap and drag by ray casting on simple hit shapes, which is new work. The prototype's own `Sim`, `UI` and hash are not carried over. `RoundedBoxGeometry` and `RoomEnvironment` come from the Three.js addons, and fonts are bundled locally. New work also includes outbound piles, card boxes and a second card type, and queues that spread flat before stacking. Includes smoke and sparks, stacks with counts, and reduced motion support. It is built from module `zones` and `tokens`, with a generic look for unknown tokens.
 
 ##### 28. `src/board/models/machines.ts`, `src/board/models/line.ts`, `src/board/models/jobs.ts`, `src/board/models/props.ts` (Create)
 
@@ -953,7 +964,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 32. `src/server/routes/admin.ts`, `results.ts`, `src/ui/adminBoards.ts` (Create)
 
 *   **Type / Scope**: Admin access and boards.
-*   **Proposed Changes**: Exchange the admin token for a cookie, the admin summary, remove players, reassign stations, lock joining, end a session, and save results by allow list. Each group's board opens from the overview. Adds server lookups to `start.ts`, and refuses a client on the wrong version.
+*   **Proposed Changes**: The admin summary, remove players, reassign stations, lock joining, end a session, and save results by allow list. Each group's board opens from the overview. Refuses a client on the wrong app version.
 
 ##### 33. `src/methods/twoCard.ts`, `src/methods/mrp.ts` (Create)
 
@@ -1002,39 +1013,44 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 41. `tests/methods/contract.test.ts` (Create)
 
 *   **Type / Scope**: Shared module suite, run on every module.
-*   **Proposed Changes**: Conservation, purity, hand traces from `src/checks/fixtures/traces/` starting with `probe/slide_rules.py`, replay hash, and every rule having text and firing in a test trace. Traces are 8 rounds, checked by hand and not generated from the code they test.
+*   **Proposed Changes**: Due with each module. Conservation, purity, hand traces from `src/checks/fixtures/traces/` starting with `probe/slide_rules.py`, replay hash, and every rule having text and firing in a test trace. Each module runs under both hand off values, matching `probe/round_contract.py`. Traces are 8 rounds, checked by hand and not generated from the code they test.
 
 ##### 42. `tests/oracle/*.test.ts` (Create)
 
 *   **Type / Scope**: Independent checks.
-*   **Proposed Changes**: Due Nov 15. Output against the upper bound min(W/T0, p). Output of W/6 up to 6 cards under literal CONWIP, and W/3 up to 3 cards with the wait removed, both at capacity 1. Half speed under literal kanban, and full speed with the wait removed. The Robustness tab's values as worked in the operations section. The course's figures: CT = WIP + 4, and about 22.32 for push. Little's Law within 1% with measured job times. Limiting cases: capacity 1 with no randomness, one card, zero load. Oracle checks must fall within the 95% interval of `probe/results/gate_model.json`.
+*   **Proposed Changes**: **By Nov 15, CONWIP and push:** output against the upper bound min(W/T0, p), W/6 up to 6 cards under literal CONWIP, W/3 up to 3 cards with the wait removed, and Little's Law within 1% on stable runs, using measured job times. Limiting cases: capacity 1 with no randomness, one card, zero load. **With items 25 and 33, kanban:** half speed under literal kanban at slide cards, and full speed with the wait removed. **Named settings on the five station line only:** the equation check matches the Robustness tab's values and the course's CT = WIP + 4 exactly, and the simulation check agrees with these and with 22.32 within its tolerance. **Cross check:** deterministic and equation cases must match exactly. For 5 named cells, the 99% interval of the difference between TypeScript and `probe/results/gate_model.json` means must include zero.
 
 ##### 43. `tests/api/access.test.ts`, `tests/api/clearing.test.ts` (Create)
 
 *   **Type / Scope**: Server tests against a development database.
 *   **Proposed Changes**: Each case is due with its route: refusal for group A reading B's board or chat, a player on admin routes, an expired token, a fourth seat, decisions before reveal, a wrong version, a guessing rate limit, and a cron call with no secret. Clearing deletes unsaved data, extends a session active in the last hour, keeps saved data and leaves no child rows.
 
-##### 44. `tests/e2e/*.spec.ts` (Create)
+##### 44. `tests/e2e/hash.spec.ts`, `tests/e2e/*.spec.ts` (Create)
 
 *   **Type / Scope**: Browser tests.
-*   **Proposed Changes**: CUJs 1 to 5 in Chromium and WebKit, with polling failures injected for CUJ 5. Golden state hashes read from the test tab. Solo play with all server functions blocked. Numbers readable at 375 pixels wide, 30 frames per second with 40 visible jobs, a 30 second experiment cell, and a first load under 5 MB.
+*   **Proposed Changes**: `hash.spec.ts` by Nov 15: golden state hashes read from the test tab. Solo journeys by Nov 18 and Nov 21, and room journeys with their items. CUJs 1 to 5 in Chromium and WebKit, with polling failures injected for CUJ 5. Solo play with all server functions blocked. Numbers readable at 375 pixels wide, 30 frames per second with 40 visible jobs, a 30 second experiment cell, and a first load under 5 MB.
 
 #### Added items
 
-##### 45. `spike/spike_function.ts`, `scripts/apply_schema.ts` (Create)
+##### 45. No files. Provisioning
 
-*   **Type / Scope**: Provisioning, in Stage 1.
-*   **Proposed Changes**: Create the Vercel project and link the repository, create production and development Turso databases, set environment settings, apply the schema, and deploy a small function so item 22 can measure CPU by Nov 12. Sagar owns the accounts.
+*   **Type / Scope**: Accounts and settings, in Stage 1.
+*   **Proposed Changes**: Create the Vercel project and link the repository, create production and development Turso databases, and set environment settings. Sagar owns the accounts.
 
 ##### 46. `docs/design/push_pull_simulator_design.md` (Modify)
 
 *   **Type / Scope**: Carrying gate results forward, in Stage 2.
-*   **Proposed Changes**: Copy the gate outputs into "Operations Model and Lesson", and rerun the Stage 9 audit before item 8.
+*   **Proposed Changes**: Copy the gate outputs into "Operations Model and Lesson", and have a fresh reviewer check the plan against them before item 8.
 
 ##### 47. `src/ui/groupPlay.ts` (Create)
 
 *   **Type / Scope**: Synced hand play, Multiplayer, by Nov 21.
 *   **Proposed Changes**: Guidance limited to a player's own stations, seats by player count, a shared board from the action log, leave and rejoin, and any member rewinding with a notice. Teammates see each other's moves, so the group learns together.
+
+##### 48. `src/ui/pushDemo.ts` (Create)
+
+*   **Type / Scope**: Watched run of push, solo track, by Nov 21.
+*   **Proposed Changes**: A 30 round auto played run of push at the plan rate, on the same board, with play, pause and a one line takeaway. It runs on the table view if the board is late.
 
 ### Verification Plan
 
@@ -1042,7 +1058,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 *   **Unit Tests**: `npm test`, covering core, methods and oracle checks.
 *   **Static Analysis & Linting**: `npm run lint`, with `dependency-cruiser` enforcing the import rule above, and a lint rule banning `Math.random`, `Date` and `Math.log` in `src/core` and `src/methods`.
 *   **Test Coverage Requirement**: 90% branch coverage of `src/core` and `src/methods`, and every rule firing in a test. Coverage is not used elsewhere as evidence of correctness.
-*   **E2E/Integration**: `npm run test:e2e` and `npm run test:api` through `vercel dev` with the development database. `npm run test:load --confirm` is run once, by hand, on a preview deployment.
+*   **E2E/Integration**: `npm run test:e2e` and `npm run test:api` through `vercel dev` with the development database. `npm run test:load -- --confirm` is run once, by hand, on a preview deployment.
 *   **Plug in test**: adding `oneCard.ts` changes only the new module, its fixtures, one line in `src/methods/index.ts` and its rows in `docs/rule_table.md`, shown by a git diff.
 *   **Human checks that no agent can do**:
     *   Sagar checks the first 8 rounds of each method by hand and can explain the lesson without notes.
@@ -1051,7 +1067,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
     *   Someone counts a queue with numbers hidden, on a real phone.
     *   The deployed link is opened as a new visitor in Chrome, in Safari and on a phone.
     *   Two real devices finish a guided game in one room.
-    *   Sagar compares golden hashes on real Safari and on the named phone.
+    *   Sagar compares golden hashes on real Safari and on the named phone, and checks the frame rate there.
     *   A real group of classmates plays together and says whether it built intuition and teamwork.
 
 --------------------------------------------------------------------------------
