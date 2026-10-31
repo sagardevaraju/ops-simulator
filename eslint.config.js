@@ -11,7 +11,7 @@ const banned = [
 ];
 
 export default tseslint.config(
-  { ignores: [".dependency-cruiser.cjs", "dist/", "coverage/", "prototype/", "references/", "probe/", ".vercel/", "playwright-report/", "test-results/"] },
+  { ignores: [".claude/", ".dependency-cruiser.cjs", "dist/", "coverage/", "prototype/", "references/", "probe/", ".vercel/", "playwright-report/", "test-results/"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

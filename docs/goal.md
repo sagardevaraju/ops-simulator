@@ -20,7 +20,7 @@ Each pass:
 2.  Take the next item whose dependencies are met, on a branch.
 3.  Build it, using the relevant skills, with Sonnet or above for code.
 4.  Run `npm run build`, `npm run lint`, `npm test` and the probes. Have a fresh Opus agent review it. Fix what the review confirms.
-5.  Open a pull request. Merge it into `main` once CI passes and the review has no open blockers or major findings.
+5.  Open a pull request. Merge it into `main` once CI passes and the review has no open blockers or major findings, unless the list below makes it his review first. Merging never deploys: `vercel.json` turns off automatic deployment.
 6.  Record the result and what comes next in `docs/progress.md`.
 
 Stop and ask Sagar when:
@@ -46,16 +46,18 @@ The loop prepares the material and waits. It does not act for him, and it does n
 | Step | When |
 | --- | --- |
 | Hand check the first 8 rounds of each method | Nov 4 |
+| Review the engine and hand traces before their pull requests merge, until item 42 passes | From Nov 10 |
+| Review access tests for the server foundation before they merge (items 17 to 21) | By Nov 15 |
 | Approve item 3's specs | Nov 4 |
 | Create the Vercel and Turso accounts and settings (item 45) | Nov 4 |
 | Approve the recorded gate tests before the sweeps run | Before Nov 10 |
 | Call go or no go at the gate | Nov 10, Nov 13 at the latest |
 | Paper test with 3 classmates | Nov 12 |
-| Name the reference phone, and compare hashes on real Safari and that phone | Nov 12 and Nov 21 |
+| Name the reference phone, and compare hashes and frame rate on real Safari and that phone | Nov 12 and Nov 21 |
 | Judge whether it looks and feels fun | Nov 21 onward |
-| Check dashboards and switch rooms off at 50% of any limit | Daily once functions go live |
+| Approve each deploy that shows the game, check dashboards, and switch rooms off at 50% of any limit | Daily once functions go live |
 | Choose the deck format | Before the deck starts |
-| Classmate and group tests | Nov 21 to Nov 24 |
+| Classmate and group tests, explaining the lesson without notes, counting a queue on a real phone, opening the link as a new visitor, and two real devices finishing a game | Nov 21 to Nov 24 |
 | Give the professor repository access or make it public, and submit | By Nov 27 |
 
 ## Limits the loop keeps
