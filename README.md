@@ -4,7 +4,7 @@ A browser game that teaches production control by letting you run a small factor
 
 It is the final project for Operations Excellence at Northwestern (MEM program, Prof. Michael Watson), built from the class exercise that used coins and paper cards. A "penny" there is only a token for one job. This project has nothing to do with coins or money.
 
-**Status:** design reviewed, build not started. The first milestone is the Nov 10 lesson gate. No interface or server feature work starts before it. Due Dec 7, 2026, with a Nov 27 target.
+**Status:** design in review with its findings resolved, build not started. The first milestone is the Nov 10 lesson gate. No interface or server feature work starts before it. Due Dec 7, 2026, with a Nov 27 target.
 
 ## Goal
 
@@ -15,6 +15,7 @@ A fun, interactive game that builds intuition and teamwork. Grading weights the 
 | Path | What it holds |
 | --- | --- |
 | `CLAUDE.md`, `AGENTS.md` | Definitions and rules for AI agents working here |
+| `docs/goal.md`, `docs/progress.md` | What done means, how work proceeds, and where it stands |
 | `docs/design/push_pull_simulator_design.md` | The design. Start here |
 | `docs/design/concepts_brief.md` | How the plan got here |
 | `docs/reviews/` | Design review reports |
@@ -25,7 +26,7 @@ A fun, interactive game that builds intuition and teamwork. Grading weights the 
 
 ## Getting started
 
-You need Node 20 or later, and Python 3 for the probes.
+You need Node 22.13 or later (`.nvmrc` pins 22), and Python 3 for the probes.
 
 ```bash
 npm install
@@ -42,12 +43,14 @@ The page is a placeholder until the build starts.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Runs the site locally |
+| `npm run typecheck` | Type checks all code, tests and config files |
 | `npm run build` | Type checks and builds the site |
 | `npm run preview` | Serves the built site |
 | `npm test` | Runs core, method and oracle tests |
+| `npm run test:coverage` | The same, with the 90% branch coverage check on core and methods |
 | `npm run lint` | Runs ESLint and checks import boundaries |
-| `npm run test:e2e` | Runs browser tests, after `npx playwright install` |
-| `npm run test:api` | Runs server tests against a development database, once the server exists |
+| `npm run test:e2e` | Runs browser tests, after `npx playwright install`. It reports no tests until the first ones exist |
+| `npm run test:api` | Runs server tests. Moves to `vercel dev` with a development database when server work starts |
 
 The load test script arrives with its item in the plan, and runs by hand only.
 
@@ -65,7 +68,7 @@ python3 probe/hand_off.py
 python3 probe/round_contract.py
 ```
 
-These show that under the slide rules CONWIP's output is W/6 up to 6 cards, and that kanban's half speed comes from the game's turn order, not a real card shortage. They cover capacity 1 with no randomness.
+These show that under the slide rules CONWIP's output is W/6 up to 6 cards. They also show that at the slide's card counts, kanban runs at half speed because each loop takes 2 rounds. More cards in those loops fixes that, and so does removing the game's sequencing wait. These cover capacity 1 with no randomness.
 
 ## Settings
 

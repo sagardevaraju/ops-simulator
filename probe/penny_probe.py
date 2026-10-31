@@ -1,4 +1,7 @@
-"""Probe of the Week 2 penny exercise (slides 24 to 38). Throwaway test of whether the systems differ.
+"""Superseded: this ran steps in a different order than the slides. Its T0 of 5 and W/5 do not hold.
+See probe/slide_rules.py and docs/rule_table.md. Kept as the record of how the design got here.
+
+Probe of the Week 2 penny exercise (slides 24 to 38). Throwaway test of whether the systems differ.
 One round: stations act 3, 2, 1. A station finishes at most one job per round."""
 import random
 from statistics import mean

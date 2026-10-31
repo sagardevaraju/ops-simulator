@@ -6,10 +6,13 @@ from slide_rules import conwip as lit_conwip, one_card as lit_one, two_card as l
 
 
 class Conwip:
-    def __init__(s, w, slide=False):
+    def __init__(s, w, slide=None):
+        # Slide 33 start at 7 or more cards, matching slide_rules.py. Otherwise jobs wait at Station 1.
+        slide = w >= 7 if slide is None else slide
         s.inb = {1: 3, 2: 0, 3: 1} if slide else {1: w, 2: 0, 3: 0}
         s.ws = {1: 1, 2: 1, 3: 1} if slide else {1: 0, 2: 0, 3: 0}
-        s.done = s.free = s.ship = 0
+        s.done = s.ship = 0
+        s.free = max(w - 7, 0) if slide else 0
     def finish(s, k):
         if s.ws[k]:
             s.ws[k] = 0
@@ -133,20 +136,81 @@ def out(make, mode, n=3000, warm=200):
     return round((m.ship - base) / n, 3)
 
 
+def state(m):
+    """Full board in the form slide_rules.py returns, so the two can be compared exactly."""
+    if isinstance(m, TwoCard):
+        return m.ship, {k: (m.inb[k], m.ws[k], m.out[k]) for k in (1, 2, 3)}, dict(m.P), dict(m.M)
+    if isinstance(m, OneCard):
+        return m.ship, {k: (len(m.inb[k]), m.ws[k]) for k in (1, 2, 3)}, dict(m.box)
+    if isinstance(m, Mrp):
+        return m.ship, {k: (m.inb[k], m.ws[k]) for k in (1, 2, 3)}
+    return m.ship, {k: (m.inb[k], m.ws[k]) for k in (1, 2, 3)}, m.free
+
+
+def assert_matches_literal(name, make, literal, rounds=300):
+    m, step = make(), literal()
+    for t in range(1, rounds + 1):
+        run_round(m, "literal")
+        got, want = state(m), step()
+        assert got == tuple(want[: len(got)]), f"{name} differs at round {t}: {got} against {want}"
+
+
+def no_turn_order(m):
+    for k in (3, 2, 1):
+        m.finish(k)
+    for k in (3, 2, 1):
+        m.start(k)
+    for k in (3, 2, 1):
+        m.transfer(k)
+    m.release()
+
+
+def ship_first(m):
+    for k in (3, 2, 1):
+        m.finish(k)
+        m.transfer(k)
+        if k == 1:
+            m.release()
+        m.start(k)
+
+
+def out_with(make, round_fn, n=3000, warm=240):
+    m = make()
+    for t in range(n + warm):
+        round_fn(m)
+        if t == warm - 1:
+            base = m.ship
+    return round((m.ship - base) / n, 3)
+
+
+def two_card_extra_production():
+    m = TwoCard()
+    m.inb[1] -= 1
+    m.P[1] += 1
+    return m
+
+
 if __name__ == "__main__":
-    print("system                 literal  literal check   none")
-    for w in (1, 2, 3, 4, 5, 6, 7):
-        print(f"CONWIP W={w:<14} {out(lambda: Conwip(w), 'literal'):<8} {rate(lit_conwip(w)):<14.3f} {out(lambda: Conwip(w), 'none')}")
-    print(f"1 card slide           {out(OneCard, 'literal'):<8} {rate(lit_one()):<14.3f} {out(OneCard, 'none')}")
-    print(f"2 card slide           {out(TwoCard, 'literal'):<8} {rate(lit_two()):<14.3f} {out(TwoCard, 'none')}")
-    a, b = lit_mrp(), Mrp()
-    same = True
-    for _ in range(20):
-        r = a()
-        run_round(b, "literal")
-        same = same and r[0] == b.ship
-    print("MRP shipped matches literal over 20 rounds:", same, "total", b.ship)
-    for name, make in (("1 card", OneCard), ("2 card", TwoCard), ("CONWIP 7", lambda: Conwip(7, True))):
-        print(f"8 round literal ships, {name}: {[(lambda m: [run_round(m, 'literal') or m.ship for _ in range(8)])(make())]}")
-    ref1, ref2, ref3 = lit_one(), lit_two(), lit_conwip()
-    print("slide_rules 8 rounds: 1 card", [ref1()[0] for _ in range(8)], "2 card", [ref2()[0] for _ in range(8)], "CONWIP", [ref3()[0] for _ in range(8)])
+    for w in range(1, 9):
+        assert_matches_literal(f"CONWIP {w}", lambda: Conwip(w), lambda: lit_conwip(w))
+        assert out(lambda: Conwip(w), "literal") == round(min(w / 6, 1), 3), w
+        assert out(lambda: Conwip(w), "none") == round(min(w / 3, 1), 3), w
+    assert_matches_literal("1 card", OneCard, lit_one)
+    assert_matches_literal("2 card", TwoCard, lit_two)
+    assert_matches_literal("MRP", Mrp, lit_mrp)
+
+    expected = [("1 card", OneCard, 0.5, 0.5, 0.5, 1.0), ("2 card", TwoCard, 0.5, 0.5, 0.5, 1.0)]
+    print("method     literal  no turn order  ship first  none")
+    for name, make, lit, a, b, none in expected:
+        row = out(make, "literal"), out_with(make, no_turn_order), out_with(make, ship_first), out(make, "none")
+        print(f"{name:<10} {row[0]:<8} {row[1]:<14} {row[2]:<11} {row[3]}")
+        assert row == (lit, a, b, none), name
+    assert out_with(lambda: Conwip(1), no_turn_order) == 0.25
+    assert out_with(lambda: Conwip(1), ship_first) == 0.2
+
+    placed = out(lambda: OneCard((1, 2, 2, 2), slide=False), "literal")
+    extra = out(two_card_extra_production, "literal")
+    print(f"1 card, same 7 cards placed 1, 2, 2, 2: {placed}")
+    print(f"2 card, one move card changed to production: {extra}")
+    assert placed == 1.0 and extra == 1.0
+    print("All checks passed.")

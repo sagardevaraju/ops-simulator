@@ -50,11 +50,15 @@ That is 25 pennies against capacity for 8. This is taken as deliberate, not an e
 | CONWIP, 7 cards | 1.0 | |
 | 1 card, slide cards, 7 cards | 0.5 | Stations 1 and 3 each take 2 rounds to reuse their one card |
 | 1 card, 1 extra card at Station 1 | 0.5 | Station 3 still limits output |
-| 1 card, 2 cards at Stations 1, 2 and 3 | 1.0 | Tested with 2 and 3 raw cards, so 8 or 9 cards in total |
+| 1 card, 1, 2, 2, 2 cards, 7 in total | 1.0 | The same 7 cards as the slide, placed differently |
+| 1 card, 2 cards at Stations 1, 2 and 3, with 2 or 3 raw cards | 1.0 | 8 or 9 cards |
 | 2 card, slide cards, 12 cards | 0.5 | After a faster start from the initial stock |
+| 2 card, one Station 1 move card changed to a production card, 12 cards | 1.0 | Same card total |
 
 **Raw process time:** under literal CONWIP, output is W/6 up to 6 cards, then 1.0 per round. A job takes 5 rounds from start to ship and 6 from release to ship, since a released job waits a round in Station 1's inbound pile.
 
-**Correction:** the earlier probe ran Station 3 and Station 1 steps in a different order than the slides. Its result that moving one card doubles output does not hold under the literal rules.
+**Correction:** the earlier `probe/penny_probe.py` and `probe/probe2.py` ran Station 3 and Station 1 steps in a different order than the slides. Their T0 of 5 and the result that moving one card doubles 1 card output do not hold under the literal rules. All six single moves from the slide's 1 card placement stay at 0.5. In 2 card, one such change does double output, as the table shows.
 
-**Teaching use:** hand play follows the literal rules, because slide 29 asks whether a lack of cards ever stopped you from acting. `probe/hand_off.py` shows that, with no randomness, the half speed comes entirely from the turn order: with the hand off wait removed, 1 card and 2 card run at 1.0 per round, and CONWIP reaches 1.0 at 3 cards. So the app must never imply that CONWIP doubles output. Random behavior is still to be tested at the gate.
+**Teaching use:** hand play follows the literal rules, because slide 29 asks whether a lack of cards ever stopped you from acting. At slide card counts each loop takes 2 rounds, so a loop with one card runs at half speed. More cards in that loop fixes it, and so does the None sequence in `probe/round_contract.py`, which removes the turn order and frees cards before starting. Changing either alone does not. So the app must never imply that CONWIP doubles output. Random behavior is still to be tested at the gate.
+
+**Reading:** slide 31 says "free move cards" although the same slide says there is one card type. This table reads it as free cards.

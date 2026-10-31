@@ -1,4 +1,5 @@
-"""What the turn order costs. Compares the None hand off with the literal figures in slide_rules.py.
+"""Compares the None sequence with the literal figures in slide_rules.py. None removes the turn order and
+frees cards before starting, so it is more than a removed wait. See probe/round_contract.py for the reference.
 None: all stations finish and move (3, 2, 1), release fills Station 1, then all stations start (3, 2, 1).
 Capacity 1 and no randomness. See "The round" in docs/design/push_pull_simulator_design.md."""
 from slide_rules import conwip as literal_conwip, one_card as literal_one_card, two_card as literal_two_card, rate
@@ -81,7 +82,6 @@ def two_card(n=3000, warm=200):
                 inb[s] -= 1
                 m[s] += 1
                 ws[s] = 1
-        collect()
         if t == warm - 1:
             base = ship
     return (ship - base) / (n - warm)
