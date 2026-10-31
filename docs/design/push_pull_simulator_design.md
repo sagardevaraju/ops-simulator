@@ -417,7 +417,7 @@ This is the starting contract. Types live in `src/core/types.ts`, and the module
 
 *   Modules have no access to the network, page, clock or random numbers.
 *   `emit` reports each phase of a turn. Guidance, "Check round" and rule prompts all read those events, so each rule is written once. In batch runs `emit` does nothing, which keeps long runs fast.
-*   Legal moves are not listed separately. Hand play allows any move within physical limits, so a wrong board can happen, as it did in class. The engine represents wrong states in hand play only, and "Check round" compares the board with what `finish` and `start` would produce, then names the first station that is off. Batch runs apply the rules directly.
+*   Legal moves are not listed separately. Hand play allows any move within physical limits, so a wrong board can happen, as it did in class. The engine represents wrong states in hand play only, and "Check round" compares the board with what `finish`, `start` and `transfer` would produce, then names the first station that is off. Batch runs apply the rules directly.
 *   Queues are first in, first out, and the engine decides which job moves. Player move order is not part of a job's identity or the state hash, so it cannot change a result or raise a drift flag.
 *   Build order: push and CONWIP, then 1 card as the real plug in test, then 2 card and MRP. All four classroom methods ship. Push that replans stays a gate sweep, and is listed under Future Improvements.
 
