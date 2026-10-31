@@ -26,7 +26,7 @@ This project is a teaching simulator of production control methods, for the Oper
 *   **Gate:** the Nov 10 review of test results that decides the lesson. **Stage** means a phase of the schedule, listed under "Stages, exit checks and cut rules".
 *   **T0, W, SCV, loop:** T0 is raw process time, the time a job takes with no waiting. W is work in process, or the card count under CONWIP. SCV is squared coefficient of variation, a measure of variability. A loop is the path one kanban card travels before it can be used again.
 
-A user learns the rules of 2 card kanban, 1 card kanban, CONWIP and MRP by playing them. The user then commits to a release rate or card cap for a plant whose true capacity is hidden, predicts the result, and compares it with other choices on the same machine luck. One person can do all of this alone, with no login and no server calls apart from looking up or saving a server code. Everything is served from one Vercel link. A class can also play in groups of 1 to 3 through class and group codes, with an admin who sets up the session, sees every group, and shares a private chat with each group.
+A user learns the rules by playing CONWIP by hand, can also play 2 card kanban, 1 card kanban and MRP, and watches a short run of push. The user then commits to a release rate or card cap for a plant whose true capacity is hidden, predicts the result, and compares it with other choices on the same machine luck. One person can do all of this alone, with no login and no server calls apart from looking up or saving a server code. Everything is served from one Vercel link. A class can also play in groups of 1 to 3 through class and group codes, with an admin who sets up the session, sees every group, and shares a private chat with each group.
 
 **The goal is a fun, interactive game that builds intuition and teamwork.** A player should learn by doing and by arguing about a decision with teammates, not by reading a lesson. The project is graded mainly on whether the operations lesson is important and whether the model is correct, so the game serves that lesson and never replaces it.
 
@@ -121,9 +121,9 @@ A user learns the rules of 2 card kanban, 1 card kanban, CONWIP and MRP by playi
 
 *   **The lesson and its model**: the final claim and the decision round are gate outputs, listed in "Operations Model and Lesson".
 *   **Turn order effect**: largely settled. With no randomness, 1 card and 2 card run at 0.5 jobs per round under the literal rules and at 1.0 with the hand off wait removed, so the half speed comes from the game's turn order. Random behavior is still to be tested at the gate.
-*   **Decisions waiting on Sagar**, listed in `docs/reviews/goldfish_review_report_stage9.md`: E1, how hand play treats a wrong move. E2, the path from hand play to the decision game. E3, keep or drop the stepper. E4, rewind and commit in rooms. Text below that depends on them is marked "open, E1" and so on.
+*   **Decided by Sagar:** hand play allows free moves, CONWIP is the required hand play step, there is no stepper, and any member can rewind or commit. The options he weighed are in `docs/reviews/goldfish_review_report_stage9.md`.
 *   **Capacity and variability**: the current model changes both together. The gate chooses how to separate them.
-*   **First activity**: hand play with "Check round", unless Sagar chooses otherwise under E1 and E3.
+*   **First activity**: hand play of CONWIP with "Check round", with the other three methods optional.
 *   **Hosting facts to confirm**: pause scope and period of Vercel limits, CPU per call, how Turso counts scanned rows and index writes, how a Turso block clears, and whether database backups keep deleted data.
 *   **Terms for reuse**: whether Vercel Hobby's non commercial, personal use terms cover Prof. Watson reusing a hosted copy.
 *   **Deck format**: PowerPoint or another slide format, chosen before the deck starts.
@@ -140,7 +140,7 @@ A user learns the rules of 2 card kanban, 1 card kanban, CONWIP and MRP by playi
 
 *   **Given**: A player is partway through a hand played game and the board looks wrong.
 *   **When**: The player presses "Check round", then rewinds to the named point.
-*   **Then**: The app names the first station that is off and the rule involved. Play continues from there with no restart. In a room, a rewind needs a second member's agreement and is not available after a decision is committed.
+*   **Then**: The app names the first station that is off and the rule involved. Play continues from there with no restart. In a room, any member can rewind, with a visible notice to teammates, and not after a decision is committed. A group of one acts alone.
 
 ### CUJ 3: A class plays in groups
 
@@ -411,7 +411,7 @@ This is the starting contract. Item 3 fills in `State`, `Zone`, `Token` and `Par
 
 *   Modules have no access to the network, page, clock or random numbers.
 *   `emit` reports each phase of a turn. Guidance, "Check round" and rule prompts all read those events, so each rule is written once. In batch runs `emit` does nothing, which keeps long runs fast.
-*   Legal moves are not listed separately. Whether wrong moves can stand is open, E1. The working assumption is free moves within physical limits, with "Check round" comparing the board with what `finish` and `start` would produce.
+*   Legal moves are not listed separately. Hand play allows any move within physical limits, so a wrong board can happen, as it did in class. The engine represents wrong states in hand play only, and "Check round" compares the board with what `finish` and `start` would produce, then names the first station that is off. Batch runs apply the rules directly.
 *   Queues are first in, first out, and the engine decides which job moves. Player move order is not part of a job's identity or the state hash, so it cannot change a result or raise a drift flag.
 *   Build order: push and CONWIP, then 1 card as the real plug in test, then 2 card and MRP. All four classroom methods ship. Push that replans stays a gate sweep, and is listed under Future Improvements.
 
@@ -441,7 +441,7 @@ The server is an ordered action log with membership checks. It does not load met
 *   Each action has an identifier made by the client, and each (group, sequence number) is unique. On a conflict, the client reloads and replays.
 *   Clients replay the log through the engine. A state hash lets the admin view spot a group that has drifted.
 *   Each action record also carries a small summary from the client: round, WIP and shipped count. The admin overview reads these in one light call. They are for display only, and the state hash exposes a wrong one.
-*   A rewind is a new record, not a deletion, and is not allowed after a commit. Who may rewind is open, E4. The working assumption is any member, with a visible notice, and a group of one acts alone.
+*   A rewind is a new record, not a deletion, and is not allowed after a commit. Any member can rewind, with a visible notice and no vote or timer, which keeps replay exact. A group of one acts alone.
 *   Stations are assigned by player count: 1 player has all three, 2 players split Stations 1 and 2 and Station 3, 3 players take one each. The admin can reassign a station. There is no automatic takeover, and the stuck flag (no action for 2 minutes on a group's turn) tells the admin to step in.
 *   Commits are hidden from other groups until the admin's reveal. Reveal publishes all decisions and the seed to the session's members, and each browser computes the comparison from them. The objective verdict shows only on a group's own screen, though another group could work it out.
 *   Player tokens last as long as the session, kept in the browser's local storage. Polling backs off to 30 seconds after errors.
@@ -721,7 +721,7 @@ Two tracks run side by side after the gate. Sagar's review time is the limit, so
 
 | Stage | By | Solo and lesson track | Solo exit check | Multiplayer track | Multiplayer exit check |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Nov 4 | Items 1 to 4 and 45. Decisions E1 to E4 | Every rule cites a slide or is marked inferred. Sagar has done the hand traces himself and approved item 3 | | |
+| 1 | Nov 4 | Items 1 to 4 and 45 | Every rule cites a slide or is marked inferred. Sagar has done the hand traces himself and approved item 3 | | |
 | 2 | Nov 10 | Items 5 to 7 and 46. Deck outline starts | **Go or no go, by the recorded tests in "How the claim can fail"** | | |
 | 2 | Nov 12 | Paper decision round with 3 classmates, including materials | Classmates can state the tradeoff in their own words, and say whether it was fun. If not, the round changes before item 23 | Item 22 | CPU per call measured, dispatcher confirmed, phone named |
 | 3 | Nov 15 | Items 8 to 16, the interface and local fake from item 21, item 42 | Oracle checks pass. Hashes match in Chromium and WebKit | Items 17 to 21, on a bare test page | Two devices stay in sync. Access tests for these routes pass |
@@ -749,7 +749,7 @@ A failed multiplayer check holds only the multiplayer track.
     2.  Reduce "Check round" to rule messages.
     3.  Build 2 card and MRP with reduced art.
     4.  If hand play is failing its traces on Nov 20, ship CONWIP hand play only.
-    5.  If that also fails on Nov 21, ship the experiment workbench and decision game (Alternative C), and add hand play before Dec 7, with its rewind. Whether a stepper fallback is built is open, E3, and the working assumption is no.
+    5.  If that also fails on Nov 21, ship the experiment workbench and decision game (Alternative C), and add hand play before Dec 7, with its rewind. There is no stepper fallback, by Sagar's decision.
 *   Multiplayer track, first cut first: art beyond the first pass, chat length and rate extras, the builder screen (share links remain), board detail in the admin view, synced hand play (item 47, with rooms still carrying the decision event). Group teamwork through the shared decision is kept as long as possible.
 *   Never ship a chat that failed its access test.
 *   **Never cut:** seeds, the test tab, the order stream, the solo decision game and the deck. Rewind ships with hand play.
@@ -785,7 +785,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 3. `docs/plant_spec.md`, `docs/module_contract.md`, `docs/data_model.md` (Create)
 
 *   **Type / Scope**: One page specs.
-*   **Proposed Changes**: The plant function and streams, the module contract with a paper sketch of 2 card to test it, and the data model, starting from the contract, round and schema in the Technical Plan. They fill in `State`, `Zone`, `Token` and `ParamSpec`, record decisions E1 and E4, and need Sagar's approval. The plant spec stays provisional until the gate.
+*   **Proposed Changes**: The plant function and streams, the module contract with a paper sketch of 2 card to test it, and the data model, starting from the contract, round and schema in the Technical Plan. They fill in `State`, `Zone`, `Token` and `ParamSpec`, define free moves and wrong states in hand play, and need Sagar's approval. The plant spec stays provisional until the gate.
 
 ##### 4. `package.json`, `tsconfig.core.json`, `tsconfig.web.json`, `tsconfig.server.json`, `.env.example`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `.dependency-cruiser.js` (Create), `.gitignore` (Modify)
 
@@ -906,7 +906,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 23. `src/ui/decisionGame.ts`, `src/ui/comparison.ts`, `src/ui/start.ts` (Create)
 
 *   **Type / Scope**: Solo decision game.
-*   **Proposed Changes**: Commit, predict, reveal and retry on a new plant, per the gate report, on the path chosen in E2. The comparison shows output, floor WIP and customer wait against baselines with intervals, and no ranking. It includes typed decisions for the classroom fallback. Scoring covers prediction accuracy, with a private verdict on the objective. On the mapping path, it also shows the map from a static file generated from the frozen engine, with a button to rerun one cell. `src/ui/start.ts` moves here from item 32, with the code box and its separate messages.
+*   **Proposed Changes**: Commit, predict, reveal and retry on a new plant, per the gate report. It follows CONWIP hand play and a short watched run of push, so a player has seen both options before deciding. The comparison shows output, floor WIP and customer wait against baselines with intervals, and no ranking. It includes typed decisions for the classroom fallback. Scoring covers prediction accuracy, with a private verdict on the objective. On the mapping path, it also shows the map from a static file generated from the frozen engine, with a button to rerun one cell. `src/ui/start.ts` moves here from item 32, with the code box and its separate messages.
 
 ##### 24. `src/transport/simulatedGroups.ts`, `src/ui/adminView.ts`, `src/ui/adminDemo.ts` (Create)
 
@@ -921,7 +921,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 26. `src/server/routes/commit.ts`, `reveal.ts`, `src/ui/liveRound.ts` (Create)
 
 *   **Type / Scope**: Live decision round.
-*   **Proposed Changes**: A shared group decision: any member proposes, teammates see it and discuss, and the group commits, under the rule chosen in E4. A prompt asks the group to agree on why. Hidden commits, a reveal by the admin only, and comparison computed in each browser. Tests cover decisions staying hidden until reveal.
+*   **Proposed Changes**: A shared group decision: any member proposes, teammates see it and discuss, and any member commits, with a visible notice. A group of one commits alone. A prompt asks the group to agree on why. Hidden commits, a reveal by the admin only, and comparison computed in each browser. Tests cover decisions staying hidden until reveal.
 
 #### Stage 5, by Nov 21
 
@@ -943,7 +943,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 30. `src/ui/handPlay.ts`, `src/guidance/guidance.ts`, `src/guidance/checkRound.ts` (Create)
 
 *   **Type / Scope**: Hand play.
-*   **Proposed Changes**: Phase based guidance from `emit` events, rewind by log, breakdown control and "Check round", which names the first differing station in order 3, 2, 1 and cites the rule, under the rule chosen in E1. A tutorial plant at capacity 1 with no random breakdowns fires every rule within 12 rounds, and the player triggers Station 2's breakdown as in the slides.
+*   **Proposed Changes**: Phase based guidance from `emit` events, rewind by log, breakdown control and "Check round", which names the first differing station in order 3, 2, 1 and cites the rule, using free moves. CONWIP hand play is required, and the other methods are optional. A tutorial plant at capacity 1 with no random breakdowns fires every rule within 12 rounds, and the player triggers Station 2's breakdown as in the slides.
 
 ##### 31. `src/ui/scenarioBuilder.ts`, `src/server/routes/scenario.ts` (Create)
 
@@ -1034,7 +1034,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 47. `src/ui/groupPlay.ts` (Create)
 
 *   **Type / Scope**: Synced hand play, Multiplayer, by Nov 21.
-*   **Proposed Changes**: Guidance limited to a player's own stations, seats by player count, a shared board from the action log, leave and rejoin, and the rewind rule from E4. Teammates see each other's moves, so the group learns together.
+*   **Proposed Changes**: Guidance limited to a player's own stations, seats by player count, a shared board from the action log, leave and rejoin, and any member rewinding with a notice. Teammates see each other's moves, so the group learns together.
 
 ### Verification Plan
 

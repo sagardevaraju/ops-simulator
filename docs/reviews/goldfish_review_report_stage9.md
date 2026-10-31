@@ -1,4 +1,4 @@
-Status: resolved. All nine bundles applied by auto accept, and a goal of a fun, interactive game that builds intuition and teamwork added. E1 to E4 stay open in the design's Open Questions.
+Status: resolved. All nine bundles applied by auto accept, and a goal of a fun, interactive game that builds intuition and teamwork added. Sagar chose option A on E1 to E4.
 
 # Goldfish Annotated Review Report: Stage 9
 
