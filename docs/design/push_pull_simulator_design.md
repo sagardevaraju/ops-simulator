@@ -120,7 +120,7 @@ A user learns the rules by playing CONWIP by hand, can also play 2 card kanban, 
 ## Open Questions
 
 *   **The lesson and its model**: the final claim and the decision round are gate outputs, listed in "Operations Model and Lesson".
-*   **Turn order effect**: largely settled. With no randomness, 1 card and 2 card run at 0.5 jobs per round under the literal rules and at 1.0 with the hand off wait removed, so the half speed comes from the game's turn order. Random behavior is still to be tested at the gate.
+*   **Why kanban runs at half speed at slide card counts**: largely settled for capacity 1 with no randomness. Under literal rules, Stations 1, 2 and 3 each need at least 2 cards in 1 card, because of two separate reasons: the turn order 3, 2, 1 holds up Stations 1 and 2, and Station 3 starts before it frees its card. The raw loop needs only 1. Random behavior is still to be tested at the gate.
 *   **Decided by Sagar:** hand play allows free moves, CONWIP is the required hand play step, there is no stepper, and any member can rewind or commit. The options he weighed are in `docs/reviews/goldfish_review_report_stage9.md`.
 *   **Capacity and variability**: the current model changes both together. The gate chooses how to separate them.
 *   **First activity**: hand play of CONWIP with "Check round", with the other three methods optional.
@@ -195,7 +195,7 @@ The project builds on two laws from the course (Week 06 deck):
 *   All times are in rounds, and all rates are jobs per round.
 *   Hand play uses three stations acting in the order 3, 2, 1. Batch experiments may use other line lengths.
 *   Capacity is the long run jobs per round a station can finish, including downtime.
-*   With three stations at capacity 1, a job takes 5 rounds from start to ship under the literal turn order, and 6 from release to ship, since a released job waits a round in Station 1's pile. Literal CONWIP output is W/6 up to 6 cards, then 1.0 per round. With the hand off wait removed, output is W/3 up to 3 cards, which matches the textbook best case for three stations. Both come from `probe/hand_off.py`. At capacity p below 1, literal raw time from start is 3/p + 2 (derived by hand, not yet measured). The test tab treats best case throughput as an upper bound on output, using the bottleneck rate p, and states which T0 it uses.
+*   With three stations at capacity 1, a job takes 5 rounds from start to ship under the literal turn order, and 6 from release to ship, since a released job waits a round in Station 1's pile. Literal CONWIP output is W/6 up to 6 cards, then 1.0 per round. Under None, output is W/3 up to 3 cards, which matches the textbook best case for three stations. Both come from `probe/round_contract.py`. At capacity p below 1, literal raw time from start is 3/p + 2 (derived by hand, not yet measured). The test tab treats best case throughput as an upper bound on output, using the bottleneck rate p, and states which T0 it uses.
 
 ### Metrics and their boundaries
 
@@ -247,7 +247,7 @@ The gate may drop or reword any of these. Each one is a named setting that the d
 | E3 | How tight is too tight? | Card count against capacity | A slightly larger cap can remove most of the harm at nearly the same floor WIP | One probe row |
 | E4 | When is a queue outside the line worth it? | Ratio of floor cost to outside waiting cost, shown in one chart | Pull wins past a stated ratio, reported as a condition and not as a discovery | Not tested |
 | E5 | What does a breakdown really cost? | Spare capacity, outage length | Pull changes where the pile sits, and recovery depends on slack | Earlier result withdrawn as mostly arithmetic |
-| E6 | How many cards does a kanban loop need? | Cards per loop, hand off setting | Cards must cover rate times loop time at the very least, and real variability needs more. Size a cap from its throughput curve | With no randomness, the half speed is entirely the turn order. Random behavior not tested |
+| E6 | How many cards does a kanban loop need? | Cards per loop, hand off setting | Cards must cover rate times loop time at the very least, and real variability needs more. Size a cap from its throughput curve | With no randomness, Stations 1, 2 and 3 each need 2 cards in 1 card, or the None sequence. Random behavior not tested |
 
 ### The course's robustness test, worked by hand
 
@@ -263,7 +263,7 @@ The Robustness tab in `references/models/In_Class Queueing Models - All Models v
 
 Profits use unrounded rates (0.776 x 1.2 = 0.9312). Push loses more than half of its profit when the rate is 20% too high, while CONWIP moves from 64.0 to 63.6. This illustrates the law. It is not the new part of the project, because these equations have no capacity error and no customer queue. E2b tests that.
 
-The test tab has two checks. The equation check evaluates the course's equations and must match this table, which shows only that the arithmetic is right, and the tab says so. The simulation check runs the engine in a stated setting close to the equations (low success chance per round, no hand off wait, whole cards) and must agree within a tolerance set by Nov 15. The 22.32 figure elsewhere is the course's cycle time for this push line, 5 / (1 - 0.776).
+The test tab has two checks. The equation check evaluates the course's equations and must match this table, which shows only that the arithmetic is right, and the tab says so. The simulation check runs the engine in a stated setting close to the equations (low success chance per round, the None sequence, whole cards) and must agree within a tolerance set by Nov 15. The 22.32 figure elsewhere is the course's cycle time for this push line, 5 / (1 - 0.776).
 
 ### The cost of a floor queue
 
@@ -423,7 +423,17 @@ This is the starting contract. Types live in `src/core/types.ts`, and the module
 
 ### Hand off setting
 
-The turn order 3, 2, 1 creates a wait between stations, so a job or card a station hands over cannot be used until the following round. A one card loop therefore takes 2 rounds. The engine has one setting with two values, literal and none, defined in "The round". Modules never see it. With no randomness, the half speed of kanban disappears under none, so it comes from the turn order. The on screen text says so, and the test tab shows both, so a player does not conclude that CONWIP doubles output. The gate decides which value the decision game, baselines and other experiments use. A player who meets a different value from hand play is told so.
+Two parts of the slides' sequence slow a line down: the turn order 3, 2, 1 delays a job handed to the next station, and a station starts before it frees its card. The engine has one setting with two values, literal and none, defined in "The round". None removes both, so it is a best case reference that also reorders numbered slide steps, not simply a removed wait. Modules never see it. `probe/round_contract.py` checks these results at capacity 1 with no randomness:
+
+| Method | Literal | No turn order, slide steps kept | Turn order kept, ship and release before start | None |
+| --- | --- | --- | --- | --- |
+| 1 card, slide cards (raw 3, then 1, 2, 1) | 0.5 | 0.5 | 0.5 | 1.0 |
+| 1 card, 3, 1, 2, 2 | 0.5 | 1.0 | 0.5 | 1.0 |
+| 1 card, 3, 2, 2, 1 | 0.5 | 0.5 | 1.0 | 1.0 |
+| 2 card, slide cards | 0.5 | 0.5 | 0.5 | 1.0 |
+| CONWIP, W cards, up to 1.0 | W/6 | W/4 | W/5 | W/3 |
+
+The two reasons bind on different loops. The turn order holds up the Station 1 and 2 loops, and starting before freeing a card holds up Station 3. Fixing one leaves the other, so a single change rarely helps. Under literal rules this is also a real shortage of cards in particular loops: in 1 card, Stations 1, 2 and 3 each need at least 2 cards, and the raw loop needs 1, so the slide's 7 cards placed 1, 2, 2, 2 reach 1.0. In 2 card, changing one Station 1 move card to a production card also reaches 1.0. The on screen text explains this, so a player does not conclude that CONWIP doubles output. The gate decides which value the decision game, baselines and other experiments use. A player who meets a different value from hand play is told so.
 
 ### Screens
 
@@ -745,6 +755,8 @@ A failed multiplayer check holds only the multiplayer track.
 
 **Rules that hold throughout**
 
+*   **No automatic deploys:** `vercel.json` turns off deployment on every push. A deploy is a deliberate step, after the graphics gate and never during a class. Item 45 confirms this holds on the real project.
+*   **Graphics gate before hosting:** no deployed link shows the game until independent Fable UI and UX designer agents find no blockers or major findings in its graphics, as set out in `docs/goal.md`. Until then, multiplayer checks run locally through `vercel dev` or against the spike with no game in it. Multiplayer exit checks that need a deployed link wait for this gate.
 *   **The solo track never waits on multiplayer, and the deck never waits on multiplayer.**
 *   **Hard stop on server features:** items 17 to 21 may start after the gate, since they are the foundation. Items 26, 31, 32, 34, 35 and 47 do not start until the CONWIP and push oracle checks in item 42 pass. Kanban cases are due with items 25 and 33.
 *   **Sagar's review order:** until item 42 passes, he reviews the engine and hand traces first. Items 17 to 21 get his review only for access tests.
@@ -807,7 +819,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 5. `probe/gate_model.py` (Create)
 
 *   **Type / Scope**: Python model, kept as a cross check.
-*   **Proposed Changes**: Starts from `probe/probe3.py`, using the slide order from `probe/slide_rules.py` and the sequence in "The round", with `probe/round_contract.py` and `probe/hand_off.py` as references for the hand off values. Settings: line length, capacity per station, k successes per job, the hand off setting, an order stream, a separate release rate, job timestamps, keyed random values, and CONWIP and kanban rules, with kanban's raw loop releasing only when an order waits. It is written apart from the TypeScript engine. Its results are stored in `probe/results/gate_model.json`, listing cell, settings, means and standard errors, with the generating command. Vectorized code keeps runtime workable.
+*   **Proposed Changes**: Starts from `probe/probe3.py`, using the slide order from `probe/slide_rules.py` and the sequence in "The round", with `probe/round_contract.py` as the reference for the hand off values. Settings: line length, capacity per station, k successes per job, the hand off setting, an order stream, a separate release rate, job timestamps, keyed random values, and CONWIP and kanban rules, with kanban's raw loop releasing only when an order waits. It is written apart from the TypeScript engine. Its results are stored in `probe/results/gate_model.json`, listing cell, settings, means and standard errors, with the generating command. Vectorized code keeps runtime workable.
 
 ##### 6. `probe/gate_sweeps.py` (Create)
 
@@ -897,7 +909,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 *   **Type / Scope**: The dispatcher and first routes.
 *   **Proposed Changes**: The routes as defined in "Server routes". Each later route adds a file in `src/server/routes/` and one line in the dispatcher.
 
-##### 20. `api/cron/clear.ts`, `vercel.json` (Create)
+##### 20. `api/cron/clear.ts` (Create), `vercel.json` (Modify)
 
 *   **Type / Scope**: Nightly clearing.
 *   **Proposed Changes**: Daily schedule, secret check, the one night extension for a session active in the last hour, explicit child row deletes, an assertion that no orphans remain, and a row in `clearing_runs`. `vercel.json` also holds the rewrite to the dispatcher and the security headers.
@@ -1018,7 +1030,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 42. `tests/oracle/*.test.ts` (Create)
 
 *   **Type / Scope**: Independent checks.
-*   **Proposed Changes**: **By Nov 15, CONWIP and push:** output against the upper bound min(W/T0, p), W/6 up to 6 cards under literal CONWIP, W/3 up to 3 cards with the wait removed, and Little's Law within 1% on stable runs, using measured job times. Limiting cases: capacity 1 with no randomness, one card, zero load. **With items 25 and 33, kanban:** half speed under literal kanban at slide cards, and full speed with the wait removed. **Named settings on the five station line only:** the equation check matches the Robustness tab's values and the course's CT = WIP + 4 exactly, and the simulation check agrees with these and with 22.32 within its tolerance. **Cross check:** deterministic and equation cases must match exactly. For 5 named cells, the 99% interval of the difference between TypeScript and `probe/results/gate_model.json` means must include zero.
+*   **Proposed Changes**: **By Nov 15, CONWIP and push:** output against the upper bound min(W/T0, p), W/6 up to 6 cards under literal CONWIP, W/3 up to 3 cards under None, and Little's Law within 1% on stable runs, using measured job times. Limiting cases: capacity 1 with no randomness, one card, zero load. **With items 25 and 33, kanban:** half speed under literal kanban at slide cards, full speed under None, full speed at literal with 1, 2, 2, 2 cards. **Named settings on the five station line only:** the equation check matches the Robustness tab's values and the course's CT = WIP + 4 exactly, and the simulation check agrees with these and with 22.32 within its tolerance. **Cross check:** deterministic and equation cases must match exactly. For 5 named cells, the 99% interval of the difference between TypeScript and `probe/results/gate_model.json` means must include zero.
 
 ##### 43. `tests/api/access.test.ts`, `tests/api/clearing.test.ts` (Create)
 

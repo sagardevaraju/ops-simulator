@@ -5,17 +5,18 @@
   "type": "module",
   "description": "Teaching simulator of push and pull production control methods",
   "engines": {
-    "node": ">=20"
+    "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.core.json && tsc -p tsconfig.web.json && tsc -p tsconfig.server.json && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "test:api": "vitest run --dir tests/api --passWithNoTests",
-    "lint": "eslint . && depcruise src api"
+    "test:api": "vitest run --config vitest.api.config.ts",
+    "lint": "eslint . && depcruise src api",
+    "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.web.json && tsc -p tsconfig.server.json && tsc -p tsconfig.tests.json"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

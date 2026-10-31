@@ -1,3 +1,4 @@
+# Superseded: ran steps in a different order than the slides. See probe/slide_rules.py and docs/rule_table.md.
 from penny_probe import *
 print("T0 check: rule order adds a wait round between stations, so T0=5 rounds")
 for cap in (1,2,3,4,5,6,7):

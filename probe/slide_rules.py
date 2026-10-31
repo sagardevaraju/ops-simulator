@@ -48,10 +48,9 @@ def one_card(raw=3, c1=1, c2=2, c3=1):
     # A card on a penny in Station i's inbound belongs to the loop feeding i.
     # Slide 30 start: Station 1 inbound 3 (raw loop), S1 in process (S1 card),
     # S2 in process (S2 card), S3 inbound 1 (S2 card), S3 in process (S3 card).
-    assert (raw, c1, c2, c3) == (3, 1, 2, 1) or True
     box = {0: 0, 1: c1 - 1, 2: c2 - 2, 3: c3 - 1}
-    box[0] = raw - 3
-    inb = {1: 3, 2: 0, 3: 1}
+    box[0] = max(raw - 3, 0)
+    inb = {1: min(raw, 3), 2: 0, 3: 1}
     ws = {1: 1, 2: 1, 3: 1}
     finished = 0
     ship = 0
@@ -170,7 +169,7 @@ if __name__ == "__main__":
     print("\nLong run output per round")
     print("  2 card", round(rate(two_card()), 3))
     print("  1 card slide cards (raw 3, S1 1, S2 2, S3 1)", round(rate(one_card()), 3))
-    for c in [(2, 2, 2, 1), (3, 2, 2, 2), (2, 2, 2, 2), (3, 2, 2, 1), (3, 1, 2, 2)]:
+    for c in [(2, 2, 2, 1), (1, 2, 2, 2), (3, 2, 2, 2), (2, 2, 2, 2), (3, 2, 2, 1), (3, 1, 2, 2)]:
         print(f"  1 card {c}", round(rate(one_card(*c)), 3))
     print("  CONWIP 7", round(rate(conwip()), 3))
     print("\nLiteral CONWIP against W/6")
