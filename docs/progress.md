@@ -2,6 +2,24 @@
 
 Newest first.
 
+## 2026-10-31, item 46 folded in and guard rail tests drafted
+
+The gate outputs, the spec changes and the known changes below are in the design. "Plan check after the gate" there names what went stale. The classmate tests are cut. A fresh reviewer's check of the plan is still due before item 8.
+
+`docs/guard_rail_tests.md` holds Tests A and B for the lesson, on a new seed, with no cell run. The lesson stays exploratory until they pass.
+
+**Next, for Sagar:** approve the guard rail tests with his choices, and decide the hidden capacity form and the objective numbers in the design's "Gate outputs required before Stage 3".
+
+## 2026-10-31, mapping path recorded
+
+Sagar chose the guard rail as the game's lesson: buy a cap for its guard rail, not its WIP saving. The outputs are in `docs/mapping_outputs.md` and "Results" in `docs/gate_report.md`. Interface and server work can start. The lesson stays exploratory until its own recorded tests pass.
+
+## 2026-10-31, gate result: no go by the recorded rule
+
+The sweeps ran under the approved hash. RT1 and RT2 fail, so the single claim is dropped and the project takes the mapping path. See "Results" in `docs/gate_report.md`.
+
+**Next:** record the mapping path's outputs, which interface work waits for. Engine work does not wait.
+
 ## 2026-10-31, build started on Sagar's go
 
 **Decided by Sagar:** go ahead with building now, before seeing the gate results. Engine work and hand traces come to him as one batch review on `build/engine`, and his hand check happens there. The paper test and the classmate and group tests are cut, so nothing can claim classmate evidence.

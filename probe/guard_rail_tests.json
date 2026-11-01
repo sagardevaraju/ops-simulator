@@ -1,0 +1,50 @@
+{
+  "_readme": "The only place to edit the numbers and cells of the guard rail tests. probe/guard_rail_sweeps.py reads this file and nothing else holds these numbers. docs/guard_rail_tests.md quotes them in generated tables and marked numbers, and a check keeps them equal to this file (python3 probe/guard_rail_sweeps.py --numbers --write refreshes them). After Sagar approves, any change here voids the approval, because the approval line carries a hash of this file, the code and the doc body.",
+  "seed": 731904265,
+  "bootstrap_seed": 731904266,
+  "bootstrap_resamples": 2000,
+  "replications": 200,
+  "plant": {
+    "stations": 3,
+    "capacity": 0.8,
+    "order_rate": 0.9,
+    "order_pattern": "steady",
+    "release_pattern": "even"
+  },
+  "hand_offs": ["literal", "none"],
+  "checks": {
+    "HELD_MIN": 0.99,
+    "CAP_FLOOR_TOLERANCE": 0.01,
+    "A9_TOLERANCE": 0.005,
+    "A2_TOLERANCE": 0.005
+  },
+  "test_a": {
+    "horizon": 5000,
+    "warmup": 1000,
+    "reference_rate": 0.745,
+    "reference_cap": {"literal": 10, "none": 7},
+    "errors": [0.05, 0.1, 0.2],
+    "high_side_rate_error": 0.05,
+    "thresholds": {
+      "OUTPUT_SHARE_MAX": 0.25,
+      "WIP_SHARE_MAX": 0.5
+    }
+  },
+  "test_b": {
+    "rates": [0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.72, 0.74, 0.745, 0.75, 0.76, 0.765, 0.77, 0.775, 0.78, 0.78225, 0.785, 0.79, 0.795],
+    "report_only_rates": [0.8, 0.85],
+    "caps": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 24, 28, 32, 40, 50, 60],
+    "horizons": [[5000, 1000], [20000, 4000], [40000, 8000]],
+    "decide_horizon": 40000,
+    "settle_against_horizon": 20000,
+    "output_band": [0.6, 0.79],
+    "gap_band": [0.7652, 0.8],
+    "thresholds": {
+      "RATIO_MIN": 0.85,
+      "RATIO_MAX": 1.0,
+      "SETTLE_RATIO_MAX": 1.03,
+      "FLOOR_GROWTH_MAX": 0.001,
+      "MIN_COUNTED": 5
+    }
+  }
+}
