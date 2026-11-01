@@ -203,7 +203,8 @@ def _boot(cfg, stat, *arrays):
     est = float(stat(*[a.mean() for a in arrays]))
     idx = _indices(cfg, len(arrays[0]))
     draws = np.asarray(stat(*[a[idx].mean(axis=1) for a in arrays]), dtype=float)
-    lo, hi = np.percentile(draws, [2.5, 97.5])
+    with np.errstate(invalid="ignore"):         # an infinite share is allowed, and it reads as not met
+        lo, hi = np.percentile(draws, [2.5, 97.5])
     return est, float(lo), float(hi)
 
 
