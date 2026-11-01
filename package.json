@@ -16,7 +16,8 @@
     "test:e2e": "playwright test",
     "test:api": "vitest run --config vitest.api.config.ts",
     "lint": "eslint . && depcruise src api",
-    "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.web.json && tsc -p tsconfig.server.json && tsc -p tsconfig.tests.json"
+    "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.web.json && tsc -p tsconfig.server.json && tsc -p tsconfig.tests.json",
+    "db:apply": "node --experimental-strip-types --no-warnings scripts/apply_schema.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -32,6 +33,7 @@
     "vitest": "^5.0.5"
   },
   "dependencies": {
+    "@libsql/client": "0.18.0",
     "three": "0.187.0"
   }
 }
