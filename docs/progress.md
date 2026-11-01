@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-10-31, gate tests approved
+
+**Approved by Sagar:** the recorded tests, with all 19 choices accepted as proposed, including RT4's capture share of 0.75. He said to mark the pending items approved and go to the next phase.
+
+**Not done, and not marked as done:** the hand check of the first 8 rounds. Stage 1's exit check and the Verification Plan require Sagar to have done it himself, and traces stay unmarked until he has. The sweeps do not depend on it.
+
+**Next:** run the recorded sweeps and bring the results for his go or no go.
+
 ## 2026-10-31, gate test findings fixed
 
 **Merged:** pull request 3, the specs, approved by Sagar with his six decisions marked in them. The design still needs these changes folded in at item 46, including per attempt secret seeds.

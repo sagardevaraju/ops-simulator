@@ -1,6 +1,6 @@
 # Gate Report
 
-**Status: DRAFT, awaiting Sagar's approval**
+**Status: APPROVED by Sagar on 2026-10-31, gate files sha256 a7fb2eb96d14fb54**
 
 This is item 7 of the design, first part only: the recorded tests of the claim. They are written and committed before any reporting sweep runs. The results, the final claim and the checklist in "Gate outputs required before Stage 3" come after the sweeps. At approval, no test below has been run on the plant. Only mechanics and model checks have been run.
 
