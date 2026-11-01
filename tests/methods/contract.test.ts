@@ -501,7 +501,8 @@ describe("push release", () => {
     expect(() => push.invariant({ ...empty(0), boxes: { "box.C.0": 1 } })).toThrow(errorCode("invariant_broken"));
   });
   it("a missing or bad rate throws, at the start and in the hook", () => {
-    for (const params of [{ onArrival: 0 }, {}, { releaseRatePpm: 0.5 }, { releaseRatePpm: -1 }, { releaseRatePpm: [1] }]) {
+    const bad: Params[] = [{ onArrival: 0 }, {}, { releaseRatePpm: 0.5 }, { releaseRatePpm: -1 }, { releaseRatePpm: [1] }];
+    for (const params of bad) {
       expect(() => push.initialState(params, 3, "batch")).toThrow(errorCode("invalid_settings"));
     }
     const state = push.initialState({ releaseRatePpm: 1 }, 3, "batch");
