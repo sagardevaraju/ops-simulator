@@ -1,6 +1,6 @@
 # Plant Spec
 
-**Status: provisional until the Nov 10 gate, and awaiting Sagar's approval.** Item 3 of the design. The gate may change the order pattern, how capacity and variability are separated, release pacing and the breakdown form. Any change that alters a plant value raises `plantVersion`. "(inferred)" marks what the design does not state.
+**Status: provisional until the Nov 10 gate, and approved by Sagar on 2026-10-31.** Item 3 of the design. The gate may change the order pattern, how capacity and variability are separated, release pacing and the breakdown form. Any change that alters a plant value raises `plantVersion`. "(inferred)" marks what the design does not state.
 
 A plant is a seed plus settings. Values are computed when needed and never stored, so a longer horizon leaves earlier values unchanged.
 
@@ -85,10 +85,10 @@ These are starting forms only, all inferred:
 
 A scenario sets `startPpm` and `lengthRounds` per station. At the start of a round, a station that is up goes down for `lengthRounds` when its breakdown value is below `startPpm`. Admin windows and the hand play `breakdown` action add to this, so a station is down in a round if any of them says so.
 
-A down station makes no progress and starts no job. Its cards and transfers still move, since slide 29 says only that the current job is stuck. `downLeft[station]` is in the state. Capacity including downtime is (p / k) / (1 + startPpm x length / 1,000,000), used for validator warnings only.
+A down station makes no progress, and that is the only effect. An empty down machine still loads its next job, which sits there until the station is up. Its cards and transfers still move, since slide 29 says only that the current job is stuck. `probe/gate_model.py` does the same. `downLeft[station]` is in the state. Capacity including downtime is (p / k) / (1 + startPpm x length / 1,000,000), used for validator warnings only.
 
 ## Points for Sagar
 
-1.  **Round limit:** the validator caps horizon at 100,000 rounds, but the course robustness sweep runs 200,000. This spec sets the plant's limit at 1,000,000, so the plant never blocks either. This is contradiction 3 in `docs/module_contract.md`.
-2.  **Hidden capacity:** one figure for the line, or one per station. This spec assumes one, and the gate decides.
-3.  **Down station:** is it right that an empty broken machine also cannot start a job? The slides cover only a job already in the machine.
+1.  **Decided by Sagar, 2026-10-31:** the validator's limit of 100,000 rounds stays for scenarios people type. The built in course robustness check runs 200,000 by calling the engine directly and skips the validator. The plant's limit stays at 1,000,000, so the plant never blocks either. This resolves contradiction 3 in `docs/module_contract.md`.
+2.  **Decided by Sagar, 2026-10-31:** hidden capacity is one figure for the line, not one per station, since the recorded gate tests use a balanced line. The form stays provisional until the gate.
+3.  **Decided by Sagar, 2026-10-31:** an empty broken machine can load its next job. The slides cover only a job already in the machine, and the gate model already behaves this way.

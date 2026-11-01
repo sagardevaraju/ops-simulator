@@ -1,6 +1,6 @@
 # Module Contract
 
-**Status: awaiting Sagar's approval.** Item 3 of the design. It fills in the open types from "Engine and method modules" and tests them on the four classroom methods. `probe/round_contract.py` is the reference. "(inferred)" marks what the slides and design do not state. Rule ids here are provisional until item 1 adds them to `docs/rule_table.md`.
+**Status: approved by Sagar on 2026-10-31.** Item 3 of the design. It fills in the open types from "Engine and method modules" and tests them on the four classroom methods. `probe/round_contract.py` is the reference. "(inferred)" marks what the slides and design do not state. Rule ids here are provisional until item 1 adds them to `docs/rule_table.md`.
 
 ## Types
 
@@ -46,7 +46,7 @@ type RuleEvent = { phase: "finish" | "start" | "transfer" | "release"; station: 
 
 **Hooks:** `finish` receives `draw = { done: boolean }`, computed by the engine as in `docs/plant_spec.md`. `release` receives `draw = { value: number | null }` for random pacing, and `ordersWaiting: number | null`. `emit` takes a `RuleEvent`. Hooks are pure and do not mutate their input. They must not throw on a wrong board. `src/methods` cannot import running code from `src/core`, so shared moves live in `src/methods/shared.ts`. The engine fills in timestamps for new jobs and throws if `release` exceeds `ordersWaiting`. `invariant` checks conservation only, never whether a rule was followed.
 
-**Additions to the design's types, for approval:** `Module.releaseBox: string | null`, and the `move` fields under "Free moves".
+**Additions to the design's types, approved by Sagar on 2026-10-31:** `Module.releaseBox: string | null`, and the `move` fields under "Free moves".
 
 ## The round
 
@@ -116,7 +116,7 @@ Hand play is always literal and three stations. Turns run 3, 2, 1, worked out fr
 
 **The design's `move` cannot say what moves, so this adds fields:** `{ kind: "move"; station; fromZone; toZone; token: "job" | "card"; cardType?; owner? }`. A job move takes the lowest id job with its card. A card move to a zone attaches to the lowest id job there with no card. A card move from a zone detaches from the lowest id job holding one. Shipping is a move to `shipped`.
 
-**Physical limits, always refused (inferred from slides 27, 28, 29, and all for approval):**
+**Physical limits, always refused (inferred from slides 27, 28, 29, approved by Sagar on 2026-10-31):**
 
 | Limit | Error |
 | --- | --- |
@@ -151,13 +151,13 @@ In plain terms, it plays the same game correctly beside the player's game and fi
 
 **Decisions:**
 
-1.  Approve the `move` fields, `Module.releaseBox`, `ordersWaiting: null` and the physical limits above.
-2.  Does `Check round` walk from the start of the game to the first mistake, as written, or check only the current round? I recommend the walk, since the stated problem is finding "the first mistake". The cost is that an old mistake stays reported until rewound.
-3.  Comparing counts rather than job identity, although slide 27 says to treat every penny as unique. I recommend counts, since the engine chooses which job moves.
+1.  **Decided by Sagar, 2026-10-31:** the `move` fields, `Module.releaseBox`, `ordersWaiting: null` and the physical limits above are approved.
+2.  **Decided by Sagar, 2026-10-31:** `Check round` walks from the start of the game to the first mistake, as written, and does not check only the current round. The cost is that an old mistake stays reported until rewound.
+3.  **Decided by Sagar, 2026-10-31:** `Check round` compares counts rather than job identity, although slide 27 says to treat every penny as unique, since the engine chooses which job moves.
 
 **Contradictions found:**
 
 1.  The design's `move` has no source zone or token, so it cannot express free moves. Filled in above.
 2.  The design says `transfer` does "ship, collect and return cards". Slides 28 and 31 and the probe return the old card in `start`. This spec follows the slides and the probe.
-3.  The validator caps horizon at 100,000 rounds, while the course robustness sweep runs 200,000 and item 42's simulation check uses that setting on the engine. Either raise the limit or exempt named settings.
+3.  The validator caps horizon at 100,000 rounds, while the course robustness sweep runs 200,000 and item 42's simulation check uses that setting on the engine. **Decided by Sagar, 2026-10-31:** scenarios people type keep the limit, and that built in check calls the engine directly and skips the validator.
 4.  The design's batch start has every CONWIP card free. `probe/round_contract.py` below 7 cards starts with jobs already in Station 1's pile. Under literal this runs one round behind the probe, with equal long run output. Scratch runs reached W/6 and W/3 from the batch start. I follow the design, so fixtures must state the start they use.

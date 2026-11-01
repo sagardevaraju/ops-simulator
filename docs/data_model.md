@@ -1,6 +1,6 @@
 # Data Model
 
-**Status: awaiting Sagar's approval.** Item 3 of the design. It fills in "Data and deletion", "Server routes" and "Group play on the server". Solo play stores nothing on the server, apart from a saved scenario code. "(inferred)" marks what the design does not state.
+**Status: approved by Sagar on 2026-10-31.** Item 3 of the design. It fills in "Data and deletion", "Server routes" and "Group play on the server". Solo play stores nothing on the server, apart from a saved scenario code. "(inferred)" marks what the design does not state.
 
 ## Schema
 
@@ -9,11 +9,11 @@ SQLite types on Turso. Times are whole milliseconds since 1970, UTC. Ids are ran
 | Table and key | Columns | Foreign keys | Other indexes |
 | --- | --- | --- | --- |
 | `sessions`, `id` | class_code, scenario_copy JSON, decision_seed* INTEGER, versions JSON, admin_token_hash, version, attempt, revealed_attempt (null until reveal), locked, guided_rounds, phase (`guided`, `decision`, `revealed`, `ended`), last_activity_at*, created_at, expires_at | | Unique class_code. expires_at |
-| `groups`, `id` | session_id, group_code, number*, version, summary JSON, last_seq*, last_hash*, flagged*, last_activity_at, expires_at | session_id to `sessions` | Unique group_code. session_id |
-| `members`, `id` | group_id, nickname, token_hash, seat (1 to 3), stations* JSON, left_at*, last_chat_at*, expires_at | group_id to `groups` | Unique token_hash. Unique (group_id, seat) where left_at is null |
-| `actions`, (group_id, seq), without rowid | action_id, payload JSON, hash (null on a server written marker), summary JSON (null likewise), flagged, created_at, expires_at | group_id to `groups` | Unique (group_id, action_id) |
-| `decisions`, (group_id, attempt) | session_id*, method, value, prediction JSON, created_at, expires_at | group_id to `groups`, session_id to `sessions` | (session_id, attempt) |
-| `chat_messages`, `id` autoincrement | group_id, member_id (null for the admin), text (up to 500), created_at, expires_at | group_id to `groups`, member_id to `members` | (group_id, id) |
+| `groups`, `id` | session_id, group_code, number*, version, summary JSON, last_seq*, last_hash*, flagged*, last_activity_at | session_id to `sessions` | Unique group_code. session_id |
+| `members`, `id` | group_id, nickname, token_hash, seat (1 to 3), stations* JSON, left_at*, last_chat_at* | group_id to `groups` | Unique token_hash. Unique (group_id, seat) where left_at is null |
+| `actions`, (group_id, seq), without rowid | action_id, payload JSON, hash (null on a server written marker), summary JSON (null likewise), flagged, created_at | group_id to `groups` | Unique (group_id, action_id) |
+| `decisions`, (group_id, attempt) | session_id*, method, value, prediction JSON, created_at | group_id to `groups`, session_id to `sessions` | (session_id, attempt) |
+| `chat_messages`, `id` autoincrement | group_id, member_id (null for the admin), text (up to 500), created_at | group_id to `groups`, member_id to `members` | (group_id, id) |
 | `codes`, `code` | kind (`scenario`, `class`, `group`), target_id, expires_at (null when kept) | None, as the target varies by kind | target_id |
 | `scenarios`, `code` | settings JSON, versions JSON, keep, created_at, expires_at (null when kept) | None. A session holds its own copy | expires_at |
 | `saved_results`, `id` | labels JSON, decisions JSON, predictions JSON, outcomes JSON, versions* JSON, created_at | None, as it outlives its session | |
@@ -22,6 +22,7 @@ SQLite types on Turso. Times are whole milliseconds since 1970, UTC. Ids are ran
 | `failed_lookups`, (address_hash, kind*, window_start) | count, expires_at. kind is `lookup` or `join`, since joins also have a rate limit | | expires_at |
 
 *   **Foreign keys:** none cascade, so a missed child row raises an error and does not vanish silently. Whether Turso enforces them on each connection is confirmed in the hosting spike (item 22). `npm run test:api` tests this.
+*   **Expiry:** only `sessions` holds the expiry for a session's records. `groups`, `members`, `actions`, `decisions` and `chat_messages` follow their session. A read uses the session's effective expiry, and the nightly job finds child rows through the session they belong to.
 *   **Deletion order:** `chat_messages`, `decisions`, `actions`, `members`, `groups`, `codes`, `sessions`. "End session" deletes `chat_messages` and `members` at once, and sets the phase to `ended`.
 *   **No names in the log:** `actions` and `decisions` have no member column, so removing names leaves them whole.
 *   **Polled rows:** one poll reads `members` by token_hash, then `groups` and `sessions` by key, in one statement of 3 indexed rows. An admin summary reads `sessions` and that session's `groups`, up to 31 rows. A poll never writes.
@@ -49,7 +50,7 @@ One versioned JSON object, used by share links, `scenarios.settings` and `sessio
 | `planCapacityPpm` | 0 to 1,000,000 | Gate |
 | `orders` | `{ pattern: "none" \| "steady" \| "random", ratePpm }` | Gate |
 | `releasePacing` | `even` or `random` | Gate |
-| `horizon`, `warmUp` | Up to 100,000 rounds, warm up below horizon | See `docs/module_contract.md`, contradiction 3 |
+| `horizon`, `warmUp` | Up to 100,000 rounds, warm up below horizon | The built in course robustness check skips the validator. See `docs/module_contract.md`, contradiction 3 |
 | `replications` | 1 to 10,000 | Inferred, gate sets the value |
 | `guidedRounds` | 0 to 20, default 2 | Upper limit inferred |
 | `decision` | `{ menu, objective: { floorWipLimit, customerWaitTarget }, predicted, baselines, timeBudget }` or null | Gate, and time budget by Nov 15 |
@@ -62,7 +63,7 @@ The `{ code }` body comes with the status. The interface maps each code to one m
 
 | Status | Codes |
 | --- | --- |
-| 400 (not in the design's list, for approval) | `invalid_request`, `invalid_settings` |
+| 400 (not in the design's list, approved by Sagar on 2026-10-31) | `invalid_request`, `invalid_settings` |
 | 401 | `missing_token`, `invalid_token`, `token_expired`, `invalid_instructor_code`, `invalid_admin_token` |
 | 403 | `wrong_seat`, `wrong_group`, `not_admin`, `rooms_off`, `removed_from_group`, `group_locked`, `cron_secret_required` |
 | 404 | `code_not_active`, `not_found` |
@@ -119,9 +120,9 @@ The nightly clear is not in this interface, because only the cron calls it.
 
 **Decision:**
 
-1.  **Copies of `expires_at` on child rows.** The design says every record with an expiry has it, "checked on every read", and also that reads treat an active session as extended. A child's own copy cannot decide alone, because it would cut off an extended session if the nightly job had failed. This spec keeps the copies, as the design says, but a read uses only the session's effective expiry, and copies serve the nightly job. I recommend dropping the copies from `groups`, `members`, `actions`, `decisions` and `chat_messages`, so child rows simply follow their session. That also avoids rewriting them on each extension.
+1.  **Decided by Sagar, 2026-10-31:** child rows hold no copy of `expires_at`. The design says every record with an expiry has it, but a child's own copy could cut off an extended session if the nightly job had failed, and each extension would rewrite every child row.
 
-**Gaps in the design, filled here, for approval:**
+**Gaps in the design, filled here, approved by Sagar on 2026-10-31:**
 
 2.  **`poll`** names a last version and last chat id, but no last sequence number. The version also moves on chat and phase changes, so it cannot say which actions are new. Added.
 3.  **Server written `committed` marker:** the server does not run the engine, so it cannot give a hash or summary. These are null there, and clients skip the check at that sequence.
