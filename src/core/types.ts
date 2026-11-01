@@ -27,6 +27,17 @@ export type State = {
   progress: number[];
   downLeft: number[];
   pendingDown: number[];
+  /**
+   * Orders in so far, counting slide setup jobs as orders already in. Used only for conservation
+   * with an order stream, and never hashed.
+   */
+  ordersIn: number;
+  /**
+   * Set only inside runGame, which owns its state outright. Then jobs, zone arrays and backlog are
+   * changed in place, so a batch round costs the same at any WIP. Results are identical, and
+   * tests/methods/contract.test.ts checks that for every module. Never hashed.
+   */
+  transient?: true;
   // Changed by modules through src/methods/shared.ts.
   /** Jobs on the floor. */
   jobs: Record<number, Job>;
@@ -34,6 +45,12 @@ export type State = {
   zones: Record<string, number[]>;
   /** Free cards by box. */
   boxes: Record<string, number>;
+  /**
+   * Cards in a box that is not their owner's, a wrong state only hand play can reach. Each also
+   * counts in boxes. Kept so a card keeps its own type and owner when pulled out again.
+   * A box with none has no key.
+   */
+  strayCards: Record<string, CardRef[]>;
   /** Emptied into metrics by the engine after each hook, never hashed. */
   shippedNow: Job[];
 };
@@ -240,7 +257,10 @@ export type Metrics = {
   /** Lowest station capacity, jobs per round, including random downtime. */
   minCapacity: number;
   utilization: number | null;
-  /** Order rate over minCapacity, or for push with no orders the release rate over minCapacity. */
+  /**
+   * Order rate over minCapacity, or for push with no orders the release rate over minCapacity.
+   * Infinity when a positive rate meets capacity 0, and null when no rate applies.
+   */
   load: number | null;
   /** throughput x floorCycleTime, a check against floorWip and never used to calculate it. */
   littleWip: number | null;

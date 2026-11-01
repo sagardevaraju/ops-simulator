@@ -57,7 +57,7 @@ function checkSettings(settings: RunSettings): void {
 export function createInitialState(module: Module, settings: RunSettings): State {
   checkSettings(settings);
   const state = module.initialState(settings.params, settings.lineLength, settings.mode);
-  return settings.orders.pattern === "none" ? state : { ...state, backlog: [] };
+  return settings.orders.pattern === "none" ? state : { ...state, backlog: [], ordersIn: state.nextJobId - 1 };
 }
 
 function inWindow(settings: RunSettings, station: number, round: number): boolean {
@@ -105,9 +105,9 @@ export function beginRound(state: State, draws: PlantDraws, settings: RunSetting
     if (pattern === "steady") arrivals = exactFloorPpm(state.round * ratePpm) - exactFloorPpm((state.round - 1) * ratePpm);
     else if (pattern === "random") arrivals = draws.orders() < ratePpm ? 1 : 0;
     if (arrivals > 0) {
-      const backlog = next.backlog.slice();
+      const backlog = next.transient ? next.backlog : next.backlog.slice();
       for (let i = 0; i < arrivals; i++) backlog.push(state.round);
-      next = { ...next, backlog };
+      next = { ...next, backlog, ordersIn: next.ordersIn + arrivals };
     }
   }
   return next;
@@ -170,12 +170,16 @@ export function stampNewJobs(before: State, after: State): State {
   if (count < 0) throw new EngineError("invariant_broken", "job ids went backwards");
   if (waiting !== null && count > waiting) throw new EngineError("release_exceeds_orders", `${count} released, ${waiting} waiting`);
   const round = before.round;
-  const jobs = { ...after.jobs };
+  const jobs = after.transient ? after.jobs : { ...after.jobs };
   for (let i = 0; i < count; i++) {
     const id = before.nextJobId + i;
     const job: Job | undefined = jobs[id];
     if (!job) throw new EngineError("invariant_broken", `new job ${id} is not on the floor`);
     jobs[id] = { ...job, arrival: before.backlog ? before.backlog[i]! : round, released: round };
+  }
+  if (after.transient && before.backlog) {
+    before.backlog.splice(0, count);
+    return after;
   }
   return { ...after, jobs, backlog: before.backlog ? before.backlog.slice(count) : null };
 }
@@ -198,6 +202,40 @@ export function holdPress(state: State, station: number, rounds: number): State 
   const pendingDown = state.pendingDown.slice();
   pendingDown[station] = Math.max(pendingDown[station] ?? 0, rounds);
   return { ...state, pendingDown };
+}
+
+/**
+ * Conservation at the end of a round. Normally the module's full check. Inside runGame the counts
+ * are checked every round, and the full check, which costs time in proportion to WIP, runs at least
+ * every WIP / 16 rounds and at the end of the game. So up to 31 jobs it still runs every round.
+ */
+function checkRound(state: State, module: Module): void {
+  if (!state.transient) {
+    module.invariant(state);
+    return;
+  }
+  const made = state.nextJobId - 1;
+  const floor = made - state.shipped;
+  let inZones = 0;
+  for (const id in state.zones) inZones += state.zones[id]!.length;
+  if (inZones !== floor) throw new EngineError("invariant_broken", `${inZones} jobs in zones, ${floor} on the floor`);
+  if (state.backlog && state.ordersIn !== state.backlog.length + made) {
+    throw new EngineError("invariant_broken", `${state.ordersIn} orders in, ${state.backlog.length} waiting, ${made} released`);
+  }
+  if (state.round % Math.max(1, floor >>> 4) === 0) module.invariant(state);
+}
+
+/** Copies what runGame will change in place, so the caller's state is left alone. */
+function ownState(state: State): State {
+  const zones: Record<string, number[]> = {};
+  for (const id in state.zones) zones[id] = state.zones[id]!.slice();
+  return { ...state, transient: true, jobs: { ...state.jobs }, zones, backlog: state.backlog ? state.backlog.slice() : null };
+}
+
+function releaseState(state: State): State {
+  const released = { ...state };
+  delete released.transient;
+  return released;
 }
 
 /**
@@ -226,7 +264,7 @@ export function runRound(
     for (const k of order) next = startStation(next, module, k, emit, sink);
   }
   for (const action of actions) next = holdPress(next, action.station, action.rounds);
-  module.invariant(next);
+  checkRound(next, module);
   if (sink) sink.endRound(next);
   return { ...next, round: next.round + 1 };
 }
@@ -235,13 +273,17 @@ export type GameResult = { state: State; metrics: Metrics };
 
 /**
  * A whole batch run, horizon rounds with the first warmUp not measured. Measures game rounds
- * warmUp + 1 to horizon, which is the gate's rounds warmup to horizon - 1.
+ * warmUp + 1 to horizon, which is the gate's rounds warmup to horizon - 1. A sink must not keep the
+ * state it is handed past that call, since jobs and zones change in place during the run.
  */
 export function runGame(
   module: Module,
   settings: RunSettings,
   run: { horizon: number; warmUp: number; emit?: Emit; sink?: MetricsSink },
 ): GameResult {
+  if (!Number.isInteger(run.horizon) || !Number.isInteger(run.warmUp) || run.warmUp < 0 || run.warmUp >= run.horizon) {
+    throw new EngineError("invalid_settings", `warm up ${run.warmUp} must be below horizon ${run.horizon}`);
+  }
   const metrics = createMetrics(settings, run.warmUp);
   const extra = run.sink;
   const sink: MetricsSink = extra
@@ -257,9 +299,11 @@ export function runGame(
       }
     : metrics;
   const emit = run.emit ?? noEmit;
-  let state = createInitialState(module, settings);
+  let state = ownState(createInitialState(module, settings));
   for (let t = 1; t <= run.horizon; t++) {
     state = runRound(state, module, plantDraws(settings, t), settings, [], emit, sink);
   }
-  return { state, metrics: metrics.finish(state) };
+  const final = releaseState(state);
+  module.invariant(final);
+  return { state: final, metrics: metrics.finish(final) };
 }

@@ -4,7 +4,7 @@ A browser game that teaches production control by letting you run a small factor
 
 It is the final project for Operations Excellence at Northwestern (MEM program, Prof. Michael Watson), built from the class exercise that used coins and paper cards. A "penny" there is only a token for one job. This project has nothing to do with coins or money.
 
-**Status:** design in review with its findings resolved, build not started. The first milestone is the Nov 10 lesson gate. No interface or server feature work starts before it. Due Dec 7, 2026, with a Nov 27 target.
+**Status:** the lesson gate came back no go on 2026-10-31, so the project is on the mapping path, and interface and server work may start. The lesson, buy a cap for its guard rail and not its WIP saving, stays exploratory until its recorded tests in `docs/guard_rail_tests.md` pass. Due Dec 7, 2026, with a Nov 27 target.
 
 ## Goal
 

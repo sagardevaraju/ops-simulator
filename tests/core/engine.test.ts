@@ -89,12 +89,14 @@ describe("k successes per job, plant spec", () => {
     expect(states.map((state) => state.progress[1])).toEqual([0, 1, 2, 0, 1, 2, 0]);
   });
 
-  it("a job started this round first tries next round, under both hand off values", () => {
-    for (const handOff of ["literal", "none"] as const) {
-      const run = { ...one(1000000, 1), handOff };
-      const states = roundsOf(conwip, run, 2);
-      expect(states[0]!.shipped).toBe(0);
-    }
+  it("a job started this round first tries next round, worked by hand for both hand off values", () => {
+    const shipped = (handOff: "literal" | "none") =>
+      roundsOf(conwip, { ...one(1000000, 1), handOff }, 6).map((state) => state.shipped);
+    // None. Round 1: released and started, no try yet. Each later round: ship, release, start.
+    expect(shipped("none")).toEqual([0, 1, 2, 3, 4, 5]);
+    // Literal. Round 1: released after the turn. Round 2: started. Round 3: finished and shipped,
+    // and the next job released after the turn. So one job every 2 rounds.
+    expect(shipped("literal")).toEqual([0, 0, 1, 1, 2, 2]);
   });
 
   it("0 never succeeds and 1,000,000 always does", () => {
@@ -234,6 +236,94 @@ describe("breakdowns", () => {
     expect(beginRound(held, plantDraws(run, 2), run).downLeft[1]).toBe(3);
     const longer = { ...start, round: 2, downLeft: [0, 2], pendingDown: [0, 5] };
     expect(beginRound(longer, plantDraws(run, 2), run).downLeft[1]).toBe(5);
+  });
+
+  it("the breakdown value is keyed on the game round minus 1, computed from the plant function", () => {
+    const row = station(1000000, 1, { breakdownStartPpm: 400000, breakdownLengthRounds: 2 });
+    const run = settings({ seed: 9, attempt: 3, replication: 4, params: { cards: 1 }, stations: [station(), row, station()] });
+    const start = createInitialState(conwip, run);
+    let down = 0;
+    for (let round = 1; round <= 300; round++) {
+      const begun = beginRound({ ...start, round }, plantDraws(run, round), run);
+      const value = plantValue(1, 9, 3, 4, STREAM.breakdown, 2, round - 1);
+      expect(begun.downLeft[2], `round ${round}`).toBe(value < 400000 ? 2 : 0);
+      expect(begun.downLeft[1]).toBe(0);
+      if (value < 400000) down++;
+    }
+    expect(down).toBeGreaterThan(50);
+    expect(down).toBeLessThan(250);
+  });
+
+  it("progress survives an outage at k above 1, worked by hand", () => {
+    const run = settings({
+      lineLength: 1,
+      stations: [station(1000000, 2)],
+      handOff: "none",
+      params: { cards: 1 },
+      breakdownWindows: [{ station: 1, fromRound: 3, rounds: 2 }],
+    });
+    const states = roundsOf(conwip, run, 5);
+    // Round 1 starts. Round 2 is the first success. Rounds 3 and 4 are down. Round 5 is the second.
+    expect(states.map((state) => state.progress[1])).toEqual([0, 1, 1, 1, 0]);
+    expect(states.map((state) => state.shipped)).toEqual([0, 0, 0, 0, 1]);
+  });
+
+  it("an empty machine still loads while downLeft is above 0, from a press", () => {
+    const run = settings({ lineLength: 1, stations: [station()], handOff: "literal", params: { cards: 2 } });
+    let state = createInitialState(conwip, run);
+    state = runRound(state, conwip, plantDraws(run, 1), run, [{ kind: "breakdown", station: 1, rounds: 2 }], noEmit);
+    expect(state.zones["machine.1"]).toEqual([]);
+    state = runRound(state, conwip, plantDraws(run, 2), run, [], noEmit);
+    expect(state.downLeft[1]).toBe(2);
+    expect(state.zones["machine.1"]).toEqual([1]);
+    state = runRound(state, conwip, plantDraws(run, 3), run, [], noEmit);
+    expect(state.shipped).toBe(0);
+    state = runRound(state, conwip, plantDraws(run, 4), run, [], noEmit);
+    expect(state.shipped).toBe(1);
+  });
+
+  it("an empty machine still loads while downLeft is above 0, from a random outage", () => {
+    const row = station(1000000, 1, { breakdownStartPpm: 1000000, breakdownLengthRounds: 3 });
+    const run = settings({ lineLength: 1, stations: [row], handOff: "literal", params: { cards: 2 } });
+    const states = roundsOf(conwip, run, 10);
+    expect(states[1]!.downLeft[1]).toBe(2);
+    expect(states[1]!.zones["machine.1"]).toEqual([1]);
+    // q = 1, so it goes down again every time an outage ends, and capacity is 0.
+    expect(states[9]!.shipped).toBe(0);
+    expect(stationCapacity(row)).toBe(0);
+  });
+
+  it("a press is not overridden by a new outage draw", () => {
+    const row = station(1000000, 1, { breakdownStartPpm: 1000000, breakdownLengthRounds: 5 });
+    const run = conwipOn({ stations: [row] });
+    const start = createInitialState(conwip, run);
+    let state = beginRound({ ...start, pendingDown: [0, 2] }, plantDraws(run, 1), run);
+    expect(state.downLeft[1]).toBe(2);
+    state = beginRound({ ...state, round: 2 }, plantDraws(run, 2), run);
+    expect(state.downLeft[1]).toBe(1);
+    state = beginRound({ ...state, round: 3 }, plantDraws(run, 3), run);
+    expect(state.downLeft[1]).toBe(5);
+  });
+
+  it("two presses take the larger, in either order", () => {
+    const run = conwipOn({});
+    for (const [first, second] of [
+      [3, 1],
+      [1, 3],
+    ] as const) {
+      const state = runRound(
+        createInitialState(conwip, run),
+        conwip,
+        plantDraws(run, 1),
+        run,
+        [
+          { kind: "breakdown", station: 1, rounds: first },
+          { kind: "breakdown", station: 1, rounds: second },
+        ],
+        noEmit,
+      );
+      expect(state.pendingDown[1]).toBe(3);
+    }
   });
 
   it("a station in a window or press draws no new outage", () => {
@@ -381,6 +471,77 @@ describe("timestamps", () => {
     const run = settings({ params: { cards: 3 }, orders: { pattern: "steady", ratePpm: 100000 } });
     expect(() => runRound(createInitialState(greedy, run), greedy, plantDraws(run, 1), run, [], noEmit)).toThrow(errorCode("release_exceeds_orders"));
   });
+  it("a module that drops an order is caught, in a single round and inside runGame", () => {
+    const dropping: Module = {
+      ...conwip,
+      release: (state) => (state.backlog && state.backlog.length > 0 ? { ...state, backlog: state.backlog.slice(1) } : state),
+    };
+    const run = settings({ params: { cards: 3 }, orders: { pattern: "steady", ratePpm: 1000000 } });
+    expect(() => runRound(createInitialState(dropping, run), dropping, plantDraws(run, 1), run, [], noEmit)).toThrow(errorCode("invariant_broken"));
+    expect(() => runGame(dropping, run, { horizon: 5, warmUp: 0 })).toThrow(errorCode("invariant_broken"));
+  });
+  it("a module that loses a job is caught inside runGame too", () => {
+    const leaky: Module = {
+      ...conwip,
+      start: (state, station, emit) => {
+        const next = conwip.start(state, station, emit);
+        return next === state ? state : { ...next, zones: { ...next.zones, [`machine.${station}`]: [] } };
+      },
+    };
+    expect(() => runGame(leaky, settings({ mode: "slide", params: { cards: 7 } }), { horizon: 3, warmUp: 0 })).toThrow(errorCode("invariant_broken"));
+  });
+  it("a module that loses a card is caught inside runGame at large WIP, by the sampled check or the last one", () => {
+    const leaky: Module = {
+      ...conwip,
+      transfer: (state, station, emit) => {
+        const next = conwip.transfer(state, station, emit);
+        return next === state ? state : { ...next, boxes: { ...next.boxes, "box.C.0": 0 } };
+      },
+    };
+    const run = settings({ handOff: "none", params: { cards: 100 } });
+    expect(() => runGame(leaky, run, { horizon: 40, warmUp: 0 })).toThrow(errorCode("invariant_broken"));
+  });
+  it("inside runGame at large WIP, a lost job is caught in that very round by the counts", () => {
+    const dropAt50: Module = {
+      ...push,
+      release: (state, waiting, draw, emit) => {
+        const next = push.release(state, waiting, draw, emit);
+        if (state.round !== 50) return next;
+        return { ...next, zones: { ...next.zones, "inbound.1": next.zones["inbound.1"]!.slice(1) } };
+      },
+    };
+    const run = settings({ lineLength: 1, stations: [station()], params: { releaseRatePpm: 5000000, onArrival: 0 } });
+    let lastRound = 0;
+    const sink = {
+      shipped: () => {},
+      endRound: (state: State) => {
+        lastRound = state.round;
+      },
+    };
+    // About 200 jobs by round 50, so the full check runs only every dozen rounds or so.
+    expect(() => runGame(dropAt50, run, { horizon: 100, warmUp: 0, sink })).toThrow(errorCode("invariant_broken"));
+    expect(lastRound).toBe(49);
+  });
+  it("inside runGame, a card lost in the last round is caught by the check at the end of the game", () => {
+    const loseAt40: Module = {
+      ...conwip,
+      transfer: (state, station, emit) => {
+        const next = conwip.transfer(state, station, emit);
+        return state.round === 40 && next !== state ? { ...next, boxes: { ...next.boxes, "box.C.0": 0 } } : next;
+      },
+    };
+    // 100 cards, so the full check runs every 6 rounds, and round 40 is not one of them.
+    const run = settings({ handOff: "none", params: { cards: 100 } });
+    let reached = 0;
+    const sink = {
+      shipped: () => {},
+      endRound: (state: State) => {
+        reached = state.round;
+      },
+    };
+    expect(() => runGame(loseAt40, run, { horizon: 40, warmUp: 0, sink })).toThrow(errorCode("invariant_broken"));
+    expect(reached).toBe(40);
+  });
   it("a module that loses a job is caught at the end of the round", () => {
     const leaky: Module = {
       ...conwip,
@@ -410,13 +571,65 @@ describe("summary and metrics plumbing", () => {
     expect(metrics.flags.utilizationAtOrAbove100).toBe(false);
   });
 
-  it("capacity 0 gives no utilization or load figure and nothing below zero", () => {
+  it("capacity 0 with work coming flags the load, and shows nothing below zero", () => {
     const run = settings({ lineLength: 1, stations: [station(0)], params: { cards: 2 }, orders: { pattern: "steady", ratePpm: 500000 } });
     const { metrics } = runGame(conwip, run, { horizon: 100, warmUp: 10 });
     expect(metrics.utilization).toBeNull();
-    expect(metrics.load).toBeNull();
+    expect(metrics.load).toBe(Infinity);
+    expect(metrics.flags.loadAtOrAbove100).toBe(true);
     expect(metrics.throughput).toBe(0);
     expect(metrics.floorWip).toBe(2);
+  });
+
+  it("capacity 0 with no work coming is not overload", () => {
+    const run = settings({ lineLength: 1, stations: [station(0)], params: { cards: 2 }, orders: { pattern: "steady", ratePpm: 0 } });
+    const { metrics } = runGame(conwip, run, { horizon: 100, warmUp: 10 });
+    expect(metrics.load).toBe(0);
+    expect(metrics.flags.loadAtOrAbove100).toBe(false);
+  });
+
+  it("an outage of no rounds does not stop a station, and gives a real capacity and not NaN", () => {
+    const row = station(800000, 1, { breakdownStartPpm: 1000000, breakdownLengthRounds: 0 });
+    expect(stationCapacity(row)).toBeCloseTo(0.8, 12);
+    const run = settings({ lineLength: 1, stations: [row], params: { releaseRatePpm: 900000, onArrival: 0 } });
+    const { metrics } = runGame(push, run, { horizon: 2000, warmUp: 100 });
+    expect(metrics.minCapacity).toBeCloseTo(0.8, 12);
+    expect(metrics.load).toBeCloseTo(1.125, 12);
+    expect(metrics.flags.loadAtOrAbove100).toBe(true);
+  });
+
+  it("a growth flag trips above 0.001 jobs a round and not at it", () => {
+    const run = settings({ params: { cards: 1 }, orders: { pattern: "steady", ratePpm: 0 } });
+    const base = createInitialState(conwip, run);
+    const growth = (rounds: number, field: "backlog" | "floor") => {
+      const collector = createMetrics(run, 0);
+      for (let round = 1; round <= rounds; round++) {
+        const last = round === rounds ? 1 : 0;
+        collector.endRound({
+          ...base,
+          round,
+          backlog: field === "backlog" ? new Array<number>(last).fill(1) : [],
+          nextJobId: 1 + (field === "floor" ? last : 0),
+        });
+      }
+      return collector.finish(base);
+    };
+    // One job more over a span of 1,000 rounds is exactly 0.001. Over 999 rounds it is above.
+    expect(growth(1001, "backlog").backlogGrowth).toBe(0.001);
+    expect(growth(1001, "backlog").flags.backlogGrowing).toBe(false);
+    expect(growth(1000, "backlog").flags.backlogGrowing).toBe(true);
+    expect(growth(1001, "floor").flags.floorGrowing).toBe(false);
+    expect(growth(1000, "floor").flags.floorGrowing).toBe(true);
+  });
+
+  it.each([
+    [10, 10],
+    [10, 11],
+    [10, -1],
+    [10, 1.5],
+    [1.5, 0],
+  ])("horizon %d and warm up %d are refused", (horizon, warmUp) => {
+    expect(() => runGame(conwip, settings({ params: { cards: 1 } }), { horizon, warmUp })).toThrow(errorCode("invalid_settings"));
   });
 
   it("warm up leaves earlier rounds out of the window", () => {

@@ -11,7 +11,7 @@ import {
   finishToNext,
   floorPpm,
   inbound,
-  jobsIn,
+  jobsCopy,
   moduleError,
   outbound,
   pileZones,
@@ -23,7 +23,10 @@ import {
 
 function ratePpm(params: Params): number {
   const rate = params.releaseRatePpm;
-  return typeof rate === "number" ? rate : 0;
+  if (typeof rate !== "number" || !Number.isInteger(rate) || rate < 0) {
+    throw moduleError("invalid_settings", "push needs a whole number releaseRatePpm");
+  }
+  return rate;
 }
 
 /** Jobs the plan allows in game round t, before any limit from orders waiting. */
@@ -46,6 +49,10 @@ export const push: Module = {
 
   initialState(params: Params, lineLength: number, mode: Mode): State {
     if (mode !== "batch") throw moduleError("invalid_settings", "push is batch only");
+    if (params.onArrival !== undefined && params.onArrival !== 0 && params.onArrival !== 1) {
+      throw moduleError("invalid_settings", "onArrival must be 0 or 1");
+    }
+    if (params.onArrival !== 1) ratePpm(params);
     return emptyState(params, lineLength, pileZoneIds(lineLength), {});
   },
 
@@ -60,7 +67,7 @@ export const push: Module = {
   transfer(state: State, station: number, emit: Emit) {
     if (station !== state.lineLength) return state;
     const from = outbound(station);
-    const ids = jobsIn(state, from);
+    const ids = jobsCopy(state, from);
     if (ids.length === 0) return state;
     let next = state;
     for (const id of ids) next = shipJob(next, id, from);
@@ -68,9 +75,13 @@ export const push: Module = {
     return next;
   },
 
-  /** A chance with no order waiting is lost, not banked, as in probe/gate_model.py. */
+  /**
+   * A chance with no order waiting is lost, not banked, as in probe/gate_model.py. Release on
+   * arrival with no order stream is a bad setting, not a wrong board, so it throws.
+   */
   release(state: State, ordersWaiting: number | null, draw: ReleaseDraw, emit: Emit) {
     const onArrival = state.params.onArrival === 1;
+    if (onArrival && ordersWaiting === null) throw moduleError("invalid_settings", "release on arrival needs an order stream");
     const planned = onArrival ? (ordersWaiting ?? 0) : allowed(ratePpm(state.params), state.round, draw.value);
     const count = ordersWaiting === null ? planned : Math.min(planned, ordersWaiting);
     if (count <= 0) return state;

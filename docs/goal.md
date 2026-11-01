@@ -51,7 +51,8 @@ The loop prepares the material and waits. It does not act for him, and it does n
 | Approve item 3's specs | Nov 4 |
 | Create the Vercel and Turso accounts and settings (item 45) | Nov 10 |
 | Approve the recorded gate tests before the sweeps run | Before Nov 10 |
-| See the recorded gate verdict. Sagar gave the go to build on 2026-10-31, before the results | When the sweeps finish |
+| Call go or no go at the gate | Done 2026-10-31, no go |
+| Approve `docs/guard_rail_tests.md` before those tests run, and decide the decision game values marked open or proposed in the design | When ready, it does not hold Stage 3 |
 | Name the reference phone, and compare hashes and frame rate on real Safari and that phone | Nov 12 and Nov 21 |
 | Judge whether it looks and feels fun | Nov 21 onward |
 | Approve each deploy that shows the game, check dashboards, and switch rooms off at 50% of any limit | Daily once functions go live |
