@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 2026-10-31, gate result: no go by the recorded rule
+
+The sweeps ran under the approved hash. RT1 and RT2 fail, so the single claim is dropped and the project takes the mapping path. See "Results" in `docs/gate_report.md`.
+
+**Next:** record the mapping path's outputs, which interface work waits for. Engine work does not wait.
+
 ## 2026-10-31, gate tests approved
 
 **Approved by Sagar:** the recorded tests, with all 19 choices accepted as proposed, including RT4's capture share of 0.75. He said to mark the pending items approved and go to the next phase.

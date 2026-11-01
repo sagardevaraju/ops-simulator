@@ -233,4 +233,30 @@ The numbers below are in `probe/recorded_tests.json`. Where a direction is given
 
 ## Results
 
-None. No reporting sweep has run. Results added below this heading do not void the approval.
+**Verdict: no go by the recorded rule.** The single claim is dropped, and the project takes the mapping path. The run is commit 1d0289c, approval hash a7fb2eb96d14fb54, seed 20261110, 200 replications, with complete records. The full output is `probe/results/gate_model.json`.
+
+Sagar gave the go to build on 2026-10-31 before seeing these results. A no go does not stop the project, so building continues on the mapping path.
+
+Steady orders, literal hand off with a cap of 10 at u 1.00, then hand off none with a cap of 8. Figures are estimates. Every interval is wholly on the side shown, apart from RT3.
+
+| Test | Cell | Literal | None | Needed | Result |
+| --- | --- | --- | --- | --- | --- |
+| RT1 output share | u 0.90 | 1.000 | 1.000 | At least 0.90 | Met |
+| RT1 backlog growth per round | u 0.95 | 0.0101 | 0.0156 | At most 0.005 | **Not met** |
+| RT1 output share | u 1.00, each error | 0.938 | 0.941 | At least 0.90 | Met |
+| RT2 floor WIP, cap over push | e 5% | 0.782 | 0.760 | At most 0.70 | **Not met** |
+| RT2 floor WIP, cap over push | e 10% | 1.192 | 1.291 | At most 0.70 | **Not met** |
+| RT2 floor WIP, cap over push | e 20% | 1.687 | 2.036 | At most 0.70 | **Not met** |
+| RT2 output, cap over push | e 5% | 0.985 | 0.988 | At least 1.00 | **Not met** |
+| RT2 output, cap over push | e 10% | 1.031 | 1.035 | At least 1.00 | Met |
+| RT2 output, cap over push | e 20% | 1.125 | 1.129 | At least 1.00 | Met |
+| RT3 customer wait, cap over arrival | u 0.90 | 1.091 | 1.093 | At least 1.10 | Straddles, so not met. The one rerun was not used |
+| RT4 missed capacity recovered | e 10% | 0.314 | 0.347 | At least 0.75 | **Not met** |
+| RT4 missed capacity recovered | e 20% | 0.626 | 0.644 | At least 0.75 | **Not met** |
+| RT6 baselines differ | Each error | 0.24, 0.16, 0.11 | 0.21, 0.12, 0.08 | Outside 0.90 to 1.10 | Met, baselines stay separate |
+
+RT5, reported only: the rate step adds 2.46 times the floor WIP of the cap step, literal, for a 20% change in each.
+
+**Checks on the result.** A separate small simulation, written without the gate code, gave cap throughput 0.751 literal at cap 10 and 0.754 under none at cap 8, against 0.750 and 0.753 recorded. Little's Law holds on the recorded push figures: 0.727 x 11.53 = 8.39. The WIP ratios equal 10 over 12.79, 8.39 and 5.93.
+
+The mapping path's outputs are still to be recorded.
