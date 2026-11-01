@@ -51,7 +51,7 @@ A user learns the rules by playing CONWIP by hand, can also play 2 card kanban, 
 *   Each decision is a game moment: the player or group commits, predicts, and then watches the plant reveal whether they were right.
 *   Intuition is tested before any formula is shown. A player forms a prediction first, and the numbers and laws explain the result afterward.
 *   In a group, teammates depend on each other: each station's work reaches the next player, and the group makes one shared prediction and decision, with chat to argue it out. A prompt asks each group to agree on why before it commits.
-*   Fun is judged by Sagar and by the classmate tests. It never overrides model correctness or readability.
+*   Fun is judged by Sagar. It never overrides model correctness or readability.
 
 **Operations lesson and model (graded first)**
 
@@ -743,11 +743,11 @@ Two tracks run side by side after the gate. Sagar's review time is the limit, so
 | --- | --- | --- | --- | --- | --- |
 | 1 | Nov 4 | Items 1 to 4 | Every rule cites a slide or is marked inferred. Sagar has done the hand traces himself and approved item 3 | | |
 | 2 | Nov 10 | Items 5 to 7 and 46. Deck outline starts | **Go or no go, by the recorded tests in "How the claim can fail"** | Item 45 | Project linked, databases created, automatic deploys off |
-| 2 | Nov 12 | Paper decision round with 3 classmates, including materials | Classmates can state the tradeoff in their own words, and say whether it was fun. If not, the round changes before item 23 | Item 22 | CPU per call measured, dispatcher confirmed, phone named |
+| 2 | Nov 12 | | | Item 22 | CPU per call measured, dispatcher confirmed, phone named |
 | 3 | Nov 15 | Items 8 to 16, the interface and local fake from item 21, the CONWIP and push part of item 42, and `tests/e2e/hash.spec.ts` | Those oracle checks pass. Hashes match in Chromium and WebKit | Items 17 to 21, on `spike/sync_test.html` | Two devices stay in sync. Access tests for these routes pass |
 | 4 | Nov 18 | Items 23 to 25 | A new user commits, predicts, sees the reveal and retries with server functions blocked | Item 26 | Two groups commit, reveal and compare |
 | 5 | Nov 21 | Items 27 to 30, 33 and 48 | Hand traces pass. Numbers readable on a phone. Sagar confirms hashes on real Safari and a phone. **Engine and method modules frozen and tagged at the end of this stage, including replay and action handling** | Items 31, 32, 34 and 47 | A saved code survives clearing. Two groups finish a guided game, and a dropped player does not stall it |
-| 6 | Nov 24 | Item 39, deck complete from the frozen engine. Final art. Items 37 and 38 | A classmate explains the lesson from the link and deck alone, with server functions blocked | Items 35 and 36 | Chat access test passes. Measured usage recorded |
+| 6 | Nov 24 | Item 39, deck complete from the frozen engine. Final art. Items 37 and 38 | The link and deck work with server functions blocked | Items 35 and 36 | Chat access test passes. Measured usage recorded |
 | | Nov 27 | Submit | Final link check | | |
 | | Dec 7 | Backstop for anything that failed a check | Deadline, 4 PM | | |
 
@@ -1074,13 +1074,10 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 *   **Plug in test**: adding `oneCard.ts` changes only the new module, its fixtures, one line in `src/methods/index.ts` and its rows in `docs/rule_table.md`, shown by a git diff.
 *   **Human checks that no agent can do**:
     *   Sagar checks the first 8 rounds of each method by hand and can explain the lesson without notes.
-    *   Three classmates test the decision round on paper by Nov 12, and say whether it was fun and whether they argued about it.
-    *   A classmate explains the lesson from the link and deck alone.
     *   Someone counts a queue with numbers hidden, on a real phone.
     *   The deployed link is opened as a new visitor in Chrome, in Safari and on a phone.
     *   Two real devices finish a guided game in one room.
     *   Sagar compares golden hashes on real Safari and on the named phone, and checks the frame rate there.
-    *   A real group of classmates plays together and says whether it built intuition and teamwork.
 
 --------------------------------------------------------------------------------
 

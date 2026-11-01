@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-10-31, build started on Sagar's go
+
+**Decided by Sagar:** go ahead with building now, before seeing the gate results. Engine work and hand traces come to him as one batch review on `build/engine`, and his hand check happens there. The paper test and the classmate and group tests are cut, so nothing can claim classmate evidence.
+
+**Running:** the reporting sweeps, on `gate/item-5-model`. Their verdict is still reported and may change the claim the deck can make.
+
+**Next:** items 8 to 10 and 12 on `build/engine`, then the parallel items.
+
 ## 2026-10-31, gate tests approved
 
 **Approved by Sagar:** the recorded tests, with all 19 choices accepted as proposed, including RT4's capture share of 0.75. He said to mark the pending items approved and go to the next phase.

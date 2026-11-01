@@ -45,19 +45,18 @@ The loop prepares the material and waits. It does not act for him, and it does n
 
 | Step | When |
 | --- | --- |
-| Hand check the first 8 rounds of each method | Nov 4 |
-| Review the engine and hand traces before their pull requests merge, until item 42 passes | From Nov 10 |
+| Hand check the first 8 rounds of each method | In the engine batch review |
+| Review the engine and hand traces as one batch, before that branch merges into `main` | When the batch is ready |
 | Review access tests for the server foundation before they merge (items 17 to 21) | By Nov 15 |
 | Approve item 3's specs | Nov 4 |
 | Create the Vercel and Turso accounts and settings (item 45) | Nov 10 |
 | Approve the recorded gate tests before the sweeps run | Before Nov 10 |
-| Call go or no go at the gate | Nov 10, Nov 13 at the latest |
-| Paper test with 3 classmates | Nov 12 |
+| See the recorded gate verdict. Sagar gave the go to build on 2026-10-31, before the results | When the sweeps finish |
 | Name the reference phone, and compare hashes and frame rate on real Safari and that phone | Nov 12 and Nov 21 |
 | Judge whether it looks and feels fun | Nov 21 onward |
 | Approve each deploy that shows the game, check dashboards, and switch rooms off at 50% of any limit | Daily once functions go live |
 | Choose the deck format | Before the deck starts |
-| Classmate and group tests, explaining the lesson without notes, counting a queue on a real phone, opening the link as a new visitor, and two real devices finishing a game | Nov 21 to Nov 24 |
+| Explaining the lesson without notes, counting a queue on a real phone, opening the link as a new visitor, and two real devices finishing a game | Nov 21 to Nov 24 |
 | Give the professor repository access or make it public, and submit | By Nov 27 |
 
 ## Limits the loop keeps
