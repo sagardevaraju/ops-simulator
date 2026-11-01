@@ -4,7 +4,9 @@ Newest first.
 
 ## 2026-10-31, gate test findings fixed
 
-**Open:** pull requests 3 and 4. The recorded tests in pull request 4 are ready for Sagar to read and approve. 80 checks pass, and the guard still refuses a reporting run. Reviews of the fixes are in `docs/reviews/gate_tests_fix_reviews.md`.
+**Merged:** pull request 3, the specs, approved by Sagar with his six decisions marked in them. The design still needs these changes folded in at item 46, including per attempt secret seeds.
+
+**Open:** pull request 4. The recorded tests are ready for Sagar to read and approve. 80 checks pass, and the guard still refuses a reporting run. Reviews of the fixes are in `docs/reviews/gate_tests_fix_reviews.md`.
 
 **No reporting sweep has run, and no recorded test result is known.**
 
