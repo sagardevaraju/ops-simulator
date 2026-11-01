@@ -259,4 +259,13 @@ RT5, reported only: the rate step adds 2.46 times the floor WIP of the cap step,
 
 **Checks on the result.** A separate small simulation, written without the gate code, gave cap throughput 0.751 literal at cap 10 and 0.754 under none at cap 8, against 0.750 and 0.753 recorded. Little's Law holds on the recorded push figures: 0.727 x 11.53 = 8.39. The WIP ratios equal 10 over 12.79, 8.39 and 5.93.
 
-The mapping path's outputs are still to be recorded.
+## Mapping path outputs
+
+Recorded on 2026-10-31. The full record, with its numbers, checks and limits, is `docs/mapping_outputs.md`.
+
+* **Plants and metrics:** 95 plant cells from E1, E2b, steady SCV E2b and other lines, with E3 for the cap curve. Metrics are throughput, floor WIP, customer wait, backlog growth, floor growth and held fraction.
+* **Clear region:** a setting beats another only with both hand off values and steady orders, using the less favorable end of each interval. It either holds output, with the throughput ratio at least 0.995, and holds at most 0.90 of the WIP, or ships more, at least 1.005, with no more WIP. This rule was written after seeing the data.
+* **Applied:** 5 cells are CONWIP clear, none are push clear, and 90 have no clear winner.
+* **Managerial insight, chosen by Sagar as the game's lesson:** buy a cap for its guard rail, not its WIP saving. Near output 0.75, literal, a 20% error in cards moves output by minus 2.8% or plus 1.5%. A 20% error in rate costs 20% of output when low and a growing floor when high.
+
+This insight is exploratory, since it was found after looking at this data, and much of the push side is arithmetic. It needs its own recorded test before the deck can state it as a tested claim.

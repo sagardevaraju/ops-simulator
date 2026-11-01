@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-10-31, mapping path recorded
+
+Sagar chose the guard rail as the game's lesson: buy a cap for its guard rail, not its WIP saving. The outputs are in `docs/mapping_outputs.md` and "Results" in `docs/gate_report.md`. Interface and server work can start. The lesson stays exploratory until its own recorded tests pass.
+
 ## 2026-10-31, gate result: no go by the recorded rule
 
 The sweeps ran under the approved hash. RT1 and RT2 fail, so the single claim is dropped and the project takes the mapping path. See "Results" in `docs/gate_report.md`.
