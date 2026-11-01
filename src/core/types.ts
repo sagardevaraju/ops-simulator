@@ -185,7 +185,8 @@ export type Scenario = {
   /** Gate output, so its parts stay open until the gate settles them. */
   decision: {
     menu: unknown;
-    objective: { floorWipLimit: number; customerWaitTarget: number };
+    /** Floor WIP at most the limit, and output at least this share of the ceiling, in parts per million. */
+    objective: { floorWipLimit: number; outputShareMinPpm: number };
     predicted: unknown;
     baselines: unknown;
     timeBudget: unknown;
