@@ -1,0 +1,319 @@
+/**
+ * Item 21, the real transport. Tokens stay inside this class and the screens never see them.
+ * The poll loop at the bottom holds the intervals, stop rules and backoff from "Polling and free
+ * limits", and asks nothing of the page except what its environment object provides.
+ */
+import type { Action, Scenario, Versions } from "../core/types";
+import {
+  isCodeFormat, normalizeCode,
+  type AdminCommand, type ErrorCode, type GroupSummary, type Joined, type JoinResponse, type LookupResult, type PollUpdate,
+  type Result, type Revealed, type SavedResult, type SessionCreated, type Since, type Transport,
+} from "./transport";
+
+export type TokenStore = { get(): string | null; set(token: string | null): void };
+
+export function memoryTokenStore(): TokenStore {
+  let token: string | null = null;
+  return { get: () => token, set: (t) => { token = t; } };
+}
+
+/** "Player tokens last as long as the session, kept in the browser's local storage." */
+export function browserTokenStore(key = "ops.playerToken"): TokenStore {
+  const fallback = memoryTokenStore();
+  return {
+    get() {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return fallback.get();
+      }
+    },
+    set(token) {
+      try {
+        if (token === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, token);
+      } catch {
+        fallback.set(token);
+      }
+    },
+  };
+}
+
+export type PollingOptions = {
+  /** This build's versions, which the server compares with the session's pinned ones. */
+  versions: Versions;
+  baseUrl?: string;
+  fetchFn?: typeof fetch;
+  tokens?: TokenStore;
+};
+
+type Credential = { bearer?: string | null };
+
+export class PollingTransport implements Transport {
+  private readonly versions: Versions;
+  private readonly baseUrl: string;
+  private readonly fetchFn: typeof fetch;
+  private readonly tokens: TokenStore;
+
+  constructor(options: PollingOptions) {
+    this.versions = options.versions;
+    this.baseUrl = options.baseUrl ?? "";
+    this.fetchFn = options.fetchFn ?? ((input, init) => fetch(input, init));
+    this.tokens = options.tokens ?? browserTokenStore();
+  }
+
+  /** Any failure to reach the server or read its reply is server_unreachable, so the screens have one thing to handle. */
+  private async send<T>(method: "GET" | "POST", route: string, body: unknown, credential: Credential): Promise<Result<T>> {
+    const headers: Record<string, string> = {};
+    if (credential.bearer) headers["authorization"] = `Bearer ${credential.bearer}`;
+    const init: RequestInit = { method, headers };
+    if (method === "POST") {
+      headers["content-type"] = "application/json";
+      init.body = JSON.stringify(body ?? {});
+    }
+    let response: Response;
+    let parsed: unknown;
+    try {
+      response = await this.fetchFn(`${this.baseUrl}/api/${route}`, init);
+      parsed = await response.json();
+    } catch {
+      return { ok: false, code: "server_unreachable" };
+    }
+    if (response.ok) return { ok: true, value: parsed as T };
+    const code = (parsed as { code?: unknown } | null)?.code;
+    if (response.status >= 500 || typeof code !== "string") return { ok: false, code: "server_unreachable" };
+    const retry = Number(response.headers.get("retry-after"));
+    return retry > 0 ? { ok: false, code: code as ErrorCode, retryAfterMs: retry * 1000 } : { ok: false, code: code as ErrorCode };
+  }
+
+  private player(): Credential {
+    return { bearer: this.tokens.get() };
+  }
+
+  private async done(result: Promise<Result<unknown>>): Promise<Result<void>> {
+    const r = await result;
+    return r.ok ? { ok: true, value: undefined } : r;
+  }
+
+  status() {
+    return this.send<{ roomsOn: boolean }>("POST", "status", {}, {});
+  }
+
+  async lookup(code: string): Promise<Result<LookupResult>> {
+    const normal = normalizeCode(code);
+    if (!isCodeFormat(normal)) return { ok: false, code: "wrong_format" };
+    return this.send<LookupResult>("POST", "lookup", { code: normal }, {});
+  }
+
+  createSession(instructorCode: string, from: { scenarioCode: string } | { settings: Scenario }) {
+    return this.send<SessionCreated>("POST", "session", from, { bearer: instructorCode });
+  }
+
+  async join(code: string, nickname: string): Promise<Result<Joined>> {
+    const normal = normalizeCode(code);
+    if (!isCodeFormat(normal)) return { ok: false, code: "wrong_format" };
+    const result = await this.send<JoinResponse>("POST", "join", { code: normal, nickname, versions: this.versions }, {});
+    if (!result.ok) return result;
+    const { playerToken, ...joined } = result.value;
+    this.tokens.set(playerToken);
+    return { ok: true, value: joined };
+  }
+
+  async leave(): Promise<Result<void>> {
+    const result = await this.done(this.send("POST", "leave", {}, this.player()));
+    if (result.ok) this.tokens.set(null);
+    return result;
+  }
+
+  sendAction(action: Action) {
+    return this.send<{ seq: number; version: number }>("POST", "action", { action, versions: this.versions }, this.player());
+  }
+
+  /** With no player token held, the browser's admin cookie is the credential. */
+  poll(since: Since) {
+    const query = new URLSearchParams({
+      groupId: since.groupId,
+      version: String(since.version),
+      seq: String(since.seq),
+      chatId: String(since.chatId),
+    });
+    return this.send<PollUpdate>("GET", `poll?${query.toString()}`, undefined, this.player());
+  }
+
+  // The routes below belong to later items and answer not_found until they land.
+
+  sendChat(text: string, groupId?: string) {
+    return this.send<{ messageId: number }>("POST", "chat", { text, groupId }, this.player());
+  }
+  commit(decision: { method: string; value: number; prediction: number[] }) {
+    return this.done(this.send("POST", "commit", decision, this.player()));
+  }
+  reveal() {
+    return this.send<Revealed>("POST", "reveal", {}, {});
+  }
+  adminLogin(token: string) {
+    return this.done(this.send("POST", "admin/login", { token }, {}));
+  }
+  adminSummary(sessionVersion: number) {
+    return this.send<GroupSummary[] | null>("POST", "admin/summary", { sessionVersion }, {});
+  }
+  adminManage(command: AdminCommand) {
+    return this.done(this.send("POST", "admin/manage", command, {}));
+  }
+  saveResults(rows: SavedResult[]) {
+    return this.send<{ id: string }>("POST", "results", { rows }, {});
+  }
+  readResults(instructorCode: string) {
+    return this.send<SavedResult[]>("POST", "results", { read: true }, { bearer: instructorCode });
+  }
+  deleteResults(instructorCode: string, id: string) {
+    return this.done(this.send("POST", "results", { delete: id }, { bearer: instructorCode }));
+  }
+  saveScenario(instructorCode: string, settings: Scenario, keep: boolean) {
+    return this.send<{ code: string }>("POST", "scenario", { settings, keep }, { bearer: instructorCode });
+  }
+  deleteScenario(instructorCode: string, code: string) {
+    return this.done(this.send("POST", "scenario", { delete: code }, { bearer: instructorCode }));
+  }
+  setRooms(instructorCode: string, on: boolean) {
+    return this.done(this.send("POST", "settings", { roomsOn: on }, { bearer: instructorCode }));
+  }
+}
+
+// The poll loop.
+
+export const POLL_ACTIVE_MS = 2_000;
+export const POLL_WAITING_MS = 5_000;
+export const ADMIN_SUMMARY_MS = 5_000;
+export const POLL_MAX_BACKOFF_MS = 30_000;
+export const POLL_IDLE_LIMIT_MS = 10 * 60_000;
+export const FAILURES_BEFORE_UNAVAILABLE = 3;
+
+/** Codes that mean polling cannot help, so it stops for good. */
+const STOPPING_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  "session_ended", "token_expired", "invalid_token", "missing_token", "invalid_admin_token", "removed_from_group", "wrong_group",
+]);
+
+export type PollEnvironment = {
+  now(): number;
+  setTimer(run: () => void, ms: number): unknown;
+  clearTimer(handle: unknown): void;
+  isHidden(): boolean;
+  /** Calls back when the tab is hidden or shown. Returns the unsubscribe. */
+  onVisibilityChange(run: () => void): () => void;
+};
+
+export function browserPollEnvironment(): PollEnvironment {
+  return {
+    now: () => Date.now(),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    isHidden: () => document.visibilityState === "hidden",
+    onVisibilityChange(run) {
+      document.addEventListener("visibilitychange", run);
+      return () => document.removeEventListener("visibilitychange", run);
+    },
+  };
+}
+
+export type PollLoopOptions = {
+  transport: Pick<Transport, "poll">;
+  since: Since;
+  /** True on the group's active turn, which polls faster. */
+  isActiveTurn(): boolean;
+  onUpdate(update: Extract<PollUpdate, { changed: true }>): void;
+  /** Polling has stopped for good: the session ended, or this player can no longer see it. */
+  onStopped(reason: ErrorCode | "ended"): void;
+  /** After 3 failed polls in a row: rooms are unavailable and the game is safe on this device. */
+  onUnavailable?(): void;
+  onRecovered?(): void;
+  environment?: PollEnvironment;
+};
+
+export type PollLoop = {
+  start(): void;
+  stop(): void;
+  /** Call on any input. Restarts a loop stopped by 10 idle minutes. */
+  noteInput(): void;
+};
+
+export function createPollLoop(options: PollLoopOptions): PollLoop {
+  const env = options.environment ?? browserPollEnvironment();
+  const since = { ...options.since };
+  let timer: unknown = null;
+  let running = false;
+  let inFlight = false;
+  let failures = 0;
+  let lastInput = env.now();
+  let unsubscribe: (() => void) | null = null;
+
+  const clear = () => {
+    if (timer !== null) env.clearTimer(timer);
+    timer = null;
+  };
+  const schedule = (ms: number) => {
+    clear();
+    timer = env.setTimer(() => void tick(), ms);
+  };
+  const interval = () => (options.isActiveTurn() ? POLL_ACTIVE_MS : POLL_WAITING_MS);
+  const paused = () => env.isHidden() || env.now() - lastInput >= POLL_IDLE_LIMIT_MS;
+
+  const stopForGood = (reason: ErrorCode | "ended") => {
+    loop.stop();
+    options.onStopped(reason);
+  };
+
+  async function tick(): Promise<void> {
+    timer = null;
+    if (!running || inFlight) return;
+    // A hidden or idle tab schedules nothing. The visibility event or the next input restarts it.
+    if (paused()) return;
+    inFlight = true;
+    const result = await options.transport.poll({ ...since });
+    inFlight = false;
+    if (!running) return;
+    if (result.ok) {
+      if (failures >= FAILURES_BEFORE_UNAVAILABLE) options.onRecovered?.();
+      failures = 0;
+      if (result.value.changed) {
+        since.version = result.value.version;
+        since.seq = result.value.actions.at(-1)?.seq ?? since.seq;
+        since.chatId = result.value.chat.at(-1)?.id ?? since.chatId;
+        options.onUpdate(result.value);
+        if (result.value.phase === "ended") return stopForGood("ended");
+      }
+      schedule(interval());
+      return;
+    }
+    if (STOPPING_CODES.has(result.code)) return stopForGood(result.code);
+    failures++;
+    if (failures === FAILURES_BEFORE_UNAVAILABLE) options.onUnavailable?.();
+    const backoff = Math.min(POLL_MAX_BACKOFF_MS, interval() * 2 ** failures);
+    schedule(Math.max(backoff, result.retryAfterMs ?? 0));
+  }
+
+  const wake = () => {
+    if (running && timer === null && !inFlight && !paused()) void tick();
+  };
+
+  const loop: PollLoop = {
+    start() {
+      if (running) return;
+      running = true;
+      lastInput = env.now();
+      unsubscribe = env.onVisibilityChange(wake);
+      void tick();
+    },
+    stop() {
+      running = false;
+      clear();
+      unsubscribe?.();
+      unsubscribe = null;
+    },
+    noteInput() {
+      lastInput = env.now();
+      wake();
+    },
+  };
+  return loop;
+}
