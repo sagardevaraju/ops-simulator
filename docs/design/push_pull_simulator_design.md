@@ -741,8 +741,8 @@ Two tracks run side by side after the gate. Sagar's review time is the limit, so
 
 | Stage | By | Solo and lesson track | Solo exit check | Multiplayer track | Multiplayer exit check |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Nov 4 | Items 1 to 4 and 45 | Every rule cites a slide or is marked inferred. Sagar has done the hand traces himself and approved item 3 | | |
-| 2 | Nov 10 | Items 5 to 7 and 46. Deck outline starts | **Go or no go, by the recorded tests in "How the claim can fail"** | | |
+| 1 | Nov 4 | Items 1 to 4 | Every rule cites a slide or is marked inferred. Sagar has done the hand traces himself and approved item 3 | | |
+| 2 | Nov 10 | Items 5 to 7 and 46. Deck outline starts | **Go or no go, by the recorded tests in "How the claim can fail"** | Item 45 | Project linked, databases created, automatic deploys off |
 | 2 | Nov 12 | Paper decision round with 3 classmates, including materials | Classmates can state the tradeoff in their own words, and say whether it was fun. If not, the round changes before item 23 | Item 22 | CPU per call measured, dispatcher confirmed, phone named |
 | 3 | Nov 15 | Items 8 to 16, the interface and local fake from item 21, the CONWIP and push part of item 42, and `tests/e2e/hash.spec.ts` | Those oracle checks pass. Hashes match in Chromium and WebKit | Items 17 to 21, on `spike/sync_test.html` | Two devices stay in sync. Access tests for these routes pass |
 | 4 | Nov 18 | Items 23 to 25 | A new user commits, predicts, sees the reveal and retries with server functions blocked | Item 26 | Two groups commit, reveal and compare |
@@ -1046,7 +1046,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 
 ##### 45. No files. Provisioning
 
-*   **Type / Scope**: Accounts and settings, in Stage 1.
+*   **Type / Scope**: Accounts and settings, in Stage 2, by Nov 10, because the hosting spike (item 22) is the first thing that needs them. Moved from Stage 1 by Sagar on 2026-10-31.
 *   **Proposed Changes**: Create the Vercel project and link the repository, create production and development Turso databases, and set environment settings. Sagar owns the accounts.
 
 ##### 46. `docs/design/push_pull_simulator_design.md` (Modify)

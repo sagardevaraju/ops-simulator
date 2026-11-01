@@ -2,7 +2,50 @@
 
 Newest first.
 
-## 2026-10-31
+## 2026-10-31, gate tests approved
 
-*   Design review complete. Setup review findings fixed, including the corrected explanation of kanban's half speed.
-*   **Next:** item 3 specs and item 5's gate model, then the recorded gate tests for Sagar's approval.
+**Approved by Sagar:** the recorded tests, with all 19 choices accepted as proposed, including RT4's capture share of 0.75. He said to mark the pending items approved and go to the next phase.
+
+**Not done, and not marked as done:** the hand check of the first 8 rounds. Stage 1's exit check and the Verification Plan require Sagar to have done it himself, and traces stay unmarked until he has. The sweeps do not depend on it.
+
+**Next:** run the recorded sweeps and bring the results for his go or no go.
+
+## 2026-10-31, gate test findings fixed
+
+**Merged:** pull request 3, the specs, approved by Sagar with his six decisions marked in them. The design still needs these changes folded in at item 46, including per attempt secret seeds.
+
+**Open:** pull request 4. The recorded tests are ready for Sagar to read and approve. 80 checks pass, and the guard still refuses a reporting run. Reviews of the fixes are in `docs/reviews/gate_tests_fix_reviews.md`.
+
+**No reporting sweep has run, and no recorded test result is known.**
+
+**Next:**
+
+1.  Sagar reads `docs/gate_report.md`, makes his choices, and approves with the printed line. If he changes a number, run `--numbers --write`, reread and reword, then `--numbers --reworded`.
+2.  After his approval, run the sweeps and bring the results for his go or no go.
+3.  Interface and server feature work waits for that.
+
+## 2026-10-31, loop stopped for Sagar
+
+**Merged:** pull requests 1 and 2.
+
+**Open:**
+
+*   Pull request 3, item 3 specs, waiting on Sagar's approval and his calls on the listed decisions.
+*   Pull request 4, gate model, sweeps and draft recorded tests. The model is reviewed and sound, with 72 checks passing. The recorded tests have five majors left, in `docs/reviews/gate_tests_final_review.md`.
+
+**No reporting sweep has run, and no recorded test result is known.** Reviewers were told not to estimate any.
+
+**Known changes to fold into the design at item 46:**
+
+*   Literal raw time from release is 3/p + 3.
+*   Replanning starts after the warm up.
+*   Recorded tests move the planner's figure and hold SCV steady, and the cap is sized from the planner's figure at load 1.00.
+*   Release pacing uses a fifth random stream.
+*   The hidden capacity form for the decision game must say how it separates capacity and variability.
+*   The five contradictions listed in pull request 3.
+
+**Next:**
+
+1.  Fix the five majors in the recorded tests if Sagar agrees, then bring them for his approval.
+2.  After his approval, commit it, run the sweeps, and bring the results for his go or no go.
+3.  Interface and server feature work waits for that.

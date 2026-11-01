@@ -49,7 +49,7 @@ The loop prepares the material and waits. It does not act for him, and it does n
 | Review the engine and hand traces before their pull requests merge, until item 42 passes | From Nov 10 |
 | Review access tests for the server foundation before they merge (items 17 to 21) | By Nov 15 |
 | Approve item 3's specs | Nov 4 |
-| Create the Vercel and Turso accounts and settings (item 45) | Nov 4 |
+| Create the Vercel and Turso accounts and settings (item 45) | Nov 10 |
 | Approve the recorded gate tests before the sweeps run | Before Nov 10 |
 | Call go or no go at the gate | Nov 10, Nov 13 at the latest |
 | Paper test with 3 classmates | Nov 12 |
