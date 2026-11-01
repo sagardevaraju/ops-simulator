@@ -127,6 +127,8 @@ Under none, a 25% error, cap 8 to 6 or 10, moves output minus 2.6% or plus 1.4%.
 ## 6. Proposed recorded tests, not run
 Each needs its numbers recorded and approved before any data. Thresholds below are starting suggestions.
 
+Tests 1 and 3 are now drafted in `docs/guard_rail_tests.md`, as Test B and Test A, awaiting Sagar's approval. Tests 2, 4 and 5 remain as proposed here.
+
 1. **Same curve.** Base plant, push rates filling 0.40 to 0.795 and caps 1 to 20, equal output by interpolation stated in advance, both hand off values. Claim: the ratio lies within 0.85 to 1.00 for outputs 0.60 to 0.79.
 2. **Release regularity.** Base and course plants, even against random rate push at equal output, against caps. Claim: the cap's lead over random release is at least 15%, and its lead over even release is at most 10%.
 3. **Same size error.** A stated reference point for this plant, rate and cap each off by 5%, 10% and 20% in both directions, plus cards rounded to the nearest whole number. This is RT5 with a proper reference.

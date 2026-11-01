@@ -51,13 +51,13 @@ The loop prepares the material and waits. It does not act for him, and it does n
 | Approve item 3's specs | Nov 4 |
 | Create the Vercel and Turso accounts and settings (item 45) | Nov 10 |
 | Approve the recorded gate tests before the sweeps run | Before Nov 10 |
-| Call go or no go at the gate | Nov 10, Nov 13 at the latest |
-| Paper test with 3 classmates | Nov 12 |
+| Call go or no go at the gate | Done 2026-10-31, no go |
+| Approve `docs/guard_rail_tests.md` before those tests run, and decide the decision game values marked open or proposed in the design | When ready, it does not hold Stage 3 |
 | Name the reference phone, and compare hashes and frame rate on real Safari and that phone | Nov 12 and Nov 21 |
 | Judge whether it looks and feels fun | Nov 21 onward |
 | Approve each deploy that shows the game, check dashboards, and switch rooms off at 50% of any limit | Daily once functions go live |
 | Choose the deck format | Before the deck starts |
-| Classmate and group tests, explaining the lesson without notes, counting a queue on a real phone, opening the link as a new visitor, and two real devices finishing a game | Nov 21 to Nov 24 |
+| Explaining the lesson without notes, counting a queue on a real phone, opening the link as a new visitor, and two real devices finishing a game | Nov 21 to Nov 24 |
 | Give the professor repository access or make it public, and submit | By Nov 27 |
 
 ## Limits the loop keeps

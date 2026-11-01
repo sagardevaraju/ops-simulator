@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-10-31, item 46 folded in and guard rail tests drafted
+
+The gate outputs, the spec changes and the known changes below are in the design. "Plan check after the gate" there names what went stale. The classmate tests are cut. A fresh reviewer's check of the plan is still due before item 8.
+
+`docs/guard_rail_tests.md` holds Tests A and B for the lesson, on a new seed, with no cell run. The lesson stays exploratory until they pass.
+
+**Next, for Sagar:** approve the guard rail tests with his choices, and decide the hidden capacity form and the objective numbers in the design's "Gate outputs required before Stage 3".
+
 ## 2026-10-31, mapping path recorded
 
 Sagar chose the guard rail as the game's lesson: buy a cap for its guard rail, not its WIP saving. The outputs are in `docs/mapping_outputs.md` and "Results" in `docs/gate_report.md`. Interface and server work can start. The lesson stays exploratory until its own recorded tests pass.
