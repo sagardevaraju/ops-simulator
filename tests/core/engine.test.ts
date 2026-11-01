@@ -1,0 +1,436 @@
+import { describe, expect, it } from "vitest";
+import {
+  beginRound,
+  createInitialState,
+  finishStation,
+  isDown,
+  noEmit,
+  runGame,
+  runRound,
+  stampNewJobs,
+  stationOrder,
+  summarize,
+} from "../../src/core/engine";
+import { createMetrics, stationCapacity } from "../../src/core/metrics";
+import { hiddenCapacityPpm, plantDraws, plantValue, runSettings, STREAM } from "../../src/core/plant";
+import type { Module, RuleEvent, RunSettings, Scenario, State } from "../../src/core/types";
+import { conwip, push } from "../../src/methods";
+import { addJob } from "../../src/methods/shared";
+import { errorCode, settings, station } from "../helpers/settings";
+
+const noDraws = (round: number) => plantDraws({ plantVersion: 1, seed: 1, attempt: 0, replication: 0 }, round);
+
+/** Advances n rounds and returns each round's state, before the round number moves on. */
+function roundsOf(module: Module, run: RunSettings, n: number): State[] {
+  let state = createInitialState(module, run);
+  const out: State[] = [];
+  for (let t = 1; t <= n; t++) {
+    state = runRound(state, module, plantDraws(run, t), run, [], noEmit);
+    out.push(state);
+  }
+  return out;
+}
+
+describe("settings", () => {
+  const base = { params: { cards: 1 } };
+  it.each([
+    ["line length", { lineLength: 0, stations: [] }],
+    ["row count", { stations: [station()] }],
+    ["success chance", { stations: [station(1000001), station(), station()] }],
+    ["fractional success", { stations: [station(0.5), station(), station()] }],
+    ["k", { stations: [station(1000000, 0), station(), station()] }],
+    ["breakdown chance", { stations: [station(1, 1, { breakdownStartPpm: -1 }), station(), station()] }],
+    ["breakdown length", { stations: [station(1, 1, { breakdownLengthRounds: 1.5 }), station(), station()] }],
+    ["random order rate", { orders: { pattern: "random", ratePpm: 1000001 } }],
+    ["order rate", { orders: { pattern: "steady", ratePpm: 0.5 } }],
+  ] as [string, Partial<RunSettings>][])("%s is refused", (_name, over) => {
+    expect(() => createInitialState(conwip, settings({ ...base, ...over }))).toThrow(errorCode("invalid_settings"));
+  });
+  it("starts backlog empty with an order stream and null without one", () => {
+    expect(createInitialState(conwip, settings(base)).backlog).toBeNull();
+    expect(createInitialState(conwip, settings({ ...base, orders: { pattern: "steady", ratePpm: 1 } })).backlog).toEqual([]);
+  });
+  it("explicit station order runs from L down to 1", () => {
+    expect(stationOrder(3)).toEqual([3, 2, 1]);
+    expect(stationOrder(1)).toEqual([1]);
+  });
+});
+
+describe("the round order, read from emitted events", () => {
+  function phases(handOff: "literal" | "none"): string[] {
+    const events: RuleEvent[] = [];
+    const run = settings({ mode: "slide", handOff, params: { cards: 7 } });
+    runRound(createInitialState(conwip, run), conwip, plantDraws(run, 1), run, [], (event) => events.push(event));
+    return events.map((event) => `${event.phase}${event.station}`);
+  }
+  it("literal: station 3 finish, start, transfer, then station 2, station 1, then release", () => {
+    expect(phases("literal")).toEqual(["finish3", "start3", "transfer3", "finish2", "finish1", "start1", "release1"]);
+  });
+  it("none: all finish, transfer, release, all start", () => {
+    expect(phases("none")).toEqual(["finish3", "finish2", "finish1", "transfer3", "release1", "start3", "start2", "start1"]);
+  });
+});
+
+describe("k successes per job, plant spec", () => {
+  const one = (successPpm: number, k: number) =>
+    settings({ lineLength: 1, stations: [station(successPpm, k)], handOff: "none", params: { cards: 1 } });
+
+  it("an empty machine wastes its value, and the counter stays put", () => {
+    const run = one(1000000, 2);
+    const state = createInitialState(conwip, run);
+    const after = finishStation(state, conwip, plantDraws(run, 1), run, 1, noEmit);
+    expect(after.progress[1]).toBe(0);
+  });
+
+  it("at capacity 1 and k = 3, a job takes exactly 3 rounds in the machine", () => {
+    const states = roundsOf(conwip, one(1000000, 3), 7);
+    // Round 1: released and started. Tries in rounds 2, 3, 4. Ships in round 4.
+    expect(states.map((state) => state.shipped)).toEqual([0, 0, 0, 1, 1, 1, 2]);
+    expect(states.map((state) => state.progress[1])).toEqual([0, 1, 2, 0, 1, 2, 0]);
+  });
+
+  it("a job started this round first tries next round, under both hand off values", () => {
+    for (const handOff of ["literal", "none"] as const) {
+      const run = { ...one(1000000, 1), handOff };
+      const states = roundsOf(conwip, run, 2);
+      expect(states[0]!.shipped).toBe(0);
+    }
+  });
+
+  it("0 never succeeds and 1,000,000 always does", () => {
+    expect(roundsOf(conwip, one(0, 1), 100).at(-1)!.shipped).toBe(0);
+    expect(roundsOf(conwip, one(1000000, 1), 100).at(-1)!.shipped).toBe(99);
+  });
+
+  it("a station's finish uses that station's value at key round t - 1, read by hand", () => {
+    const run = one(500000, 1);
+    let state = createInitialState(conwip, run);
+    state = runRound(state, conwip, plantDraws(run, 1), run, [], noEmit);
+    const value = plantValue(1, 1, 0, 0, STREAM.service, 1, 1);
+    state = runRound(state, conwip, plantDraws(run, 2), run, [], noEmit);
+    expect(state.shipped).toBe(value < 500000 ? 1 : 0);
+  });
+
+  it("refuses plant values meant for another round", () => {
+    const run = one(1000000, 1);
+    expect(() => beginRound(createInitialState(conwip, run), noDraws(2), run)).toThrow(errorCode("invariant_broken"));
+  });
+
+  it("a plant at lower capacity gets a subset of the successes of the same plant at higher capacity", () => {
+    const events = (successPpm: number) => {
+      const out: number[] = [];
+      const run = settings({ lineLength: 1, stations: [station(successPpm)], handOff: "none", params: { cards: 50 } });
+      runGame(conwip, run, { horizon: 2000, warmUp: 0, sink: { shipped: (_job, round) => out.push(round), endRound: () => {} } });
+      return out;
+    };
+    const low = events(720000);
+    const high = new Set(events(800000));
+    expect(low.length).toBeGreaterThan(1000);
+    expect(low.length).toBeLessThan(high.size);
+    for (const round of low) expect(high.has(round)).toBe(true);
+  });
+});
+
+describe("breakdowns", () => {
+  const conwipOn = (over: Partial<RunSettings>) => settings({ lineLength: 1, stations: [station()], handOff: "none", params: { cards: 1 }, ...over });
+
+  it("an admin window stops progress in exactly its game rounds, and the job stays stuck", () => {
+    const run = conwipOn({ breakdownWindows: [{ station: 1, fromRound: 2, rounds: 3 }] });
+    const states = roundsOf(conwip, run, 7);
+    // Job released in round 1. Down in 2, 3, 4. Ships in 5. Next job released in 5, ships in 6.
+    expect(states.map((state) => state.shipped)).toEqual([0, 0, 0, 0, 1, 2, 3]);
+    const state = createInitialState(conwip, run);
+    expect([1, 2, 4, 5].map((round) => isDown({ ...state, round }, run, 1))).toEqual([false, true, true, false]);
+  });
+
+  it("an empty down machine still loads its next job, which sits there", () => {
+    const run = settings({
+      lineLength: 1,
+      stations: [station()],
+      handOff: "literal",
+      params: { cards: 2 },
+      breakdownWindows: [{ station: 1, fromRound: 2, rounds: 2 }],
+    });
+    const states = roundsOf(conwip, run, 4);
+    // Round 1 releases two jobs after the turn. Round 2 is down, and the empty machine loads job 1.
+    expect(states[0]!.zones["machine.1"]).toEqual([]);
+    expect(states[1]!.zones["machine.1"]).toEqual([1]);
+    expect(states[2]!.zones["machine.1"]).toEqual([1]);
+    expect(states[2]!.shipped).toBe(0);
+    expect(states[3]!.shipped).toBe(1);
+  });
+
+  it("slide 35's breakdown: output stops and all other jobs pile up in front of Station 2", () => {
+    const run = settings({ handOff: "literal", mode: "slide", params: { cards: 7 }, breakdownWindows: [{ station: 2, fromRound: 1, rounds: 10 }] });
+    const states = roundsOf(conwip, run, 10);
+    // Station 2 holds job 3 stuck. Station 3 ships job 1 and job 2, then runs dry. By hand: 7 cards,
+    // 2 shipped and replaced, so 1 job is stuck and the other 6 wait in inbound.2.
+    expect(states.map((state) => state.shipped)).toEqual([1, 2, 2, 2, 2, 2, 2, 2, 2, 2]);
+    expect(states[9]!.zones["machine.2"]).toEqual([3]);
+    expect(states[9]!.zones["inbound.2"]!.length).toBe(6);
+    expect(states[9]!.zones["inbound.1"]).toEqual([]);
+    expect(states[9]!.zones["machine.1"]).toEqual([]);
+  });
+
+  it("a random outage lasts lengthRounds, and draws only when the station is up", () => {
+    const row = station(1000000, 1, { breakdownStartPpm: 100000, breakdownLengthRounds: 4 });
+    const run = conwipOn({ stations: [row] });
+    let state = createInitialState(conwip, run);
+    let lengths = 0;
+    let run_ = 0;
+    const seen: number[] = [];
+    for (let t = 1; t <= 3000; t++) {
+      state = beginRound(state, plantDraws(run, t), run);
+      const left = state.downLeft[1]!;
+      if (left > 0) {
+        run_++;
+        expect(left).toBeLessThanOrEqual(4);
+      } else if (run_ > 0) {
+        seen.push(run_);
+        run_ = 0;
+        lengths++;
+      }
+      state = { ...state, round: t + 1 };
+    }
+    expect(lengths).toBeGreaterThan(50);
+    // An outage is 4 rounds, or a whole number of 4s when a new one starts at once.
+    for (const length of seen) expect(length % 4).toBe(0);
+  });
+
+  it("a press is held and takes effect at the next round's start, as the larger of the two", () => {
+    const run = conwipOn({});
+    let state = createInitialState(conwip, run);
+    state = runRound(state, conwip, plantDraws(run, 1), run, [{ kind: "breakdown", station: 1, rounds: 2 }], noEmit);
+    expect(state.pendingDown[1]).toBe(2);
+    expect(state.downLeft[1]).toBe(0);
+    state = runRound(state, conwip, plantDraws(run, 2), run, [], noEmit);
+    expect(state.pendingDown[1]).toBe(0);
+    expect(state.downLeft[1]).toBe(2);
+    expect(state.shipped).toBe(0);
+    state = runRound(state, conwip, plantDraws(run, 3), run, [], noEmit);
+    expect(state.downLeft[1]).toBe(1);
+    expect(state.shipped).toBe(0);
+    state = runRound(state, conwip, plantDraws(run, 4), run, [], noEmit);
+    expect(state.downLeft[1]).toBe(0);
+    expect(state.shipped).toBe(1);
+  });
+
+  it("a station in a window or press draws no new outage", () => {
+    const row = station(1000000, 1, { breakdownStartPpm: 1000000, breakdownLengthRounds: 5 });
+    const run = conwipOn({ stations: [row], breakdownWindows: [{ station: 1, fromRound: 1, rounds: 2 }] });
+    let state = createInitialState(conwip, run);
+    state = beginRound(state, plantDraws(run, 1), run);
+    expect(state.downLeft[1]).toBe(0);
+    state = beginRound({ ...state, round: 2 }, plantDraws(run, 2), run);
+    expect(state.downLeft[1]).toBe(0);
+    state = beginRound({ ...state, round: 3 }, plantDraws(run, 3), run);
+    expect(state.downLeft[1]).toBe(5);
+  });
+
+  it("capacity including downtime is (p / k) x (1 - q) / (1 - q + q x L)", () => {
+    const row = station(800000, 2, { breakdownStartPpm: 200000, breakdownLengthRounds: 4 });
+    // 0.4 x 0.8 / (0.8 + 0.8) = 0.2
+    expect(stationCapacity(row)).toBeCloseTo(0.2, 12);
+    expect(stationCapacity(station(720000))).toBeCloseTo(0.72, 12);
+  });
+});
+
+describe("orders, plant spec", () => {
+  it("steady, by hand at 0.5: arrivals in rounds 2, 4, 6", () => {
+    const run = settings({ params: { cards: 1 }, orders: { pattern: "steady", ratePpm: 500000 } });
+    let state = createInitialState(conwip, run);
+    const counts: number[] = [];
+    for (let t = 1; t <= 6; t++) {
+      const begun = beginRound(state, noDraws(t), run);
+      counts.push(begun.backlog!.length - state.backlog!.length);
+      state = { ...begun, round: t + 1 };
+    }
+    expect(counts).toEqual([0, 1, 0, 1, 0, 1]);
+    expect(state.backlog).toEqual([2, 4, 6]);
+  });
+  it("steady at more than one a round", () => {
+    const run = settings({ params: { cards: 1 }, orders: { pattern: "steady", ratePpm: 1500000 } });
+    const state = beginRound(createInitialState(conwip, run), noDraws(1), run);
+    expect(state.backlog).toEqual([1]);
+    expect(beginRound({ ...state, round: 2 }, noDraws(2), run).backlog).toEqual([1, 2, 2]);
+  });
+  it("random, by hand: one order exactly when the orders value is below the rate", () => {
+    const run = settings({ params: { cards: 1 }, orders: { pattern: "random", ratePpm: 500000 } });
+    let state = createInitialState(conwip, run);
+    for (let t = 1; t <= 50; t++) {
+      const before = state.backlog!.length;
+      state = beginRound(state, plantDraws(run, t), run);
+      const value = plantValue(1, 1, 0, 0, STREAM.orders, 0, t - 1);
+      expect(state.backlog!.length - before).toBe(value < 500000 ? 1 : 0);
+      state = { ...state, round: t + 1 };
+    }
+  });
+});
+
+describe("timestamps", () => {
+  it("a job's arrival is its order's round, and its release is the round it entered", () => {
+    const run = settings({
+      params: { cards: 1 },
+      orders: { pattern: "steady", ratePpm: 1000000 },
+      handOff: "none",
+      lineLength: 1,
+      stations: [station()],
+    });
+    const seen: [number, number, number][] = [];
+    runGame(conwip, run, { horizon: 6, warmUp: 0, sink: { shipped: (job, round) => seen.push([job.arrival, job.released, round]), endRound: () => {} } });
+    // One card, one station. Order 1 released in round 1, ships in 2. Order 2 released in 2, ships in 3.
+    expect(seen).toEqual([
+      [1, 1, 2],
+      [2, 2, 3],
+      [3, 3, 4],
+      [4, 4, 5],
+      [5, 5, 6],
+    ]);
+  });
+  it("with orders piling up, jobs take the oldest order first", () => {
+    const run = settings({
+      params: { cards: 1 },
+      orders: { pattern: "steady", ratePpm: 2000000 },
+      handOff: "none",
+      lineLength: 1,
+      stations: [station()],
+    });
+    const seen: [number, number][] = [];
+    runGame(conwip, run, { horizon: 5, warmUp: 0, sink: { shipped: (job) => seen.push([job.arrival, job.released]), endRound: () => {} } });
+    expect(seen).toEqual([
+      [1, 1],
+      [1, 2],
+      [2, 3],
+      [2, 4],
+    ]);
+  });
+  it("with no order stream, arrival is the release round", () => {
+    const { state } = runGame(conwip, settings({ params: { cards: 2 } }), { horizon: 1, warmUp: 0 });
+    expect(state.jobs[1]).toMatchObject({ arrival: 1, released: 1 });
+  });
+  it("a release beyond the orders waiting throws, and so do broken counts", () => {
+    const run = settings({ params: { cards: 3 }, orders: { pattern: "steady", ratePpm: 1000000 } });
+    const before = beginRound(createInitialState(conwip, run), noDraws(1), run);
+    const tooMany = addJob(addJob(before, "inbound.1", null), "inbound.1", null);
+    expect(() => stampNewJobs(before, tooMany)).toThrow(errorCode("release_exceeds_orders"));
+    expect(() => stampNewJobs(tooMany, before)).toThrow(errorCode("invariant_broken"));
+    expect(() => stampNewJobs(before, { ...before, nextJobId: before.nextJobId + 1 })).toThrow(errorCode("invariant_broken"));
+    expect(stampNewJobs(before, before)).toBe(before);
+  });
+  it("a module that releases too many is caught by the engine", () => {
+    const greedy: Module = { ...conwip, release: (state) => addJob(state, "inbound.1", { type: "C", owner: 0 }) };
+    const run = settings({ params: { cards: 3 }, orders: { pattern: "steady", ratePpm: 100000 } });
+    expect(() => runRound(createInitialState(greedy, run), greedy, plantDraws(run, 1), run, [], noEmit)).toThrow(errorCode("release_exceeds_orders"));
+  });
+  it("a module that loses a job is caught at the end of the round", () => {
+    const leaky: Module = {
+      ...conwip,
+      start: (state, station, emit) => {
+        const next = conwip.start(state, station, emit);
+        return next === state ? state : { ...next, zones: { ...next.zones, [`machine.${station}`]: [] } };
+      },
+    };
+    const run = settings({ mode: "slide", params: { cards: 7 } });
+    expect(() => runRound(createInitialState(leaky, run), leaky, plantDraws(run, 1), run, [], noEmit)).toThrow(errorCode("invariant_broken"));
+  });
+});
+
+describe("summary and metrics plumbing", () => {
+  it("summary counts every job on the floor", () => {
+    const run = settings({ mode: "slide", params: { cards: 7 } });
+    const state = createInitialState(conwip, run);
+    expect(summarize(state)).toEqual({ round: 1, wip: 7, shipped: 0 });
+    expect(summarize(roundsOf(conwip, run, 1)[0]!)).toEqual({ round: 2, wip: 7, shipped: 1 });
+  });
+
+  it("no measured round gives zeros, nulls and no flags", () => {
+    const run = settings({ params: { cards: 1 } });
+    const collector = createMetrics(run, 0);
+    const metrics = collector.finish(createInitialState(conwip, run));
+    expect(metrics).toMatchObject({ rounds: 0, throughput: 0, floorWip: 0, floorCycleTime: null, customerWait: null, heldFraction: null, load: null });
+    expect(metrics.flags.utilizationAtOrAbove100).toBe(false);
+  });
+
+  it("capacity 0 gives no utilization or load figure and nothing below zero", () => {
+    const run = settings({ lineLength: 1, stations: [station(0)], params: { cards: 2 }, orders: { pattern: "steady", ratePpm: 500000 } });
+    const { metrics } = runGame(conwip, run, { horizon: 100, warmUp: 10 });
+    expect(metrics.utilization).toBeNull();
+    expect(metrics.load).toBeNull();
+    expect(metrics.throughput).toBe(0);
+    expect(metrics.floorWip).toBe(2);
+  });
+
+  it("warm up leaves earlier rounds out of the window", () => {
+    const run = settings({ lineLength: 1, stations: [station()], handOff: "none", params: { cards: 1 } });
+    const { metrics } = runGame(conwip, run, { horizon: 10, warmUp: 4 });
+    expect(metrics.rounds).toBe(10);
+    // One card, one station: one ship a round from round 2. Rounds 5 to 10 are measured.
+    expect(metrics.jobsMeasured).toBe(6);
+    expect(metrics.throughput).toBe(1);
+    expect(metrics.floorWip).toBe(1);
+    expect(metrics.floorCycleTime).toBe(1);
+    expect(metrics.unfinishedOrders).toBe(1);
+    expect(metrics.unfinishedAgeMean).toBeNull();
+  });
+
+  it("flags utilization at 100%", () => {
+    const run = settings({ lineLength: 1, stations: [station()], handOff: "none", params: { cards: 1 } });
+    expect(runGame(conwip, run, { horizon: 10, warmUp: 1 }).metrics.flags.utilizationAtOrAbove100).toBe(true);
+  });
+
+  it("load uses the order rate, or for push with no orders the release rate", () => {
+    const base = { lineLength: 1, stations: [station(800000)] };
+    const withOrders = settings({ ...base, params: { releaseRatePpm: 0, onArrival: 1 }, orders: { pattern: "steady", ratePpm: 400000 } });
+    expect(runGame(push, withOrders, { horizon: 10, warmUp: 1 }).metrics.load).toBeCloseTo(0.5, 12);
+    const noOrders = settings({ ...base, params: { releaseRatePpm: 800000, onArrival: 0 } });
+    const metrics = runGame(push, noOrders, { horizon: 10, warmUp: 1 }).metrics;
+    expect(metrics.load).toBeCloseTo(1, 12);
+    expect(metrics.flags.loadAtOrAbove100).toBe(true);
+    const cards = settings({ ...base, params: { cards: 2 } });
+    expect(runGame(conwip, cards, { horizon: 10, warmUp: 1 }).metrics.load).toBeNull();
+  });
+});
+
+describe("settings from a scenario", () => {
+  const scenario: Scenario = {
+    schema: 1,
+    label: "test",
+    versions: { app: 1, engine: 1, plant: 1, methods: 1 },
+    method: "conwip",
+    params: { cards: 3 },
+    lineLength: 3,
+    mode: "batch",
+    handOff: "none",
+    handPlaySeed: 1,
+    decisionSeed: 7,
+    stations: [station(800000, 2), station(800000), station(800000)],
+    breakdownWindows: [],
+    capacityError: null,
+    planCapacityPpm: 800000,
+    orders: { pattern: "none", ratePpm: 0 },
+    releasePacing: "even",
+    horizon: 100,
+    warmUp: 10,
+    replications: 1,
+    guidedRounds: 2,
+    decision: null,
+  };
+  it("passes settings through with no capacity error", () => {
+    const run = runSettings(scenario, { seed: 7, attempt: 1, replication: 2 });
+    expect(run).toMatchObject({ plantVersion: 1, seed: 7, attempt: 1, replication: 2, handOff: "none", lineLength: 3 });
+    expect(run.stations).toBe(scenario.stations);
+  });
+  it("applies one hidden figure to every station as successPpm = capacity x k", () => {
+    const hidden = { ...scenario, capacityError: { lowPpm: 300000, highPpm: 400000 } };
+    const capacity = hiddenCapacityPpm(1, 7, 2, 300000, 400000);
+    const run = runSettings(hidden, { seed: 7, attempt: 2, replication: 5 });
+    expect(run.stations.map((row) => row.successPpm)).toEqual([capacity * 2, capacity, capacity]);
+    // Attempts differ, replications do not, since intervals hold capacity fixed.
+    expect(runSettings(hidden, { seed: 7, attempt: 2, replication: 0 }).stations).toEqual(run.stations);
+    expect(runSettings(hidden, { seed: 7, attempt: 3, replication: 5 }).stations).not.toEqual(run.stations);
+  });
+  it("refuses a hidden figure that needs a chance above 1,000,000", () => {
+    const hidden = { ...scenario, capacityError: { lowPpm: 900000, highPpm: 950000 } };
+    expect(() => runSettings(hidden, { seed: 7, attempt: 0, replication: 0 })).toThrow(errorCode("invalid_settings"));
+  });
+});
