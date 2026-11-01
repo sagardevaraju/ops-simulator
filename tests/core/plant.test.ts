@@ -208,6 +208,12 @@ describe("hidden capacity", () => {
     // 159673 x 200001 = 31,934,759,673, floor over 1,000,000 is 31,934.
     expect(hiddenCapacityPpm(1, 7, 2, 600000, 800000)).toBe(631934);
   });
+  it("reaches both ends of the range: at low 0 and high 1 the value splits at 500,000", () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const value = plantValue(1, seed, 0, 0, STREAM.capacity, 0, 0);
+      expect(hiddenCapacityPpm(1, seed, 0, 0, 1)).toBe(value >= 500000 ? 1 : 0);
+    }
+  });
   it("a figure with low equal to high is that figure", () => {
     expect(hiddenCapacityPpm(1, 7, 2, 750000, 750000)).toBe(750000);
   });

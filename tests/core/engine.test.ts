@@ -102,6 +102,18 @@ describe("k successes per job, plant spec", () => {
     expect(roundsOf(conwip, one(1000000, 1), 100).at(-1)!.shipped).toBe(99);
   });
 
+  it("a value equal to the chance does not succeed, since success is value < successPpm", () => {
+    const value = plantValue(1, 1, 0, 0, STREAM.service, 1, 1);
+    const shippedAt = (successPpm: number) => {
+      const run = one(successPpm, 1);
+      let state = createInitialState(conwip, run);
+      state = runRound(state, conwip, plantDraws(run, 1), run, [], noEmit);
+      return runRound(state, conwip, plantDraws(run, 2), run, [], noEmit).shipped;
+    };
+    expect(shippedAt(value)).toBe(0);
+    expect(shippedAt(value + 1)).toBe(1);
+  });
+
   it("a station's finish uses that station's value at key round t - 1, read by hand", () => {
     const run = one(500000, 1);
     let state = createInitialState(conwip, run);
@@ -215,6 +227,15 @@ describe("breakdowns", () => {
     expect(state.shipped).toBe(1);
   });
 
+  it("a press sets the larger of what is left and the press's rounds", () => {
+    const run = conwipOn({});
+    const start = createInitialState(conwip, run);
+    const held = { ...start, round: 2, downLeft: [0, 4], pendingDown: [0, 1] };
+    expect(beginRound(held, plantDraws(run, 2), run).downLeft[1]).toBe(3);
+    const longer = { ...start, round: 2, downLeft: [0, 2], pendingDown: [0, 5] };
+    expect(beginRound(longer, plantDraws(run, 2), run).downLeft[1]).toBe(5);
+  });
+
   it("a station in a window or press draws no new outage", () => {
     const row = station(1000000, 1, { breakdownStartPpm: 1000000, breakdownLengthRounds: 5 });
     const run = conwipOn({ stations: [row], breakdownWindows: [{ station: 1, fromRound: 1, rounds: 2 }] });
@@ -254,6 +275,15 @@ describe("orders, plant spec", () => {
     expect(state.backlog).toEqual([1]);
     expect(beginRound({ ...state, round: 2 }, noDraws(2), run).backlog).toEqual([1, 2, 2]);
   });
+  it("random: a value equal to the rate brings no order", () => {
+    const value = plantValue(1, 1, 0, 0, STREAM.orders, 0, 0);
+    const arrivals = (ratePpm: number) => {
+      const run = settings({ params: { cards: 1 }, orders: { pattern: "random", ratePpm } });
+      return beginRound(createInitialState(conwip, run), plantDraws(run, 1), run).backlog!.length;
+    };
+    expect(arrivals(value)).toBe(0);
+    expect(arrivals(value + 1)).toBe(1);
+  });
   it("random, by hand: one order exactly when the orders value is below the rate", () => {
     const run = settings({ params: { cards: 1 }, orders: { pattern: "random", ratePpm: 500000 } });
     let state = createInitialState(conwip, run);
@@ -264,6 +294,35 @@ describe("orders, plant spec", () => {
       expect(state.backlog!.length - before).toBe(value < 500000 ? 1 : 0);
       state = { ...state, round: t + 1 };
     }
+  });
+});
+
+describe("a longer horizon leaves earlier rounds unchanged", () => {
+  it("the first 200 rounds of a 500 round run match a 200 round run, board for board", () => {
+    const run = settings({ stations: [station(800000), station(700000), station(900000)], params: { cards: 4 } });
+    const short = roundsOf(conwip, run, 200);
+    const long = roundsOf(conwip, run, 500).slice(0, 200);
+    expect(long).toEqual(short);
+  });
+  it("stations 1 to 3 of a longer line get the same service values, so Station 1's first job leaves on the same round", () => {
+    const firstShip = (lineLength: number) => {
+      const run = settings({
+        lineLength,
+        stations: Array.from({ length: lineLength }, () => station(500000)),
+        handOff: "none",
+        params: { cards: 1 },
+      });
+      const leaves: number[] = [];
+      let state = createInitialState(conwip, run);
+      for (let t = 1; t <= 50 && leaves.length === 0; t++) {
+        const before = state.zones["machine.1"]!.length;
+        state = runRound(state, conwip, plantDraws(run, t), run, [], noEmit);
+        if (before === 1 && state.zones["machine.1"]!.length === 0) leaves.push(t);
+      }
+      return leaves;
+    };
+    expect(firstShip(5)).toEqual(firstShip(3));
+    expect(firstShip(3)).toHaveLength(1);
   });
 });
 

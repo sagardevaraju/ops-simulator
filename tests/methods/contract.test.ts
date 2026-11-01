@@ -126,6 +126,10 @@ describe.each(METHODS.map((module) => [module.id, module] as const))("module %s"
       expect(() => module.transfer(wrong, station, noEmit)).not.toThrow();
     }
     expect(module.start(wrong, 1, noEmit)).toEqual(wrong);
+    // Only the last station ships, whatever waits in outbound.
+    expect(module.transfer(wrong, 1, noEmit)).toEqual(wrong);
+    expect(module.transfer(wrong, 2, noEmit)).toEqual(wrong);
+    expect(module.transfer(wrong, 3, noEmit).shippedNow).toHaveLength(1);
     expect(module.finish(wrong, 1, { done: false }, noEmit)).toEqual(wrong);
   });
 
