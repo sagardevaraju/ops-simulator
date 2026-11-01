@@ -10,7 +10,8 @@ type Job = { id: number; card: CardRef | null; arrival: number; released: number
 
 type State = {
   // engine owned
-  round: number              // starts at 1
+  round: number              // the game round, starts at 1. The plant key uses round - 1
+  params: Record<string, number | number[]> // read only, the method's settings
   lineLength: number
   nextJobId: number
   shipped: number
@@ -42,17 +43,17 @@ type Summary = { round: number; wip: number; shipped: number } // wip counts eve
 type RuleEvent = { phase: "finish" | "start" | "transfer" | "release"; station: number; rule: string; zones: string[] }
 ```
 
-**Why the board is this shape (inferred):** job ids are given in line order, furthest along first, so "first in, first out" is the same as "lowest id first" on a serial line. A job moved out of a zone and back lands in the same place, so player move order cannot change the state. The hash list is, in order: round, nextJobId, shipped, progress, downLeft, zones and boxes in ascending id order (count, then contents), jobs by id (id, card type code, owner, arrival, released), and the backlog. Slide setup jobs have arrival and released 0.
+**Why the board is this shape (inferred):** job ids are given in line order, furthest along first, so "first in, first out" is the same as "lowest id first" on a serial line. A job moved out of a zone and back lands in the same place, so player move order cannot change the state. The hash list is, in order: round, params in ascending id order, nextJobId, shipped, progress, downLeft, zones and boxes in ascending id order (count, then contents), jobs by id (id, card type code, owner, arrival, released), and the backlog. Hashed as integers, a card type code is K 1, P 2, M 3, C 4, a null card is type 0 and owner 0, and a null backlog is a count of 4,294,967,295. Slide setup jobs have arrival and released 0.
 
-**Hooks:** `finish` receives `draw = { done: boolean }`, computed by the engine as in `docs/plant_spec.md`. `release` receives `draw = { value: number | null }` for random pacing, and `ordersWaiting: number | null`. `emit` takes a `RuleEvent`. Hooks are pure and do not mutate their input. They must not throw on a wrong board. `src/methods` cannot import running code from `src/core`, so shared moves live in `src/methods/shared.ts`. The engine fills in timestamps for new jobs and throws if `release` exceeds `ordersWaiting`. `invariant` checks conservation only, never whether a rule was followed.
+**Hooks:** `finish` receives `draw = { done: boolean }`, computed by the engine as in `docs/plant_spec.md`. `release` receives `draw = { value: number | null }` for random pacing, and `ordersWaiting: number | null`. `emit` takes a `RuleEvent`. Hooks are pure and do not mutate their input. They must not throw on a wrong board. `src/methods` cannot import running code from `src/core`, so shared moves live in `src/methods/shared.ts`. The engine fills in timestamps for new jobs and throws if `release` exceeds `ordersWaiting`. `invariant` checks conservation only, never whether a rule was followed. It reads the card total from `params`, so a lost card is caught.
 
 **Additions to the design's types, approved by Sagar on 2026-10-31:** `Module.releaseBox: string | null`, and the `move` fields under "Free moves".
 
 ## The round
 
 ```text
-literal, always in hand play:  for k in 3, 2, 1: finish(k), start(k), transfer(k).  Then release.
-none:  all finish, all transfer, release, all start, each in the order 3, 2, 1.
+literal, always in hand play:  for k from L down to 1: finish(k), start(k), transfer(k).  Then release.
+none:  all finish, all transfer, release, all start, each from L down to 1.
 ```
 
 The engine runs these sequences, and modules never see the setting.
@@ -67,6 +68,13 @@ L is the last station. All queues take the lowest id first.
 | 1 card, slides 30, 31 | Machine to `inbound.(k+1)` with its card. k = L: to `outbound.L` | Needs a free card at k. The old card goes to its owner's box, and k's card goes on the job | k = L: ship all of `outbound.L`, cards to `box.K.L` | While `box.K.0` has a card, a new job with it enters `inbound.1` |
 | CONWIP, slides 33, 34 | As 1 card | No card needed, as the job already holds one | k = L: ship all of `outbound.L`, cards to `box.C.0` | While `box.C.0` has a card, a new job with it enters `inbound.1` |
 | MRP, slides 36, 37 | As 1 card, no card | Nothing else needed | k = L: ship all of `outbound.L` | Schedule 4, 2, 2, 1, 4, 4, 4, 4 by round, then none (reading inferred) |
+
+**Batch only methods**, no cards and no hand play. These back the decision game's baselines:
+
+| Method | `finish(k)`, `start(k)` | `transfer(k)` | `release` |
+| --- | --- | --- | --- |
+| Push | As MRP | As MRP | Even pacing allows `floor(t x rate / 1,000,000) - floor((t - 1) x rate / 1,000,000)` jobs in game round t, with `params.releaseRatePpm`. Random pacing allows one when the value is below the rate, plus any whole jobs in the rate. Release at most `ordersWaiting`. A chance with no order waiting is lost, not banked, as in `probe/gate_model.py` |
+| Release on arrival | As MRP | As MRP | All of `ordersWaiting`. It needs an order stream |
 
 With an order stream, card methods release at most `ordersWaiting` jobs (inferred, and the kanban order rule is a gate output). MRP ignores orders, as it is not in batch comparisons unless the gate adds it.
 
@@ -141,7 +149,7 @@ In plain terms, it plays the same game correctly beside the player's game and fi
 
 **What counts as the same:** every zone has the same number of jobs, the same mix of cards on those jobs, every box has the same number of cards, and shipped is equal. Job ids, the order of moves and detours do not count, so a player who wanders and ends right is right.
 
-**What it reports:** `{ round, station, zone, expected, actual, rule, text, source }`. The rule is the first `RuleEvent` from the correct turn that touches a differing zone. If none does, the player made a move no rule calls for, and it cites `S.extra_move` (inferred).
+**What it reports:** `{ round, station, zone, expected, actual, rule, text, source }`. It reports the first differing zone, taking the machine, then outbound, inbound and boxes. The rule is the last `RuleEvent` from the correct turn that touches that zone. If none does, the player made a move no rule calls for, and it cites `S.extra_move` (inferred).
 
 *   **Active turn:** it is compared with its correct end state too, and differences read as "still to do".
 *   **No difference:** "Correct through round r, Station k".

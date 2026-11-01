@@ -8,13 +8,13 @@ SQLite types on Turso. Times are whole milliseconds since 1970, UTC. Ids are ran
 
 | Table and key | Columns | Foreign keys | Other indexes |
 | --- | --- | --- | --- |
-| `sessions`, `id` | class_code, scenario_copy JSON, decision_seed* INTEGER, versions JSON, admin_token_hash, version, attempt, revealed_attempt (null until reveal), locked, guided_rounds, phase (`guided`, `decision`, `revealed`, `ended`), last_activity_at*, created_at, expires_at | | Unique class_code. expires_at |
-| `groups`, `id` | session_id, group_code, number*, version, summary JSON, last_seq*, last_hash*, flagged*, last_activity_at | session_id to `sessions` | Unique group_code. session_id |
-| `members`, `id` | group_id, nickname, token_hash, seat (1 to 3), stations* JSON, left_at*, last_chat_at* | group_id to `groups` | Unique token_hash. Unique (group_id, seat) where left_at is null |
+| `sessions`, `id` | class_code, scenario_copy JSON, attempt_seeds* JSON (one secret seed per attempt), versions JSON, admin_token_hash, version, attempt, revealed_attempt (null until reveal), guided_rounds, phase (`guided`, `decision`, `revealed`, `ended`), last_activity_at*, created_at, expires_at | | Unique class_code. Unique admin_token_hash. expires_at |
+| `groups`, `id` | session_id, group_code, number*, version, summary JSON, last_seq*, last_hash*, flagged*, locked*, last_activity_at | session_id to `sessions` | Unique group_code. session_id |
+| `members`, `id` | group_id, nickname, token_hash, seat (1 to 3), stations* JSON, left_at*, last_chat_at* | group_id to `groups` | Unique token_hash. Unique (group_id, seat) where left_at is null. group_id |
 | `actions`, (group_id, seq), without rowid | action_id, payload JSON, hash (null on a server written marker), summary JSON (null likewise), flagged, created_at | group_id to `groups` | Unique (group_id, action_id) |
 | `decisions`, (group_id, attempt) | session_id*, method, value, prediction JSON, created_at | group_id to `groups`, session_id to `sessions` | (session_id, attempt) |
-| `chat_messages`, `id` autoincrement | group_id, member_id (null for the admin), text (up to 500), created_at | group_id to `groups`, member_id to `members` | (group_id, id) |
-| `codes`, `code` | kind (`scenario`, `class`, `group`), target_id, expires_at (null when kept) | None, as the target varies by kind | target_id |
+| `chat_messages`, `id` autoincrement | group_id, member_id (null for the admin), text (up to 500), created_at | group_id to `groups`, member_id to `members` | (group_id, id). member_id |
+| `codes`, `code` | kind (`scenario`, `class`, `group`), target_id, expires_at (scenario codes only, null when kept. Null on class and group codes, which follow their session on read) | None, as the target varies by kind | target_id |
 | `scenarios`, `code` | settings JSON, versions JSON, keep, created_at, expires_at (null when kept) | None. A session holds its own copy | expires_at |
 | `saved_results`, `id` | labels JSON, decisions JSON, predictions JSON, outcomes JSON, versions* JSON, created_at | None, as it outlives its session | |
 | `settings`, `id` always 1 | rooms_on, session_count, count_month* | | |
@@ -23,11 +23,12 @@ SQLite types on Turso. Times are whole milliseconds since 1970, UTC. Ids are ran
 
 *   **Foreign keys:** none cascade, so a missed child row raises an error and does not vanish silently. Whether Turso enforces them on each connection is confirmed in the hosting spike (item 22). `npm run test:api` tests this.
 *   **Expiry:** only `sessions` holds the expiry for a session's records. `groups`, `members`, `actions`, `decisions` and `chat_messages` follow their session. A read uses the session's effective expiry, and the nightly job finds child rows through the session they belong to.
-*   **Deletion order:** `chat_messages`, `decisions`, `actions`, `members`, `groups`, `codes`, `sessions`. "End session" deletes `chat_messages` and `members` at once, and sets the phase to `ended`.
+*   **Deletion order:** `chat_messages`, `decisions`, `actions`, `members`, `codes`, `groups`, `sessions`, so group codes can still be found through their group. "End session" deletes `chat_messages` at once, clears every member's nickname at once, and sets the phase to `ended`. Member rows stay until the nightly clear, so the next poll returns the `ended` phase and polling stops, and not `invalid_token`.
+*   **Lock:** `groups.locked` refuses new players to that group, with `group_locked`. Its members keep playing. A class code join skips locked groups.
 *   **No names in the log:** `actions` and `decisions` have no member column, so removing names leaves them whole.
 *   **Polled rows:** one poll reads `members` by token_hash, then `groups` and `sessions` by key, in one statement of 3 indexed rows. An admin summary reads `sessions` and that session's `groups`, up to 31 rows. A poll never writes.
-*   **Activity:** `sessions.last_activity_at` is bumped with the session version, at most every 5 seconds, so it is close enough for the one hour rule.
-*   **The decision seed** is a separate column, because `join` returns the scenario copy and the seed must stay on the server until reveal.
+*   **Activity:** `sessions.last_activity_at` is bumped by every action and chat message, at most every 5 seconds, separately from the session version, which moves only when a summary changes. A group that only chats still counts as active. A poll never bumps it.
+*   **The attempt seeds** are a separate column, because `join` returns the scenario copy and each seed must stay on the server until its attempt is revealed. See "Hidden capacity" in `docs/plant_spec.md`.
 
 ## Scenario fields
 
@@ -43,7 +44,7 @@ One versioned JSON object, used by share links, `scenarios.settings` and `sessio
 | `lineLength` | 1 to 10 | Exactly 3 in hand play |
 | `mode` | `slide` or `batch` | |
 | `handOff` | `literal` or `none` | Always literal in hand play. Gate sets the rest |
-| `handPlaySeed`, `decisionSeed` | 0 to 4,294,967,295 | `decisionSeed` is moved to its own column in a session |
+| `handPlaySeed`, `decisionSeed` | 0 to 4,294,967,295 | `decisionSeed` is for solo play. A session ignores it and draws its own attempt seeds |
 | `stations` | `[{ successPpm, k, breakdownStartPpm, breakdownLengthRounds }]` | Per station. See `docs/plant_spec.md` |
 | `breakdownWindows` | `[{ station, fromRound, rounds }]` | Admin windows |
 | `capacityError` | `{ lowPpm, highPpm }` or null | Gate |
