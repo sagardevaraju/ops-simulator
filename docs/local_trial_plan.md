@@ -14,6 +14,17 @@ All of these hold on one command, `npm run trial`, with no accounts and nothing 
 6. **Lesson wording:** the game says only what the evidence supports. See "Guard rail tests" below.
 7. **Checks:** build, lint, unit, oracle, API and browser tests all pass in Chromium and WebKit, and an independent Opus review has no open blockers or majors.
 
+## Quality bar
+
+Sagar set this on 2026-10-31. The product must look polished and well made, never half baked, for industry practitioners and hiring managers as well as classmates, professors and instructors. A correct model and an honest claim still come first, and polish never overrides them.
+
+*   **Direction first:** before any screen is built, phase 1 fixes a visual direction and a design system in `src/ui/styles.css` and `docs/design_system.md`: type, color, spacing, motion, chart style and the look of the factory floor. Generic dashboard defaults fail.
+*   **Reviewed early and often:** independent UI and UX designer agents on the Fable model, each in a fresh context, review running screens at desktop and phone widths at the end of phases 1 to 4, not only in phase 5. Blockers and majors are fixed before the next phase.
+*   **Nothing unfinished:** no placeholder art, no lorem ipsum, no default browser controls, no raw error text and no screen without its loading, empty and failure states. A feature that can't reach this bar is cut, not shipped rough.
+*   **Credible to practitioners:** plain, exact operations language, with units on every number and intervals where results are uncertain. Each claim is labelled by its evidence, so an expert finds nothing overstated.
+*   **Readable by hiring managers:** a README that shows the product and explains the model and how it was checked, a clean history, tidy structure, and no stray drafts or scratch files in the repository.
+*   **Works everywhere it's shown:** keyboard use and screen readers work, the layout holds at phone width, and motion respects reduced motion settings.
+
 ## Not part of this plan
 
 Hosting and accounts (items 22 and 45), the load test (item 36), deployment documents and the deck (items 37 to 39). They follow the trial. Classmate tests are cut. Anything that only real Vercel or Turso can confirm stays listed as unverified.
@@ -29,7 +40,7 @@ The loop in `docs/goal.md`, restarted with `/loop` and the prompt below. Each pa
 | Phase | Items | Done when |
 | --- | --- | --- |
 | 0. In progress now | Engine review and fixes. Item 46 and the guard rail test drafts. Server items 17 to 21 | Review has no open blockers or majors. Design matches the gate result |
-| 1. Foundation | Merge the gate branch (PR 4). Items 11, 13, 14, 15, 16, and a local server and `npm run trial` | The site starts locally and shows live checks and experiment charts |
+| 1. Foundation | Merge the gate branch (PR 4). Visual direction and design system first. Items 11, 13, 14, 15, 16, and a local server and `npm run trial` | The site starts locally and shows live checks and experiment charts, at the quality bar |
 | 2. Decision game | Items 23, 48, 24 and 25, then 26 and 47 | A new user finishes a decision round alone, and 2 groups commit and reveal locally |
 | 3. Hand play | Items 27 to 30, and 33 | All methods play by hand. Hand traces pass. Item 42's kanban checks pass |
 | 4. Finishing features | Items 31, 32, 34 and 35, the rest of 43 and 44, and local run instructions | Scenarios, admin, results and chat work. All tests pass |
