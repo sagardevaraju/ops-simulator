@@ -11,6 +11,7 @@
  *   none:    G1 + G2 + G3. A job released in round r starts in r, and starts at once at each station.
  * At p = 1 and k = 1 this gives 6 and 3, the T0 of W/6 and W/3.
  */
+import { performance } from "node:perf_hooks";
 import { describe, expect, it, vi } from "vitest";
 import { noEmit, runGame } from "../../src/core/engine";
 import type { HandOff, Module, Orders, ReleasePacing, RunSettings } from "../../src/core/types";
@@ -247,6 +248,61 @@ describe("Geo/Geo/1, a closed form derived by hand", () => {
       expect(m.backlog).toBe(0);
       expect(m.customerWait).toBeCloseTo(m.floorCycleTime!, 12);
     }
+  });
+});
+
+describe("Geo/Geo/1 under literal, derived by hand", () => {
+  // Literal adds one round to the none result, because a job released after the turn waits a
+  // round before it can start: cycle time = (1 - lambda) / (p - lambda) + 1. Little's Law then gives
+  // WIP = lambda x cycle time, which is checked here against the formula, not against timestamps.
+  it.each([
+    [0.5, 0.8],
+    [0.3, 0.9],
+    [0.7, 0.8],
+  ] as const)("push at lambda = %d, p = %d", (lambda, p) => {
+    const run = settings({
+      lineLength: 1,
+      stations: [station(p * 1e6)],
+      handOff: "literal",
+      releasePacing: "random",
+      params: { releaseRatePpm: lambda * 1e6, onArrival: 0 },
+    });
+    const metrics = replicate(push, run, 30, { horizon: 40_000, warmUp: 4_000 });
+    const cycle = (1 - lambda) / (p - lambda) + 1;
+    expectNear(metrics.map((m) => m.floorCycleTime!), cycle);
+    expectNear(metrics.map((m) => m.throughput), lambda);
+    expectNear(metrics.map((m) => m.floorWip), lambda * cycle);
+  });
+});
+
+describe("a deterministic uneven line, derived by hand", () => {
+  // Two stations at capacity 1, with k = 1 and k = 3, so the second is the bottleneck at 1/3.
+  // Horizon less warm up is 3000, a whole number of periods at every setting here.
+  it.each([
+    ["literal", 1, 1 / 6, 6],
+    ["literal", 2, 1 / 3, 6],
+    ["literal", 3, 1 / 3, 9],
+    ["none", 1, 1 / 4, 4],
+    ["none", 2, 1 / 3, 6],
+    ["none", 3, 1 / 3, 9],
+  ] as const)("%s at W = %d: X = %d, CT = %d", (handOff, cards, throughput, cycle) => {
+    const run = settings({ handOff, lineLength: 2, stations: [station(1000000, 1), station(1000000, 3)], params: { cards } });
+    const { metrics } = runGame(conwip, run, { horizon: 3200, warmUp: 200 });
+    expect(metrics.throughput).toBeCloseTo(throughput, 9);
+    expect(metrics.floorCycleTime).toBeCloseTo(cycle, 2);
+    expect(metrics.floorWip).toBeCloseTo(cards, 9);
+  });
+});
+
+describe("scale", () => {
+  it("a flood of 40,000 rounds takes seconds at most, about linear in rounds", () => {
+    // Took 76 s when hooks copied the jobs record. The limit only guards against that coming back.
+    const run = settings({ lineLength: 5, stations: line(5, 800000), params: { releaseRatePpm: 1000000, onArrival: 0 } });
+    const started = performance.now();
+    const { state, metrics } = runGame(push, run, { horizon: 40_000, warmUp: 1_000 });
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(state.nextJobId - 1 - state.shipped).toBeGreaterThan(7_000);
+    expect(metrics.flags.floorGrowing).toBe(true);
   });
 });
 

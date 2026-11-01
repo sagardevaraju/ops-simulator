@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { createInitialState, drainShipped, noEmit, runGame, runRound, stationOrder } from "../../src/core/engine";
-import { plantDraws } from "../../src/core/plant";
+import { plantDraws, plantValue, STREAM } from "../../src/core/plant";
 import { canonicalList, hashState } from "../../src/core/replay";
 import type { HandOff, Module, Params, RuleEvent, RunSettings, State } from "../../src/core/types";
 import { conwip, getMethod, METHODS, push } from "../../src/methods";
@@ -76,9 +76,25 @@ describe.each(METHODS.map((module) => [module.id, module] as const))("module %s"
         for (let t = 1; t <= 500; t++) {
           state = runRound(state, module, plantDraws(run, t), run, [], noEmit);
           module.invariant(state);
-          expect(state.nextJobId - 1 - state.shipped).toBeGreaterThanOrEqual(0);
+          // Counted from the board itself, not from the engine's own totals.
+          const onFloor = Object.keys(state.jobs).length;
+          const inZones = Object.values(state.zones).reduce((sum, ids) => sum + ids.length, 0);
+          expect(inZones).toBe(onFloor);
+          expect(state.nextJobId - 1).toBe(onFloor + state.shipped);
           for (const count of Object.values(state.boxes)) expect(count).toBeGreaterThanOrEqual(0);
-          if (state.backlog) expect(state.backlog.length).toBeGreaterThanOrEqual(0);
+          if (typeof params.cards === "number") {
+            const onJobs = Object.values(state.jobs).filter((job) => job.card !== null).length;
+            expect(onJobs + Object.values(state.boxes).reduce((sum, n) => sum + n, 0)).toBe(params.cards);
+          }
+          if (state.backlog) {
+            // Arrivals come straight from the plant function, so orders are conserved too.
+            if (run.orders.pattern === "random") {
+              let arrivals = 0;
+              for (let r = 1; r <= t; r++) if (plantValue(1, run.seed, 0, 0, STREAM.orders, 0, r - 1) < run.orders.ratePpm) arrivals++;
+              expect(state.backlog.length + onFloor + state.shipped).toBe(arrivals);
+            }
+            for (const arrival of state.backlog) expect(arrival).toBeLessThanOrEqual(t);
+          }
         }
       }
     }
@@ -98,7 +114,7 @@ describe.each(METHODS.map((module) => [module.id, module] as const))("module %s"
             expect(module.start(frozen, k, noEmit)).toEqual(module.start(frozen, k, noEmit));
             expect(module.transfer(frozen, k, noEmit)).toEqual(module.transfer(frozen, k, noEmit));
           }
-          for (const waiting of [null, 0, 1, 5]) {
+          for (const waiting of params.onArrival === 1 ? [0, 1, 5] : [null, 0, 1, 5]) {
             for (const value of [null, 0, 999999]) {
               expect(module.release(frozen, waiting, { value }, noEmit)).toEqual(module.release(frozen, waiting, { value }, noEmit));
             }
@@ -164,6 +180,42 @@ describe.each(METHODS.map((module) => [module.id, module] as const))("module %s"
       expect(hashState(a.state)).toBe(hashState(b.state));
       expect(a.metrics).toEqual(b.metrics);
     }
+  });
+
+  it("a whole game run in place inside runGame matches pure rounds, board for board and hash for hash", () => {
+    const breakdown = { breakdownStartPpm: 40000, breakdownLengthRounds: 3 };
+    const rough = [station(800000, 1, breakdown), station(700000, 2, breakdown), station(900000, 1, breakdown)];
+    for (const handOff of HAND_OFFS) {
+      for (const { params, over } of variants(module)) {
+        for (const stations of [over.stations!, rough]) {
+          const run = settings({ ...over, stations, handOff, params, breakdownWindows: [{ station: 2, fromRound: 30, rounds: 12 }] });
+          let pure = createInitialState(module, run);
+          const hashes: number[] = [];
+          for (let t = 1; t <= 300; t++) {
+            pure = runRound(pure, module, plantDraws(run, t), run, [], noEmit);
+            hashes.push(hashState(pure));
+          }
+          const seen: number[] = [];
+          const game = runGame(module, run, {
+            horizon: 300,
+            warmUp: 0,
+            sink: { shipped: () => {}, endRound: (state) => seen.push(hashState({ ...state, round: state.round + 1 })) },
+          });
+          expect(seen).toEqual(hashes);
+          expect(game.state).toEqual(pure);
+          expect(game.state.transient).toBeUndefined();
+        }
+      }
+    }
+  });
+
+  it("shipping changes zones safely inside runGame, with several jobs waiting in outbound", () => {
+    const { params } = variants(module)[0]!;
+    let state: State = { ...module.initialState(params, 3, "batch"), transient: true };
+    state = addJob(addJob(addJob(state, "outbound.3", null), "outbound.3", null), "outbound.3", null);
+    const after = module.transfer(state, 3, noEmit);
+    expect(after.shippedNow.map((job) => job.id)).toEqual([1, 2, 3]);
+    expect(after.zones["outbound.3"]).toEqual([]);
   });
 
   it("a lost job throws invariant_broken", () => {
@@ -236,6 +288,34 @@ describe.each(METHODS.map((module) => [module.id, module] as const))("module %s"
   });
 });
 
+describe("orders are conserved", () => {
+  const run = settings({ params: { cards: 2 }, orders: { pattern: "steady", ratePpm: 1000000 } });
+  const later = () => {
+    let state = createInitialState(conwip, run);
+    for (let t = 1; t <= 5; t++) state = runRound(state, conwip, plantDraws(run, t), run, [], noEmit);
+    return state;
+  };
+  it("an order lost from the backlog throws invariant_broken", () => {
+    const state = later();
+    expect(state.backlog!.length).toBeGreaterThan(0);
+    expect(() => conwip.invariant(state)).not.toThrow();
+    expect(() => conwip.invariant({ ...state, backlog: state.backlog!.slice(1) })).toThrow(errorCode("invariant_broken"));
+  });
+  it("an order from nowhere throws invariant_broken", () => {
+    const state = later();
+    expect(() => conwip.invariant({ ...state, backlog: [...state.backlog!, 1] })).toThrow(errorCode("invariant_broken"));
+  });
+  it("counts slide setup jobs as orders already in", () => {
+    const slide = settings({ mode: "slide", params: { cards: 7 }, orders: { pattern: "steady", ratePpm: 500000 } });
+    let state = createInitialState(conwip, slide);
+    for (let t = 1; t <= 20; t++) {
+      state = runRound(state, conwip, plantDraws(slide, t), slide, [], noEmit);
+      conwip.invariant(state);
+    }
+    expect(state.ordersIn).toBe(7 + 10);
+  });
+});
+
 describe("CONWIP slide start, slide 33", () => {
   it("places 7 jobs with cards, ids in line order, no free cards", () => {
     const state = conwip.initialState({ cards: 7 }, 3, "slide");
@@ -266,6 +346,10 @@ describe("CONWIP slide start, slide 33", () => {
     expect(() => conwip.invariant({ ...state, jobs: bare })).toThrow(errorCode("invariant_broken"));
     expect(() => conwip.invariant({ ...state, boxes: { "box.C.0": 1 } })).toThrow(errorCode("invariant_broken"));
     expect(() => conwip.invariant({ ...state, boxes: { "box.C.0": -1 } })).toThrow(errorCode("invariant_broken"));
+    // The card total balances here, 7 on jobs and -1 in the box against 6, so only the sign can catch it.
+    expect(() => conwip.invariant({ ...state, params: { cards: 6 }, boxes: { "box.C.0": -1 } })).toThrow(errorCode("invariant_broken"));
+    // More strays than cards in the box.
+    expect(() => conwip.invariant({ ...state, strayCards: { "box.C.0": [{ type: "K", owner: 1 }] } })).toThrow(errorCode("invariant_broken"));
     expect(() => conwip.invariant({ ...state, params: { cards: [7] } })).toThrow(errorCode("invariant_broken"));
   });
 });
@@ -400,7 +484,10 @@ describe("push release", () => {
     expect(released(empty(0, 1), 7, null)).toBe(7);
     expect(released(empty(5000000, 1), 2, null)).toBe(2);
     expect(released(empty(5000000, 1), 0, null)).toBe(0);
-    expect(released(empty(5000000, 1), null, null)).toBe(0);
+  });
+  it("release on arrival with no order stream throws, in the hook and in a run", () => {
+    expect(() => released(empty(5000000, 1), null, null)).toThrow(errorCode("invalid_settings"));
+    expect(() => runGame(push, settings({ params: { releaseRatePpm: 0, onArrival: 1 } }), { horizon: 2, warmUp: 0 })).toThrow(errorCode("invalid_settings"));
   });
   it("jobs carry no cards and the module has no release box", () => {
     expect(push.releaseBox).toBeNull();
@@ -413,8 +500,15 @@ describe("push release", () => {
     expect(push.supports).toEqual({ batch: true, handPlay: false, guided: false });
     expect(() => push.invariant({ ...empty(0), boxes: { "box.C.0": 1 } })).toThrow(errorCode("invariant_broken"));
   });
-  it("a missing rate means no release", () => {
-    const state = push.initialState({ onArrival: 0 }, 3, "batch");
-    expect(push.release(state, null, { value: null }, noEmit)).toBe(state);
+  it("a missing or bad rate throws, at the start and in the hook", () => {
+    for (const params of [{ onArrival: 0 }, {}, { releaseRatePpm: 0.5 }, { releaseRatePpm: -1 }, { releaseRatePpm: [1] }]) {
+      expect(() => push.initialState(params, 3, "batch")).toThrow(errorCode("invalid_settings"));
+    }
+    const state = push.initialState({ releaseRatePpm: 1 }, 3, "batch");
+    expect(() => push.release({ ...state, params: {} }, null, { value: null }, noEmit)).toThrow(errorCode("invalid_settings"));
+  });
+  it("release on arrival needs no rate, and onArrival must be 0 or 1", () => {
+    expect(() => push.initialState({ onArrival: 1 }, 3, "batch")).not.toThrow();
+    expect(() => push.initialState({ onArrival: 2, releaseRatePpm: 1 }, 3, "batch")).toThrow(errorCode("invalid_settings"));
   });
 });

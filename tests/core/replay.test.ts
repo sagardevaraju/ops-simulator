@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createInitialState, noEmit, runRound } from "../../src/core/engine";
+import { beginRound, createInitialState, noEmit, runRound } from "../../src/core/engine";
 import { plantDraws } from "../../src/core/plant";
 import { applyAction, canonicalList, hashState, replay, startHandGame, type HandGame } from "../../src/core/replay";
-import type { Action, ActionBody, RunSettings, State } from "../../src/core/types";
+import type { Action, ActionBody, BreakdownAction, Module, RunSettings, State } from "../../src/core/types";
 import { conwip, push } from "../../src/methods";
 import { errorCode, fixture, settings, station } from "../helpers/settings";
 
@@ -36,6 +36,12 @@ function correctRound(state: State): { bodies: ActionBody[] } {
   bodies.push({ kind: "release", count: (state.boxes["box.C.0"] ?? 0) + shipping });
   bodies.push({ kind: "endTurn", station: 1 });
   return { bodies };
+}
+
+function play2(game: HandGame, bodies: ActionBody[], module: Module, run: RunSettings): HandGame {
+  let next = game;
+  for (const body of bodies) next = applyAction(next, body, module, run);
+  return next;
 }
 
 function play(game: HandGame, bodies: ActionBody[], run: RunSettings): HandGame {
@@ -107,6 +113,59 @@ describe("hand play reaches the same board as the literal rules", () => {
     expect(game.state.shipped).toBe(auto.shipped);
   });
 
+  /** Plays each turn correctly from what is on the board, so it works at any capacity. */
+  function playRound(start: HandGame, run: RunSettings, presses: BreakdownAction[]): HandGame {
+    let game = play(start, presses, run);
+    for (const k of [3, 2, 1]) {
+      game = play(game, [{ kind: "finish", station: k }, { kind: "start", station: k }], run);
+      if (k === 3) {
+        while (game.state.zones["outbound.3"]!.length > 0) {
+          game = play(game, [
+            { kind: "move", station: 3, fromZone: "outbound.3", toZone: "box.C.0", token: "card" },
+            { kind: "move", station: 3, fromZone: "outbound.3", toZone: "shipped", token: "job" },
+          ], run);
+        }
+      }
+      if (k === 1) {
+        const free = game.state.boxes["box.C.0"]!;
+        const count = game.state.backlog ? Math.min(free, game.state.backlog.length) : free;
+        game = applyAction(game, { kind: "release", count }, conwip, run);
+      }
+      game = applyAction(game, { kind: "endTurn", station: k }, conwip, run);
+    }
+    return game;
+  }
+
+  it.each([
+    ["random plant", {}],
+    ["random orders", { orders: { pattern: "random", ratePpm: 600000 } }],
+    ["steady orders", { orders: { pattern: "steady", ratePpm: 700000 } }],
+  ] as [string, Partial<RunSettings>][])("on random plants with breakdowns and presses: %s", (_name, over) => {
+    const breakdown = { breakdownStartPpm: 30000, breakdownLengthRounds: 3 };
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const run = hand({
+        seed,
+        stations: [station(800000, 1, breakdown), station(700000, 1, breakdown), station(900000, 1, breakdown)],
+        breakdownWindows: [{ station: 2, fromRound: 20, rounds: 6 }],
+        ...over,
+      });
+      let game = startHandGame(conwip, run);
+      let auto = createInitialState(conwip, run);
+      let downRounds = 0;
+      for (let t = 1; t <= 150; t++) {
+        const presses: BreakdownAction[] = t % 17 === 0 ? [{ kind: "breakdown", station: 1 + (t % 3), rounds: 1 + (t % 4) }] : [];
+        game = playRound(game, run, presses);
+        auto = runRound(auto, conwip, plantDraws(run, t), run, presses, noEmit);
+        // Hand play has already begun the next round, so begin it on the batch state too.
+        const begun = beginRound(auto, plantDraws(run, t + 1), run);
+        expect(hashState(game.state), `seed ${seed}, round ${t}`).toBe(hashState(begun));
+        if (begun.downLeft.some((left) => left > 0)) downRounds++;
+      }
+      expect(downRounds).toBeGreaterThan(10);
+      expect(auto.shipped).toBeGreaterThan(20);
+    }
+  });
+
   it("player move order does not change the hash", () => {
     const run = hand();
     const moveFirst = play(startHandGame(conwip, run), [
@@ -162,6 +221,71 @@ describe("physical limits", () => {
   it("one finish try per station per round", () => {
     const game = applyAction(start(), { kind: "finish", station: 3 }, conwip, run);
     expect(() => applyAction(game, { kind: "finish", station: 3 }, conwip, run)).toThrow(errorCode("already_tried"));
+  });
+
+  describe("a job started this round first tries next round", () => {
+    /** CONWIP slide start, a correct round 1, and Station 3's correct turn in round 2. */
+    const atStation2InRound2 = () => {
+      const first = play(start(), correctRound(start().state).bodies, run);
+      return play(first, [
+        { kind: "finish", station: 3 },
+        { kind: "start", station: 3 },
+        { kind: "move", station: 3, fromZone: "outbound.3", toZone: "box.C.0", token: "card" },
+        { kind: "move", station: 3, fromZone: "outbound.3", toZone: "shipped", token: "job" },
+        { kind: "endTurn", station: 3 },
+      ], run);
+    };
+
+    it("start then finish at Station 2 in round 2 is refused, and job 4 moves on in round 3", () => {
+      let game = atStation2InRound2();
+      expect(game.state.zones["inbound.2"]).toEqual([4]);
+      game = applyAction(game, { kind: "start", station: 2 }, conwip, run);
+      expect(game.state.zones["machine.2"]).toEqual([4]);
+      expect(() => applyAction(game, { kind: "finish", station: 2 }, conwip, run)).toThrow(errorCode("already_tried"));
+      game = play(game, [{ kind: "endTurn", station: 2 }, { kind: "endTurn", station: 1 }, { kind: "endTurn", station: 3 }], run);
+      expect(game.state.round).toBe(3);
+      game = applyAction(game, { kind: "finish", station: 2 }, conwip, run);
+      expect(game.state.zones["machine.2"]).toEqual([]);
+      expect(game.state.zones["inbound.3"]).toContain(4);
+    });
+
+    it("a job moved into the machine by hand gets the same refusal", () => {
+      let game = atStation2InRound2();
+      game = applyAction(game, { kind: "move", station: 2, fromZone: "inbound.2", toZone: "machine.2", token: "job" }, conwip, run);
+      expect(() => applyAction(game, { kind: "finish", station: 2 }, conwip, run)).toThrow(errorCode("already_tried"));
+    });
+
+    it("so does a job loaded by another station's move earlier in the round", () => {
+      // In round 2, Station 3 moves job 4 into Station 2's empty machine, a wrong but allowed move.
+      const first = play(start(), correctRound(start().state).bodies, run);
+      let game = applyAction(first, { kind: "move", station: 3, fromZone: "inbound.2", toZone: "machine.2", token: "job" }, conwip, run);
+      game = applyAction(game, { kind: "endTurn", station: 3 }, conwip, run);
+      expect(() => applyAction(game, { kind: "finish", station: 2 }, conwip, run)).toThrow(errorCode("already_tried"));
+    });
+
+    it("a start that loads nothing does not use the try", () => {
+      let game = start();
+      game = applyAction(game, { kind: "start", station: 3 }, conwip, run);
+      game = applyAction(game, { kind: "finish", station: 3 }, conwip, run);
+      expect(game.state.zones["outbound.3"]).toEqual([1]);
+    });
+
+    it("finish then start is the correct order, and a second job does not finish", () => {
+      let game = start();
+      game = play(game, [{ kind: "finish", station: 3 }, { kind: "start", station: 3 }], run);
+      expect(game.state.zones["machine.3"]).toEqual([2]);
+      expect(() => applyAction(game, { kind: "finish", station: 3 }, conwip, run)).toThrow(errorCode("already_tried"));
+    });
+
+    it("a refused finish changes nothing and rewind clears the record", () => {
+      let game = applyAction(atStation2InRound2(), { kind: "start", station: 2 }, conwip, run);
+      game = applyAction(game, { kind: "rewind", toRound: 2 }, conwip, run);
+      expect(game.tried).toEqual([]);
+    });
+  });
+
+  it("hand play refuses k above 1", () => {
+    expect(() => startHandGame(conwip, hand({ stations: [station(), station(1000000, 2), station()] }))).toThrow(errorCode("invalid_settings"));
   });
 
   it("a release count must be a whole number", () => {
@@ -222,6 +346,94 @@ describe("wrong states are allowed, and stay conserved", () => {
     game = applyAction(game, { kind: "move", station: 1, fromZone: "box.C.0", toZone: "inbound.1", token: "card" }, conwip, run);
     expect(game.state.jobs[5]!.card).toEqual({ type: "C", owner: 0 });
     expect(game.state.jobs[6]!.card).toBeNull();
+  });
+
+  describe("a card keeps its own type and owner in a wrong box", () => {
+    /** CONWIP's board with a second box, so a card can land in a box that is not its owner's. */
+    const twoBoxes: Module = {
+      ...conwip,
+      initialState: (params, lineLength, mode) => ({
+        ...conwip.initialState(params, lineLength, mode),
+        boxes: { "box.C.0": 0, "box.K.1": 1 },
+      }),
+    };
+    const eight = hand({ params: { cards: 8 } });
+    const toWrongBox: ActionBody = { kind: "move", station: 3, fromZone: "inbound.3", toZone: "box.K.1", token: "card" };
+    const stray = { type: "C", owner: 0 };
+
+    it("is pulled out with its own card, not the box's", () => {
+      let game = startHandGame(twoBoxes, eight);
+      game = applyAction(game, toWrongBox, twoBoxes, eight);
+      expect(game.state.boxes["box.K.1"]).toBe(2);
+      expect(game.state.strayCards["box.K.1"]).toEqual([stray]);
+      twoBoxes.invariant(game.state);
+      // The box's own card comes first, then the stray.
+      const pull: ActionBody = { kind: "move", station: 3, fromZone: "box.K.1", toZone: "inbound.3", token: "card" };
+      game = applyAction(game, pull, twoBoxes, eight);
+      expect(game.state.jobs[2]!.card).toEqual({ type: "K", owner: 1 });
+      expect(game.state.strayCards["box.K.1"]).toEqual([stray]);
+      game = applyAction(game, { kind: "move", station: 3, fromZone: "inbound.3", toZone: "box.C.0", token: "card", cardType: "K" }, twoBoxes, eight);
+      expect(game.state.strayCards["box.C.0"]).toEqual([{ type: "K", owner: 1 }]);
+    });
+
+    it("a filter can ask for the stray, and a filter that matches nothing is refused", () => {
+      let game = startHandGame(twoBoxes, eight);
+      game = applyAction(game, toWrongBox, twoBoxes, eight);
+      const pull = (over: object): ActionBody => ({ kind: "move", station: 3, fromZone: "box.K.1", toZone: "inbound.3", token: "card", ...over });
+      expect(() => applyAction(game, pull({ cardType: "P" }), twoBoxes, eight)).toThrow(errorCode("zone_empty"));
+      game = applyAction(game, pull({ cardType: "C" }), twoBoxes, eight);
+      expect(game.state.jobs[2]!.card).toEqual(stray);
+      expect(game.state.strayCards).toEqual({});
+      expect(game.state.boxes["box.K.1"]).toBe(1);
+    });
+
+    it("a hand release takes the stray once the box's own cards are gone", () => {
+      const fromK: Module = { ...twoBoxes, releaseBox: "box.K.1" };
+      let game = startHandGame(fromK, eight);
+      game = applyAction(game, toWrongBox, fromK, eight);
+      game = play2(game, [{ kind: "endTurn", station: 3 }, { kind: "endTurn", station: 2 }, { kind: "release", count: 2 }], fromK, eight);
+      expect(game.state.jobs[8]!.card).toEqual({ type: "K", owner: 1 });
+      expect(game.state.jobs[9]!.card).toEqual(stray);
+    });
+
+    it("a stray changes the hash, and putting it back restores it", () => {
+      const before = startHandGame(twoBoxes, eight);
+      const moved = applyAction(before, toWrongBox, twoBoxes, eight);
+      const inRightBox = applyAction(before, { kind: "move", station: 3, fromZone: "inbound.3", toZone: "box.C.0", token: "card" }, twoBoxes, eight);
+      expect(hashState(moved.state)).not.toBe(hashState(inRightBox.state));
+      const back = applyAction(moved, { kind: "move", station: 3, fromZone: "box.K.1", toZone: "inbound.3", token: "card", cardType: "C" }, twoBoxes, eight);
+      expect(hashState(back.state)).toBe(hashState(before.state));
+    });
+
+    it("strays are in the hash on their own: same counts, different stray, different hash", () => {
+      const base = startHandGame(twoBoxes, eight).state;
+      const c = { type: "C", owner: 0 } as const;
+      const k = { type: "K", owner: 2 } as const;
+      const tail = (strayCards: State["strayCards"]) => canonicalList({ ...base, strayCards }).slice(canonicalList(base).length);
+      // box.C.0 sorts before box.K.1, so box.K.1 is index 1.
+      expect(tail({ "box.K.1": [c] })).toEqual([1, 1, 4, 0]);
+      expect(tail({ "box.C.0": [k] })).toEqual([0, 1, 1, 2]);
+      expect(hashState({ ...base, strayCards: { "box.K.1": [c] } })).not.toBe(hashState({ ...base, strayCards: { "box.K.1": [k] } }));
+      expect(tail({})).toEqual([]);
+    });
+
+    it("strays keep a set order, whichever went in first", () => {
+      const eleven = hand({ params: { cards: 9 } });
+      const mixed: Module = {
+        ...conwip,
+        initialState: (params, lineLength, mode) => ({
+          ...conwip.initialState(params, lineLength, mode),
+          boxes: { "box.C.0": 0, "box.K.1": 1, "box.K.2": 1 },
+        }),
+      };
+      let game = startHandGame(mixed, eleven);
+      const a: ActionBody = { kind: "move", station: 3, fromZone: "inbound.3", toZone: "box.K.1", token: "card" };
+      const fromK2: ActionBody = { kind: "move", station: 3, fromZone: "box.K.2", toZone: "inbound.3", token: "card" };
+      // A C card goes in, job 2 takes box.K.2's card, and that K card goes in after the C card.
+      game = play2(game, [a, fromK2, a], mixed, eleven);
+      // K sorts before C by card code, so the later K card still comes first.
+      expect(game.state.strayCards["box.K.1"]).toEqual([{ type: "K", owner: 2 }, stray]);
+    });
   });
 
   it("a job moved out of a zone and back lands in the same place", () => {
@@ -315,6 +527,20 @@ describe("rewind", () => {
     game = applyAction(game, { kind: "finish", station: 3 }, conwip, run);
     game = applyAction(game, { kind: "rewind", toRound: 1 }, conwip, run);
     expect(hashState(game.state)).toBe(hashState(startHandGame(conwip, run).state));
+    expect(() => applyAction(game, { kind: "finish", station: 3 }, conwip, run)).not.toThrow();
+  });
+  it("from mid turn, resets the active station and the tries", () => {
+    let game = startHandGame(conwip, run);
+    game = play(game, [
+      { kind: "finish", station: 3 },
+      { kind: "endTurn", station: 3 },
+      { kind: "finish", station: 2 },
+    ], run);
+    expect(game.active).toBe(2);
+    game = applyAction(game, { kind: "rewind", toRound: 1 }, conwip, run);
+    expect(game.active).toBe(3);
+    expect(game.tried).toEqual([]);
+    expect(() => applyAction(game, { kind: "finish", station: 2 }, conwip, run)).toThrow(errorCode("not_your_turn"));
     expect(() => applyAction(game, { kind: "finish", station: 3 }, conwip, run)).not.toThrow();
   });
   it("undoes a press too", () => {

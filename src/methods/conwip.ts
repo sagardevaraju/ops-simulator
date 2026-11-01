@@ -11,7 +11,7 @@ import {
   emptyState,
   finishToNext,
   inbound,
-  jobsIn,
+  jobsCopy,
   machine,
   moduleError,
   outbound,
@@ -80,7 +80,7 @@ export const conwip: Module = {
   transfer(state: State, station: number, emit: Emit) {
     if (station !== state.lineLength) return state;
     const from = outbound(station);
-    const ids = jobsIn(state, from);
+    const ids = jobsCopy(state, from);
     if (ids.length === 0) return state;
     let next = state;
     for (const id of ids) {

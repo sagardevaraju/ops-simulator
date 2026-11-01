@@ -24,6 +24,8 @@ export type MetricsCollector = MetricsSink & { finish(state: State): Metrics };
 export function stationCapacity(station: RunSettings["stations"][number]): number {
   const base = station.successPpm / PPM / station.k;
   const q = station.breakdownStartPpm / PPM;
+  // An outage of no rounds never stops the station, and q = 1 with L = 0 would otherwise be 0 / 0.
+  if (q === 0 || station.breakdownLengthRounds === 0) return base;
   const up = 1 - q;
   return (base * up) / (up + q * station.breakdownLengthRounds);
 }
@@ -87,7 +89,8 @@ export function createMetrics(settings: RunSettings, warmUp: number): MetricsCol
       const minCapacity = Math.min(...settings.stations.map(stationCapacity));
       const utilization = minCapacity > 0 ? throughput / minCapacity : null;
       const rate = releaseRate(settings);
-      const load = rate === null || minCapacity <= 0 ? null : rate / minCapacity;
+      let load: number | null = null;
+      if (rate !== null) load = minCapacity > 0 ? rate / minCapacity : rate > 0 ? Infinity : 0;
 
       let unfinishedOrders = lastFloor;
       let unfinishedAgeMean: number | null = null;

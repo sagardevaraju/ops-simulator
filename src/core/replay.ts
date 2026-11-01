@@ -53,6 +53,13 @@ export function canonicalList(state: State): number[] {
   }
   if (state.backlog === null) list.push(NULL_BACKLOG);
   else list.push(state.backlog.length, ...state.backlog);
+  // Only a wrong board has stray cards, so every other hash is unchanged by this part.
+  const boxIds = sortedKeys(state.boxes);
+  for (const id of sortedKeys(state.strayCards)) {
+    const strays = state.strayCards[id]!;
+    list.push(boxIds.indexOf(id), strays.length);
+    for (const card of strays) list.push(CARD_CODE[card.type], card.owner);
+  }
   for (const value of list) {
     if (!Number.isInteger(value) || value < 0 || value > NULL_BACKLOG) {
       throw new EngineError("invariant_broken", `hashed value ${value} is not a whole 32 bit number`);
@@ -69,7 +76,10 @@ export type HandGame = {
   state: State;
   /** The station whose turn it is. */
   active: number;
-  /** Stations that used their one finish try this round. */
+  /**
+   * Stations that can no longer finish this round: they used their one try, or a job entered their
+   * machine this round, since a job started this round first tries next round (docs/plant_spec.md).
+   */
   tried: readonly number[];
   /** The state at the start of each round so far, index round - 1, for rewind. */
   roundStarts: readonly State[];
@@ -81,6 +91,7 @@ export function startHandGame(module: Module, settings: RunSettings): HandGame {
   if (settings.handOff !== "literal" || settings.lineLength !== 3 || settings.mode !== "slide") {
     throw new EngineError("invalid_settings", "hand play is literal, three stations, from the slide start");
   }
+  if (settings.stations.some((station) => station.k !== 1)) throw new EngineError("invalid_settings", "hand play uses k = 1");
   const state = beginRound(createInitialState(module, settings), plantDraws(settings, 1), settings);
   module.invariant(state);
   return { state, active: settings.lineLength, tried: [], roundStarts: [state] };
@@ -100,7 +111,34 @@ function cardOfBox(box: string): CardRef {
   return { type: match[1] as CardType, owner: Number(match[2]) };
 }
 
-function cardMatches(card: CardRef, action: MoveAction): boolean {
+type CardFilter = { cardType?: CardType; owner?: number };
+
+function sameCard(a: CardRef, b: CardRef): boolean {
+  return a.type === b.type && a.owner === b.owner;
+}
+
+/** Takes the box's own card first, then a stray, so each card keeps its own type and owner. */
+function takeFromBox(state: State, box: string, filter: CardFilter): { state: State; card: CardRef } | null {
+  const own = cardOfBox(box);
+  const strays = state.strayCards[box] ?? [];
+  const count = state.boxes[box] ?? 0;
+  const boxes = { ...state.boxes, [box]: count - 1 };
+  if (count - strays.length > 0 && cardMatches(own, filter)) return { state: { ...state, boxes }, card: own };
+  const at = strays.findIndex((card) => cardMatches(card, filter));
+  if (at < 0) return null;
+  const strayCards = { ...state.strayCards, [box]: strays.filter((_, i) => i !== at) };
+  if (strayCards[box]!.length === 0) delete strayCards[box];
+  return { state: { ...state, boxes, strayCards }, card: strays[at]! };
+}
+
+function putInBox(state: State, box: string, card: CardRef): State {
+  const boxes = { ...state.boxes, [box]: state.boxes[box]! + 1 };
+  if (sameCard(card, cardOfBox(box))) return { ...state, boxes };
+  const strays = [...(state.strayCards[box] ?? []), card].sort((a, b) => CARD_CODE[a.type] - CARD_CODE[b.type] || a.owner - b.owner);
+  return { ...state, boxes, strayCards: { ...state.strayCards, [box]: strays } };
+}
+
+function cardMatches(card: CardRef, action: CardFilter): boolean {
   return (action.cardType === undefined || action.cardType === card.type) && (action.owner === undefined || action.owner === card.owner);
 }
 
@@ -134,9 +172,10 @@ function moveCardToken(state: State, action: MoveAction): State {
   let card: CardRef;
   let next = state;
   if (state.boxes[fromZone] !== undefined) {
-    card = cardOfBox(fromZone);
-    if (state.boxes[fromZone]! <= 0 || !cardMatches(card, action)) throw new EngineError("zone_empty", fromZone);
-    next = { ...next, boxes: { ...next.boxes, [fromZone]: state.boxes[fromZone]! - 1 } };
+    const taken = takeFromBox(state, fromZone, action);
+    if (!taken) throw new EngineError("zone_empty", fromZone);
+    card = taken.card;
+    next = taken.state;
   } else {
     const ids = state.zones[fromZone];
     if (!ids) throw new EngineError("bad_target", `a card cannot come from ${fromZone}`);
@@ -148,7 +187,7 @@ function moveCardToken(state: State, action: MoveAction): State {
     card = state.jobs[holder]!.card as CardRef;
     next = { ...next, jobs: { ...next.jobs, [holder]: { ...state.jobs[holder]!, card: null } } };
   }
-  if (next.boxes[toZone] !== undefined) return { ...next, boxes: { ...next.boxes, [toZone]: next.boxes[toZone]! + 1 } };
+  if (next.boxes[toZone] !== undefined) return putInBox(next, toZone, card);
   const ids = next.zones[toZone];
   if (!ids) throw new EngineError("bad_target", `a card cannot go to ${toZone}`);
   const target = ids.find((id) => next.jobs[id]!.card === null);
@@ -164,9 +203,10 @@ function releaseByHand(state: State, count: number, module: Module): State {
   for (let i = 0; i < count; i++) {
     const box = module.releaseBox;
     let card: CardRef | null = null;
-    if (box !== null && (next.boxes[box] ?? 0) > 0) {
-      card = cardOfBox(box);
-      next = { ...next, boxes: { ...next.boxes, [box]: next.boxes[box]! - 1 } };
+    const taken = box !== null ? takeFromBox(next, box, {}) : null;
+    if (taken) {
+      card = taken.card;
+      next = taken.state;
     }
     const id = next.nextJobId;
     next = {
@@ -199,12 +239,18 @@ export function applyAction(game: HandGame, action: ActionBody, module: Module, 
       mustBeActive(game, action.station);
       const next = startStation(state, module, action.station, emit);
       module.invariant(next);
-      return { ...game, state: next };
+      const zone = `machine.${action.station}`;
+      const loaded = (state.zones[zone]?.length ?? 0) === 0 && (next.zones[zone]?.length ?? 0) > 0;
+      return { ...game, state: next, tried: loaded && !game.tried.includes(action.station) ? [...game.tried, action.station] : game.tried };
     }
     case "move": {
       mustBeActive(game, action.station);
       const next = action.token === "job" ? moveJobToken(state, action) : moveCardToken(state, action);
       module.invariant(next);
+      if (action.token === "job" && action.toZone.startsWith("machine.")) {
+        const station = Number(action.toZone.slice("machine.".length));
+        if (!game.tried.includes(station)) return { ...game, state: next, tried: [...game.tried, station] };
+      }
       return { ...game, state: next };
     }
     case "release": {

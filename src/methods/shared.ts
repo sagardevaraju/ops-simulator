@@ -58,9 +58,11 @@ export function emptyState(params: Params, lineLength: number, zoneIds: string[]
     progress: perStation(),
     downLeft: perStation(),
     pendingDown: perStation(),
+    ordersIn: 0,
     jobs: {},
     zones,
     boxes,
+    strayCards: {},
     shippedNow: [],
   };
 }
@@ -73,18 +75,45 @@ export function boxCount(state: State, box: string): number {
   return state.boxes[box] ?? 0;
 }
 
+function insertAscending(ids: number[], id: number): void {
+  let at = ids.length;
+  while (at > 0 && ids[at - 1]! > id) at--;
+  if (at === ids.length) ids.push(id);
+  else ids.splice(at, 0, id);
+}
+
 function withInserted(ids: readonly number[], id: number): number[] {
   const next = ids.slice();
-  let at = next.length;
-  while (at > 0 && next[at - 1]! > id) at--;
-  next.splice(at, 0, id);
+  insertAscending(next, id);
   return next;
+}
+
+function removeInPlace(ids: number[], id: number): void {
+  if (ids[0] === id) ids.shift();
+  else {
+    const at = ids.indexOf(id);
+    if (at >= 0) ids.splice(at, 1);
+  }
+}
+
+/** The array to change in place inside runGame, adding the zone if a wrong board lacks it. */
+function ownedZone(state: State, zone: string): number[] {
+  const ids = state.zones[zone];
+  if (ids) return ids;
+  const created: number[] = [];
+  state.zones[zone] = created;
+  return created;
 }
 
 /** A new job enters a zone. Its timestamps are 0 until the engine fills them in. */
 export function addJob(state: State, zone: string, card: CardRef | null): State {
   const id = state.nextJobId;
   const job: Job = { id, card, arrival: 0, released: 0 };
+  if (state.transient) {
+    state.jobs[id] = job;
+    insertAscending(ownedZone(state, zone), id);
+    return { ...state, nextJobId: id + 1 };
+  }
   return {
     ...state,
     nextJobId: id + 1,
@@ -95,6 +124,12 @@ export function addJob(state: State, zone: string, card: CardRef | null): State 
 
 /** Keeps ids ascending, so a job moved out and back lands in the same place. */
 export function moveJob(state: State, id: number, from: string, to: string): State {
+  if (state.transient) {
+    removeInPlace(ownedZone(state, from), id);
+    insertAscending(ownedZone(state, to), id);
+    // A new outer object, so a change never looks like a hook that did nothing.
+    return { ...state };
+  }
   return {
     ...state,
     zones: {
@@ -108,6 +143,11 @@ export function moveJob(state: State, id: number, from: string, to: string): Sta
 export function shipJob(state: State, id: number, from: string): State {
   const job = state.jobs[id];
   if (!job) return state;
+  if (state.transient) {
+    delete state.jobs[id];
+    removeInPlace(ownedZone(state, from), id);
+    return { ...state, shippedNow: [...state.shippedNow, job] };
+  }
   const jobs = { ...state.jobs };
   delete jobs[id];
   return {
@@ -121,6 +161,10 @@ export function shipJob(state: State, id: number, from: string): State {
 export function setCard(state: State, id: number, card: CardRef | null): State {
   const job = state.jobs[id];
   if (!job) return state;
+  if (state.transient) {
+    state.jobs[id] = { ...job, card };
+    return { ...state };
+  }
   return { ...state, jobs: { ...state.jobs, [id]: { ...job, card } } };
 }
 
@@ -149,6 +193,11 @@ export function startNext(state: State, station: number, emit: Emit, rule: strin
   return moveJob(state, id, from, to);
 }
 
+/** Read a zone before moving jobs out of it with a copy, since runGame changes zones in place. */
+export function jobsCopy(state: State, zone: string): number[] {
+  return jobsIn(state, zone).slice();
+}
+
 /**
  * Conservation only, never whether a rule was followed. Wrong boards in hand play pass this,
  * since jobs and cards are still all there. Counts below zero and lost jobs or cards throw.
@@ -175,9 +224,14 @@ export function assertConserved(state: State, totalCards: number): void {
   const made = state.nextJobId - 1;
   const gone = state.shipped + state.shippedNow.length;
   if (state.shipped < 0 || made !== gone + floor) throw broken(`${made} jobs made, ${gone} shipped, ${floor} on the floor`);
+  if (state.backlog && state.ordersIn !== state.backlog.length + floor + gone) {
+    throw broken(`${state.ordersIn} orders in, ${state.backlog.length} waiting, ${floor} on the floor, ${gone} shipped`);
+  }
   for (const [box, count] of Object.entries(state.boxes)) {
     if (!Number.isInteger(count) || count < 0) throw broken(`${box} holds ${count} cards`);
     cards += count;
+    const strays = state.strayCards[box];
+    if (strays && strays.length > count) throw broken(`${box} holds ${count} cards, ${strays.length} of them strays`);
   }
   if (cards !== totalCards) throw broken(`${cards} cards found, ${totalCards} expected`);
 }
