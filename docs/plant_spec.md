@@ -23,7 +23,7 @@ key   = [plantVersion, seed, attempt, replication, stream, station, round]
 | `station` | 0 to 10 | 1 based. 0 means the whole line |
 | `round` | 0 to 1,000,000 (inferred) | The key's round is the game round minus 1, so a game's first round is key round 0, as in `probe/gate_model.py`. Players and settings see game rounds, starting at 1. A setting read once per attempt also uses 0, in its own stream |
 
-A field that is out of range or not a whole number throws `plant_index_out_of_range`. Random seeds come from the browser's crypto source, outside `src/core`.
+A field that is out of range or not a whole number throws `plant_index_out_of_range`. Random seeds in solo play come from the browser's crypto source, outside `src/core`. A session's attempt seeds come from the server (see "Hidden capacity").
 
 **Check values**, for `fixtures/`. They come from a scratch Python version that matched four standard MurmurHash3 reference results. They are not yet confirmed by a second implementation.
 
@@ -72,7 +72,7 @@ The stored setting is `successPpm` and `k`. To set a capacity, `successPpm` = ca
 
 `capacityPpm = low + floor(value x (high - low + 1) / 1,000,000)`, a uniform whole number within the stated error range (inferred). The product stays below 2^53. The line's figure sets every station: `successPpm = capacityPpm x k`, in place of the scenario's per station value.
 
-**Each attempt has its own secret seed.** In a session, the server draws a new random seed for each attempt, when the session starts and on `startNextAttempt`, and never uses a value from the scenario, since anyone with the scenario's code can read that. Reveal publishes only the revealed attempt's seed, so it says nothing about later attempts. Every group in a session shares each attempt's seed. Solo play uses the scenario's `decisionSeed` with the attempt number in the key (inferred).
+**Each attempt has its own secret seed.** In a session, the server draws a new random seed for each attempt, when the session starts and on `startNextAttempt`, and never uses a value from the scenario, since anyone with the scenario's code can read that. Reveal publishes only the revealed attempt's seed, so it says nothing about later attempts. Every group in a session shares each attempt's seed. Solo play uses the scenario's `decisionSeed` with the attempt number in the key (inferred). **If the server fails before reveal,** the attempt seed cannot be reached, so the admin's local comparison uses the scenario's `decisionSeed` or a seed the admin types, and the screen says this is not the session's hidden seed.
 
 ## Orders, gate output
 
@@ -80,13 +80,13 @@ These are starting forms only, all inferred:
 
 *   `none`: work always available, as in the slides and the course's test. `ordersWaiting` is `null`.
 *   `steady`: arrivals in game round t are `floor(t x rate / 1,000,000) - floor((t - 1) x rate / 1,000,000)`. This uses no plant value.
-*   `random`: one order when the orders value is below `ratePpm`.
+*   `random`: one order when the orders value is below `ratePpm`, with `ratePpm` at most 1,000,000.
 
 ## Breakdowns, starting form, inferred
 
-A scenario sets `startPpm` and `lengthRounds` per station. At the start of a round, `downLeft` falls by 1 where it is above 0, and then a station that is up goes down for `lengthRounds` when its breakdown value is below `startPpm`. Admin windows and the hand play `breakdown` action add to this, so a station is down in a round if any of them says so. `breakdownWindows.fromRound` is a game round, so a gate outage starting at its round s has `fromRound` s + 1. A hand play `breakdown` press takes effect at the start of the next round, never partway through one, and any member of the group may press it (inferred). So a station that already acted this round is never blamed by `Check round`.
+A scenario sets `startPpm` and `lengthRounds` per station. At the start of a round, `downLeft` falls by 1 where it is above 0, and then a station that is up goes down for `lengthRounds` when its breakdown value is below `startPpm`. Admin windows and the hand play `breakdown` action add to this, so a station is down in a round if any of them says so. `breakdownWindows.fromRound` is a game round, so a gate outage starting at its round s has `fromRound` s + 1. A hand play `breakdown` press is held in `pendingDown[station]` and takes effect at the start of the next round, never partway through one, and any member of the group may press it (inferred). There `downLeft` becomes the larger of its value and the press's rounds. A station in a window or a press is not "up", so it draws no new outage. So a station that already acted this round is never blamed by `Check round`.
 
-A down station makes no progress, and that is the only effect. An empty down machine still loads its next job, which sits there until the station is up. Its cards and transfers still move, since slide 29 says only that the current job is stuck. `probe/gate_model.py` does the same. `downLeft[station]` is in the state. Capacity including downtime is (p / k) / (1 + startPpm x length / 1,000,000), used for validator warnings only.
+A down station makes no progress, and that is the only effect. An empty down machine still loads its next job, which sits there until the station is up. Its cards and transfers still move, since slide 29 says only that the current job is stuck. `probe/gate_model.py` does the same. `downLeft[station]` is in the state. With q = startPpm / 1,000,000 and length L, capacity including downtime is (p / k) x (1 - q) / (1 - q + q x L), used for validator warnings only.
 
 ## Points for Sagar
 

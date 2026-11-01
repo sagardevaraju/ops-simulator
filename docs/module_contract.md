@@ -18,6 +18,7 @@ type State = {
   backlog: number[] | null   // arrival round of each waiting order, null when work is always available
   progress: number[]         // successes so far, by station
   downLeft: number[]         // rounds left down, by station
+  pendingDown: number[]      // rounds from a hand play press, applied at the next round start
   // changed by modules through src/methods/shared.ts
   jobs: Record<number, Job>  // jobs on the floor
   zones: Record<string, number[]> // job ids, always ascending
@@ -43,7 +44,7 @@ type Summary = { round: number; wip: number; shipped: number } // wip counts eve
 type RuleEvent = { phase: "finish" | "start" | "transfer" | "release"; station: number; rule: string; zones: string[] }
 ```
 
-**Why the board is this shape (inferred):** job ids are given in line order, furthest along first, so "first in, first out" is the same as "lowest id first" on a serial line. A job moved out of a zone and back lands in the same place, so player move order cannot change the state. The hash list is, in order: round, params in ascending id order, nextJobId, shipped, progress, downLeft, zones and boxes in ascending id order (count, then contents), jobs by id (id, card type code, owner, arrival, released), and the backlog. Hashed as integers, a card type code is K 1, P 2, M 3, C 4, a null card is type 0 and owner 0, and a null backlog is a count of 4,294,967,295. Slide setup jobs have arrival and released 0.
+**Why the board is this shape (inferred):** job ids are given in line order, furthest along first, so "first in, first out" is the same as "lowest id first" on a serial line. A job moved out of a zone and back lands in the same place, so player move order cannot change the state. The hash list is, in order: round, params in ascending id order, nextJobId, shipped, progress, downLeft, pendingDown, zones and boxes in ascending id order (count, then contents), jobs by id (id, card type code, owner, arrival, released), and the backlog. Hashed as integers, a card type code is K 1, P 2, M 3, C 4, a null card is type 0 and owner 0, and a null backlog is a count of 4,294,967,295. Slide setup jobs have arrival and released 0.
 
 **Hooks:** `finish` receives `draw = { done: boolean }`, computed by the engine as in `docs/plant_spec.md`. `release` receives `draw = { value: number | null }` for random pacing, and `ordersWaiting: number | null`. `emit` takes a `RuleEvent`. Hooks are pure and do not mutate their input. They must not throw on a wrong board. `src/methods` cannot import running code from `src/core`, so shared moves live in `src/methods/shared.ts`. The engine fills in timestamps for new jobs and throws if `release` exceeds `ordersWaiting`. `invariant` checks conservation only, never whether a rule was followed. It reads the card total from `params`, so a lost card is caught.
 
@@ -73,7 +74,7 @@ L is the last station. All queues take the lowest id first.
 
 | Method | `finish(k)`, `start(k)` | `transfer(k)` | `release` |
 | --- | --- | --- | --- |
-| Push | As MRP | As MRP | Even pacing allows `floor(t x rate / 1,000,000) - floor((t - 1) x rate / 1,000,000)` jobs in game round t, with `params.releaseRatePpm`. Random pacing allows one when the value is below the rate, plus any whole jobs in the rate. Release at most `ordersWaiting`. A chance with no order waiting is lost, not banked, as in `probe/gate_model.py` |
+| Push | As MRP | As MRP | Even pacing allows `floor(t x rate / 1,000,000) - floor((t - 1) x rate / 1,000,000)` jobs in game round t, with `params.releaseRatePpm`. Random pacing allows `floor(rate / 1,000,000)` jobs, plus 1 when `value < rate mod 1,000,000`. Release at most `ordersWaiting`. A chance with no order waiting is lost, not banked, as in `probe/gate_model.py` |
 | Release on arrival | As MRP | As MRP | All of `ordersWaiting`. It needs an order stream |
 
 With an order stream, card methods release at most `ordersWaiting` jobs (inferred, and the kanban order rule is a gate output). MRP ignores orders, as it is not in batch comparisons unless the gate adds it.

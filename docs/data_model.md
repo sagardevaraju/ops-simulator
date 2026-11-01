@@ -24,10 +24,10 @@ SQLite types on Turso. Times are whole milliseconds since 1970, UTC. Ids are ran
 *   **Foreign keys:** none cascade, so a missed child row raises an error and does not vanish silently. Whether Turso enforces them on each connection is confirmed in the hosting spike (item 22). `npm run test:api` tests this.
 *   **Expiry:** only `sessions` holds the expiry for a session's records. `groups`, `members`, `actions`, `decisions` and `chat_messages` follow their session. A read uses the session's effective expiry, and the nightly job finds child rows through the session they belong to.
 *   **Deletion order:** `chat_messages`, `decisions`, `actions`, `members`, `codes`, `groups`, `sessions`, so group codes can still be found through their group. "End session" deletes `chat_messages` at once, clears every member's nickname at once, and sets the phase to `ended`. Member rows stay until the nightly clear, so the next poll returns the `ended` phase and polling stops, and not `invalid_token`.
-*   **Lock:** `groups.locked` refuses new players to that group, with `group_locked`. Its members keep playing. A class code join skips locked groups.
+*   **Lock:** a class code always starts a new group, and a group code joins an existing one, as in the design. `groups.locked` refuses new players at that group's code, with `group_locked`. Its members keep playing. A class code join at the 30 group limit returns `session_full`.
 *   **No names in the log:** `actions` and `decisions` have no member column, so removing names leaves them whole.
 *   **Polled rows:** one poll reads `members` by token_hash, then `groups` and `sessions` by key, in one statement of 3 indexed rows. An admin summary reads `sessions` and that session's `groups`, up to 31 rows. A poll never writes.
-*   **Activity:** `sessions.last_activity_at` is bumped by every action and chat message, at most every 5 seconds, separately from the session version, which moves only when a summary changes. A group that only chats still counts as active. A poll never bumps it.
+*   **Activity:** `sessions.last_activity_at` is bumped by every action and chat message, at most every 5 seconds, separately from the session version, which moves when a summary changes and on a join, leave, lock or commit. A group that only chats still counts as active. A poll never bumps it.
 *   **The attempt seeds** are a separate column, because `join` returns the scenario copy and each seed must stay on the server until its attempt is revealed. See "Hidden capacity" in `docs/plant_spec.md`.
 
 ## Scenario fields
@@ -51,7 +51,7 @@ One versioned JSON object, used by share links, `scenarios.settings` and `sessio
 | `planCapacityPpm` | 0 to 1,000,000 | Gate |
 | `orders` | `{ pattern: "none" \| "steady" \| "random", ratePpm }` | Gate |
 | `releasePacing` | `even` or `random` | Gate |
-| `horizon`, `warmUp` | Up to 100,000 rounds, warm up below horizon | The built in course robustness check skips the validator. See `docs/module_contract.md`, contradiction 3 |
+| `horizon`, `warmUp` | Up to 100,000 rounds, warm up below horizon. Measures game rounds `warmUp` + 1 to `horizon`, which is the gate's rounds `warmup` to `horizon` - 1 | The built in course robustness check skips the validator. See `docs/module_contract.md`, contradiction 3 |
 | `replications` | 1 to 10,000 | Inferred, gate sets the value |
 | `guidedRounds` | 0 to 20, default 2 | Upper limit inferred |
 | `decision` | `{ menu, objective: { floorWipLimit, customerWaitTarget }, predicted, baselines, timeBudget }` or null | Gate, and time budget by Nov 15 |
@@ -68,7 +68,7 @@ The `{ code }` body comes with the status. The interface maps each code to one m
 | 401 | `missing_token`, `invalid_token`, `token_expired`, `invalid_instructor_code`, `invalid_admin_token` |
 | 403 | `wrong_seat`, `wrong_group`, `not_admin`, `rooms_off`, `removed_from_group`, `group_locked`, `cron_secret_required` |
 | 404 | `code_not_active`, `not_found` |
-| 409 | `group_full`, `sequence_conflict`, `wrong_version`, `already_committed`, `rewind_after_commit`, `session_limit_reached`, `session_ended`, `not_in_this_phase` |
+| 409 | `group_full`, `sequence_conflict`, `wrong_version`, `already_committed`, `rewind_after_commit`, `session_limit_reached`, `session_full`, `session_ended`, `not_in_this_phase` |
 | 429 | `rate_limited` |
 
 **Client only:** `server_unreachable`, `wrong_format` (a code box entry that cannot be a code), `seed_out_of_range`.
@@ -107,10 +107,11 @@ interface Transport {
 type PollUpdate = { changed: false } | {
   changed: true; version: number; actions: Action[]; chat: ChatMessage[]
   phase: Phase; attempt: number; members: { seat: number; nickname: string; stations: number[] }[]
-  revealed: { attempt: number; decisionSeed: number; decisions: GroupDecision[] } | null
+  revealed: Revealed | null
 }
+type Revealed = { attempt: number; attemptSeed: number; decisions: GroupDecision[] } // only this attempt's seed
 type AdminCommand =
-  | { kind: "removePlayer"; memberId: string } | { kind: "reassign"; station: number; memberId: string }
+  | { kind: "removePlayer"; groupId: string; seat: number } | { kind: "reassign"; groupId: string; station: number; seat: number }
   | { kind: "lock"; groupId: string; locked: boolean } | { kind: "startDecision" }
   | { kind: "startNextAttempt" } | { kind: "endSession" }
 ```
