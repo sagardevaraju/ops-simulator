@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-11-01, paused by Sagar
+
+No agent or loop is running. `docs/RESUME.md` says where each branch stands and how to restart, and `docs/reviews/open_findings_2026-11-01.md` holds the open fix lists.
+
 ## 2026-10-31, item 46 folded in and guard rail tests drafted
 
 The gate outputs, the spec changes and the known changes below are in the design. "Plan check after the gate" there names what went stale. The classmate tests are cut. A fresh reviewer's check of the plan is still due before item 8.
