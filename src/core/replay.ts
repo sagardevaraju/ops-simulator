@@ -1,0 +1,263 @@
+/**
+ * The state hash, and hand play as a log of actions. "Free moves" in docs/module_contract.md sets
+ * the physical limits. A wrong board is allowed, as it was in class, as long as jobs and cards are
+ * conserved. Turns run 3, 2, 1 and are worked out from the log, so they are not part of the state.
+ */
+import {
+  beginRound,
+  createInitialState,
+  drainShipped,
+  finishStation,
+  holdPress,
+  noEmit,
+  stampNewJobs,
+  startStation,
+} from "./engine";
+import { EngineError } from "./errors";
+import { fnv1aWords } from "./rng";
+import { plantDraws } from "./plant";
+import type { Action, ActionBody, CardRef, CardType, Emit, Job, Module, MoveAction, RunSettings, State } from "./types";
+
+const CARD_CODE: Record<CardType, number> = { K: 1, P: 2, M: 3, C: 4 };
+const NULL_BACKLOG = 4_294_967_295;
+
+/** Code unit order, so the result cannot depend on a browser's language settings. */
+function sortedKeys(record: Record<string, unknown>): string[] {
+  return Object.keys(record).sort();
+}
+
+/**
+ * The hash list from docs/module_contract.md, in order. It leaves out player move order and
+ * metrics. Anything that is not a whole number from 0 to 2^32 - 1 throws, so floating point
+ * cannot reach the hash.
+ */
+export function canonicalList(state: State): number[] {
+  const list: number[] = [state.round];
+  for (const id of sortedKeys(state.params)) {
+    const value = state.params[id]!;
+    if (typeof value === "number") list.push(value);
+    else list.push(value.length, ...value);
+  }
+  list.push(state.nextJobId, state.shipped, ...state.progress, ...state.downLeft, ...state.pendingDown);
+  for (const id of sortedKeys(state.zones)) {
+    const ids = state.zones[id]!;
+    list.push(ids.length, ...ids);
+  }
+  for (const id of sortedKeys(state.boxes)) list.push(state.boxes[id]!);
+  const jobIds = Object.keys(state.jobs)
+    .map(Number)
+    .sort((a, b) => a - b);
+  for (const id of jobIds) {
+    const job = state.jobs[id]!;
+    list.push(job.id, job.card ? CARD_CODE[job.card.type] : 0, job.card ? job.card.owner : 0, job.arrival, job.released);
+  }
+  if (state.backlog === null) list.push(NULL_BACKLOG);
+  else list.push(state.backlog.length, ...state.backlog);
+  for (const value of list) {
+    if (!Number.isInteger(value) || value < 0 || value > NULL_BACKLOG) {
+      throw new EngineError("invariant_broken", `hashed value ${value} is not a whole 32 bit number`);
+    }
+  }
+  return list;
+}
+
+export function hashState(state: State): number {
+  return fnv1aWords(canonicalList(state));
+}
+
+export type HandGame = {
+  state: State;
+  /** The station whose turn it is. */
+  active: number;
+  /** Stations that used their one finish try this round. */
+  tried: readonly number[];
+  /** The state at the start of each round so far, index round - 1, for rewind. */
+  roundStarts: readonly State[];
+};
+
+/** Hand play is always literal and three stations. */
+export function startHandGame(module: Module, settings: RunSettings): HandGame {
+  if (!module.supports.handPlay) throw new EngineError("invalid_settings", `${module.id} has no hand play`);
+  if (settings.handOff !== "literal" || settings.lineLength !== 3 || settings.mode !== "slide") {
+    throw new EngineError("invalid_settings", "hand play is literal, three stations, from the slide start");
+  }
+  const state = beginRound(createInitialState(module, settings), plantDraws(settings, 1), settings);
+  module.invariant(state);
+  return { state, active: settings.lineLength, tried: [], roundStarts: [state] };
+}
+
+function insertAscending(ids: readonly number[], id: number): number[] {
+  const next = ids.slice();
+  let at = next.length;
+  while (at > 0 && next[at - 1]! > id) at--;
+  next.splice(at, 0, id);
+  return next;
+}
+
+function cardOfBox(box: string): CardRef {
+  const match = /^box\.([KPMC])\.([0-9]+)$/.exec(box);
+  if (!match) throw new EngineError("bad_target", `${box} is not a box`);
+  return { type: match[1] as CardType, owner: Number(match[2]) };
+}
+
+function cardMatches(card: CardRef, action: MoveAction): boolean {
+  return (action.cardType === undefined || action.cardType === card.type) && (action.owner === undefined || action.owner === card.owner);
+}
+
+function removeFromZone(state: State, zone: string, id: number): Record<string, number[]> {
+  return { ...state.zones, [zone]: state.zones[zone]!.filter((other) => other !== id) };
+}
+
+function moveJobToken(state: State, action: MoveAction): State {
+  const { fromZone, toZone } = action;
+  const ids = state.zones[fromZone];
+  if (!ids) throw new EngineError("bad_target", `a job cannot come from ${fromZone}`);
+  const id = ids[0];
+  if (id === undefined) throw new EngineError("zone_empty", fromZone);
+  if (fromZone.startsWith("machine.")) throw new EngineError("job_stuck_in_machine", fromZone);
+  const job = state.jobs[id] as Job;
+  if (toZone === "shipped") {
+    if (job.card) throw new EngineError("card_would_be_lost", `job ${id}`);
+    const jobs = { ...state.jobs };
+    delete jobs[id];
+    return drainShipped({ ...state, jobs, zones: removeFromZone(state, fromZone, id), shippedNow: [...state.shippedNow, job] });
+  }
+  if (!state.zones[toZone]) throw new EngineError("bad_target", `a job cannot go to ${toZone}`);
+  if (toZone.startsWith("machine.") && state.zones[toZone]!.length > 0) throw new EngineError("machine_full", toZone);
+  const zones = removeFromZone(state, fromZone, id);
+  zones[toZone] = insertAscending(zones[toZone]!, id);
+  return { ...state, zones };
+}
+
+function moveCardToken(state: State, action: MoveAction): State {
+  const { fromZone, toZone } = action;
+  let card: CardRef;
+  let next = state;
+  if (state.boxes[fromZone] !== undefined) {
+    card = cardOfBox(fromZone);
+    if (state.boxes[fromZone]! <= 0 || !cardMatches(card, action)) throw new EngineError("zone_empty", fromZone);
+    next = { ...next, boxes: { ...next.boxes, [fromZone]: state.boxes[fromZone]! - 1 } };
+  } else {
+    const ids = state.zones[fromZone];
+    if (!ids) throw new EngineError("bad_target", `a card cannot come from ${fromZone}`);
+    const holder = ids.find((id) => {
+      const held = state.jobs[id]!.card;
+      return held !== null && cardMatches(held, action);
+    });
+    if (holder === undefined) throw new EngineError("zone_empty", fromZone);
+    card = state.jobs[holder]!.card as CardRef;
+    next = { ...next, jobs: { ...next.jobs, [holder]: { ...state.jobs[holder]!, card: null } } };
+  }
+  if (next.boxes[toZone] !== undefined) return { ...next, boxes: { ...next.boxes, [toZone]: next.boxes[toZone]! + 1 } };
+  const ids = next.zones[toZone];
+  if (!ids) throw new EngineError("bad_target", `a card cannot go to ${toZone}`);
+  const target = ids.find((id) => next.jobs[id]!.card === null);
+  if (target === undefined) throw new EngineError("bad_target", `every job in ${toZone} holds a card`);
+  return { ...next, jobs: { ...next.jobs, [target]: { ...next.jobs[target]!, card } } };
+}
+
+/** count new jobs enter inbound.1, each taking a card from the release box while any remain. */
+function releaseByHand(state: State, count: number, module: Module): State {
+  if (!Number.isInteger(count) || count < 0) throw new EngineError("bad_target", `release of ${count}`);
+  let next = state;
+  const zone = "inbound.1";
+  for (let i = 0; i < count; i++) {
+    const box = module.releaseBox;
+    let card: CardRef | null = null;
+    if (box !== null && (next.boxes[box] ?? 0) > 0) {
+      card = cardOfBox(box);
+      next = { ...next, boxes: { ...next.boxes, [box]: next.boxes[box]! - 1 } };
+    }
+    const id = next.nextJobId;
+    next = {
+      ...next,
+      nextJobId: id + 1,
+      jobs: { ...next.jobs, [id]: { id, card, arrival: 0, released: 0 } },
+      zones: { ...next.zones, [zone]: insertAscending(next.zones[zone] ?? [], id) },
+    };
+  }
+  return stampNewJobs(state, next);
+}
+
+function mustBeActive(game: HandGame, station: number): void {
+  if (station !== game.active) throw new EngineError("not_your_turn", `station ${station}, active ${game.active}`);
+}
+
+/** Applies one action and checks conservation. Throws the physical limit it breaks. */
+export function applyAction(game: HandGame, action: ActionBody, module: Module, settings: RunSettings, emit: Emit = noEmit): HandGame {
+  const { state } = game;
+  switch (action.kind) {
+    case "finish": {
+      mustBeActive(game, action.station);
+      if (game.tried.includes(action.station)) throw new EngineError("already_tried", `station ${action.station}`);
+      const draws = plantDraws(settings, state.round);
+      const next = finishStation(state, module, draws, settings, action.station, emit);
+      module.invariant(next);
+      return { ...game, state: next, tried: [...game.tried, action.station] };
+    }
+    case "start": {
+      mustBeActive(game, action.station);
+      const next = startStation(state, module, action.station, emit);
+      module.invariant(next);
+      return { ...game, state: next };
+    }
+    case "move": {
+      mustBeActive(game, action.station);
+      const next = action.token === "job" ? moveJobToken(state, action) : moveCardToken(state, action);
+      module.invariant(next);
+      return { ...game, state: next };
+    }
+    case "release": {
+      mustBeActive(game, 1);
+      const next = releaseByHand(state, action.count, module);
+      module.invariant(next);
+      return { ...game, state: next };
+    }
+    case "breakdown": {
+      if (!Number.isInteger(action.station) || action.station < 1 || action.station > state.lineLength) {
+        throw new EngineError("bad_target", `station ${action.station}`);
+      }
+      if (!Number.isInteger(action.rounds) || action.rounds < 1) throw new EngineError("bad_target", `${action.rounds} rounds`);
+      return { ...game, state: holdPress(state, action.station, action.rounds) };
+    }
+    case "endTurn": {
+      mustBeActive(game, action.station);
+      if (action.station > 1) return { ...game, active: action.station - 1 };
+      const round = state.round + 1;
+      const next = beginRound({ ...state, round }, plantDraws(settings, round), settings);
+      module.invariant(next);
+      return { state: next, active: settings.lineLength, tried: [], roundStarts: [...game.roundStarts, next] };
+    }
+    case "rewind": {
+      const start = game.roundStarts[action.toRound - 1];
+      if (!Number.isInteger(action.toRound) || action.toRound > state.round || !start) {
+        throw new EngineError("rewind_out_of_range", `round ${action.toRound}, at ${state.round}`);
+      }
+      return { state: start, active: settings.lineLength, tried: [], roundStarts: game.roundStarts.slice(0, action.toRound) };
+    }
+    case "propose":
+    case "committed":
+    case "checkRound":
+      return game;
+  }
+}
+
+/**
+ * Plays a log from the start. A hash that differs, or an entry that fails, throws replay_failed,
+ * which stops that client's game and offers a debug bundle. A null hash is a server written
+ * marker, and the check is skipped there.
+ */
+export function replay(settings: RunSettings, log: readonly Action[], module: Module, emit: Emit = noEmit): { state: State; hash: number; game: HandGame } {
+  let game = startHandGame(module, settings);
+  for (const action of log) {
+    try {
+      game = applyAction(game, action, module, settings, emit);
+    } catch (cause) {
+      throw new EngineError("replay_failed", `sequence ${action.seq}`, { cause });
+    }
+    if (action.hash !== null && hashState(game.state) !== action.hash) {
+      throw new EngineError("replay_failed", `sequence ${action.seq}, hash differs`);
+    }
+  }
+  return { state: game.state, hash: hashState(game.state), game };
+}
