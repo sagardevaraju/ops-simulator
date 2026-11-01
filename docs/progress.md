@@ -2,6 +2,18 @@
 
 Newest first.
 
+## 2026-10-31, gate test findings fixed
+
+**Open:** pull requests 3 and 4. The recorded tests in pull request 4 are ready for Sagar to read and approve. 80 checks pass, and the guard still refuses a reporting run. Reviews of the fixes are in `docs/reviews/gate_tests_fix_reviews.md`.
+
+**No reporting sweep has run, and no recorded test result is known.**
+
+**Next:**
+
+1.  Sagar reads `docs/gate_report.md`, makes his choices, and approves with the printed line. If he changes a number, run `--numbers --write`, reread and reword, then `--numbers --reworded`.
+2.  After his approval, run the sweeps and bring the results for his go or no go.
+3.  Interface and server feature work waits for that.
+
 ## 2026-10-31, loop stopped for Sagar
 
 **Merged:** pull requests 1 and 2.

@@ -24,7 +24,8 @@ Modes
 Commands
   python3 probe/gate_sweeps.py --list
   python3 probe/gate_sweeps.py --sweep e3_tight_caps --mode smoke
-  python3 probe/gate_sweeps.py --numbers [--write]   print, or refresh in the report, the table of recorded numbers
+  python3 probe/gate_sweeps.py --numbers [--write]   print the table of recorded numbers, or refresh every generated
+                                                     number and table in the report from the file
   python3 probe/gate_sweeps.py --approval-line       print the line Sagar pastes into the report to approve
   python3 probe/gate_sweeps.py --all --mode report    (only after approval)
 
@@ -72,8 +73,15 @@ REPORT_DOC = os.path.join(HERE, "..", "docs", "gate_report.md")
 RECORDED_PATH = os.path.join(HERE, "recorded_tests.json")
 DRAFT_MARKER = "DRAFT, awaiting Sagar's approval"
 APPROVED_LINE = re.compile(r"^\*\*Status: APPROVED by Sagar on (\d{4}-\d{2}-\d{2}), "
-                           r"recorded_tests\.json sha256 ([0-9a-f]{16})\*\*[ \t]*$", re.M)
+                           r"gate files sha256 ([0-9a-f]{16})\*\*[ \t]*$", re.M)
+STATUS_LINE = re.compile(r"^\*\*Status: .*\*\*[ \t]*$", re.M)
+RESULTS_MARKER = "<!-- results:start -->"       # the report's text from here on is not covered by the approval hash
+CODE_FILES = ("gate_model.py", "gate_sweeps.py", "test_gate_model.py", "round_contract.py", "slide_rules.py")
 NUMBERS_START, NUMBERS_END = "<!-- numbers:start -->", "<!-- numbers:end -->"
+DERIVED_START, DERIVED_END = "<!-- derived:start -->", "<!-- derived:end -->"
+CELLS_START, CELLS_END = "<!-- cells:start -->", "<!-- cells:end -->"
+PROSE_FOR = re.compile(r"<!-- prose written for numbers sha256 ([0-9a-f]{16}) -->")
+PROSE_NUMBER = re.compile(r"<!--n:(\w+)-->.*?<!--/n-->")
 
 PLAN = 0.80
 BOTTLENECK = 0.70
@@ -81,6 +89,34 @@ HAND_OFFS = ("literal", "none")
 FIXED_CAPS = (7, 12)
 ERRORS_5 = [round(-0.20 + 0.05 * i, 2) for i in range(9)]   # -20% to +20% in 5% steps
 ERROR_MODES = ("success", "plan")
+
+
+def _inconsistent(rec):
+    """Values the tests cannot mean anything with, so the file is refused when it loads and not after a long run."""
+    t, c, out = rec["thresholds"], rec["cells"], []
+    checks = (
+        (isinstance(t["K"], int) and t["K"] >= 0, "K must be a whole number, 0 or more"),
+        (0 < t["OUTPUT_FRACTION"] <= 1, "OUTPUT_FRACTION must be above 0 and at most 1"),
+        (t["BACKLOG_GROWTH_MAX"] > 0, "BACKLOG_GROWTH_MAX must be above 0"),
+        (0 < t["WIP_RATIO_MAX"] < 1, "WIP_RATIO_MAX must be between 0 and 1"),
+        (0 < t["OUTPUT_MATCH_MIN"] <= 1, "OUTPUT_MATCH_MIN must be above 0 and at most 1"),
+        (0 < t["BINDING_MIN"] <= 1, "BINDING_MIN must be above 0 and at most 1"),
+        (t["CUSTOMER_RATIO_MIN"] >= 1, "CUSTOMER_RATIO_MIN must be at least 1"),
+        (0 < t["CAPTURE_MIN"] < 1, "CAPTURE_MIN must be between 0 and 1"),
+        (t["BASELINE_GAP_MIN"] > 0, "BASELINE_GAP_MIN must be above 0"),
+        (rec["replications"] >= 2, "replications must be at least 2, or no interval exists"),
+        (rec["rerun_replications"] > rec["replications"], "rerun_replications must be above replications"),
+        (0 <= rec["warmup"] < rec["horizon"], "warmup must be below horizon"),
+        (c["orders_standing"] == 1, "orders_standing must be 1, orders equal to true capacity"),
+        (c["orders_stable"] and all(0 < u < 1 for u in c["orders_stable"]), "orders_stable must be strictly between 0 and 1"),
+        (c["errors_low_plan"] and all(e > 0 for e in c["errors_low_plan"]), "errors_low_plan must be above 0"),
+        (all(e < 0 for e in c["errors_high_plan"]), "errors_high_plan must be below 0"),
+        (c["error_boundary"] == 0, "error_boundary must be 0"),
+        (c["errors_capture"] and set(c["errors_capture"]) <= set(c["errors_low_plan"]),
+         "errors_capture must be among errors_low_plan, or RT4 has no cap to read"),
+        (c["course_error"] > 0, "course_error must be above 0"),
+    )
+    return [msg for ok, msg in checks if not ok]
 
 
 def load_recorded(path=RECORDED_PATH):
@@ -99,31 +135,46 @@ def load_recorded(path=RECORDED_PATH):
             raise ValueError(f"recorded_tests.json {name} is missing {sorted(set(want) - set(have))}")
     if rec["cells"]["decides"] not in rec["cells"]["patterns"]:
         raise ValueError("recorded_tests.json: decides must be one of the patterns")
+    bad = _inconsistent(rec)
+    if bad:
+        raise ValueError("recorded_tests.json: " + "; ".join(bad))
     return rec
 
 
-REC = load_recorded()
-BASE_SEED = REC["seed"]
-RT = REC["thresholds"]                              # thresholds and K (docs/gate_report.md, "Numbers in force")
-RT_PATTERNS = tuple(REC["cells"]["patterns"])
-RT_DECIDES = REC["cells"]["decides"]
-RT_ORDERS_BELOW = tuple(REC["cells"]["orders_stable"])   # orders over true capacity: a bounded backlog is possible
-RT_ORDERS_STANDING = REC["cells"]["orders_standing"]     # orders equal true capacity: a standing backlog
-RT_ERRORS = tuple(REC["cells"]["errors_low_plan"])       # planner's figure is below true capacity by this factor
-RT_ERRORS_CAPTURE = tuple(REC["cells"]["errors_capture"])
-RT_ERROR_BOUNDARY = REC["cells"]["error_boundary"]
-RT_ERRORS_HIGH = tuple(REC["cells"]["errors_high_plan"])  # planner's figure above true capacity: analytic
-RT_CAP_CURVE_MAX = REC["cells"]["cap_curve_max"]
-RT_ANALYTIC_CAPS = tuple(REC["cells"]["analytic_caps"])
-COURSE_RATE, COURSE_ERROR = REC["cells"]["course_rate"], REC["cells"]["course_error"]
-BOOT_RESAMPLES, BOOT_SEED = REC["bootstrap_resamples"], REC["bootstrap_seed"]
 RT_TESTS = ("RT1", "RT2", "RT3", "RT4", "RT5", "RT6")
 RT_DECIDED = ("RT1", "RT2", "RT3", "RT4", "RT6")          # RT5 is reported only
-MODES = {
-    "report": {"reps": REC["replications"], "horizon": None, "warmup": None, "max_cells": None},
-    "explore": {"reps": 50, "horizon": None, "warmup": None, "max_cells": None},
-    "smoke": {"reps": 4, "horizon": 400, "warmup": 100, "max_cells": 2},
-}
+
+
+def configure(rec):
+    """Set every recorded number and cell in this module from one parsed file. Run once below on the real file. The
+    hand derived checks in probe/test_gate_model.py run it on their own fixed numbers, so an owner's choice in the real
+    file cannot break them."""
+    global REC, BASE_SEED, RT, RT_PATTERNS, RT_DECIDES, RT_ORDERS_BELOW, RT_ORDERS_STANDING, RT_ERRORS
+    global RT_ERRORS_CAPTURE, RT_ERROR_BOUNDARY, RT_ERRORS_HIGH, RT_CAP_CURVE_MAX, RT_ANALYTIC_CAPS
+    global COURSE_RATE, COURSE_ERROR, BOOT_RESAMPLES, BOOT_SEED, MODES
+    REC = rec
+    BASE_SEED = REC["seed"]
+    RT = REC["thresholds"]                              # thresholds and K (docs/gate_report.md, "Numbers in force")
+    RT_PATTERNS = tuple(REC["cells"]["patterns"])
+    RT_DECIDES = REC["cells"]["decides"]
+    RT_ORDERS_BELOW = tuple(REC["cells"]["orders_stable"])   # orders over true capacity: a bounded backlog is possible
+    RT_ORDERS_STANDING = REC["cells"]["orders_standing"]     # orders equal true capacity: a standing backlog
+    RT_ERRORS = tuple(REC["cells"]["errors_low_plan"])       # planner's figure is below true capacity by this factor
+    RT_ERRORS_CAPTURE = tuple(REC["cells"]["errors_capture"])
+    RT_ERROR_BOUNDARY = REC["cells"]["error_boundary"]
+    RT_ERRORS_HIGH = tuple(REC["cells"]["errors_high_plan"])  # planner's figure above true capacity: analytic
+    RT_CAP_CURVE_MAX = REC["cells"]["cap_curve_max"]
+    RT_ANALYTIC_CAPS = tuple(REC["cells"]["analytic_caps"])
+    COURSE_RATE, COURSE_ERROR = REC["cells"]["course_rate"], REC["cells"]["course_error"]
+    BOOT_RESAMPLES, BOOT_SEED = REC["bootstrap_resamples"], REC["bootstrap_seed"]
+    MODES = {
+        "report": {"reps": REC["replications"], "horizon": None, "warmup": None, "max_cells": None},
+        "explore": {"reps": 50, "horizon": None, "warmup": None, "max_cells": None},
+        "smoke": {"reps": 4, "horizon": 400, "warmup": 100, "max_cells": 2},
+    }
+
+
+configure(load_recorded())
 
 
 @dataclass
@@ -568,13 +619,13 @@ def mean_ci(x):
     return float(x.mean()), float(x.mean() - 1.96 * se), float(x.mean() + 1.96 * se)
 
 
-def boot_ci(stat, *arrays, resamples=BOOT_RESAMPLES, seed=BOOT_SEED):
-    """stat receives each array resampled to shape (resamples, replications) and returns one value per resample.
+def boot_ci(stat, *arrays):
+    """stat receives each array resampled to shape (BOOT_RESAMPLES, replications) and returns one value per resample.
     Returns (estimate on the original data, 2.5th percentile, 97.5th percentile)."""
     arrays = [np.asarray(a, dtype=float) for a in arrays]
     n = len(arrays[0])
     est = float(stat(*[a.reshape(1, -1) for a in arrays])[0])
-    idx = np.random.default_rng(seed).integers(0, n, size=(resamples, n))
+    idx = np.random.default_rng(BOOT_SEED).integers(0, n, size=(BOOT_RESAMPLES, n))
     draws = stat(*[a[idx] for a in arrays])
     lo, hi = np.percentile(draws, [2.5, 97.5])
     return est, float(lo), float(hi)
@@ -677,7 +728,10 @@ def _cap_check(rec, ceiling, bounded, t):
     growth_ok = bool(ghi <= bound) if bounded else True
     growth_straddles = bool(bounded and glo < bound < ghi)
     implied = 1 - bound / ceiling   # the output fraction the growth bound alone asks for
+    # a cap that never holds an order back is release on arrival and has no outside backlog, so it passes the growth
+    # bound by doing nothing. The held fraction shows the reader whether the cap did anything in this cell.
     return {"estimate": m, "lo": lo, "hi": hi, "threshold": t["OUTPUT_FRACTION"], "side": "ge",
+            "held_fraction": float(_reps(rec, "held_fraction").mean()),
             "output_met": out_met, "growth_ok": growth_ok, "met": bool(out_met and growth_ok),
             "straddles": bool((lo < t["OUTPUT_FRACTION"] < hi) or growth_straddles),
             "backlog_growth": {"mean": gmean, "lo": glo, "hi": ghi, "bound": bound if bounded else None},
@@ -927,70 +981,102 @@ def _git(args, cwd):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False)
 
 
-def recorded_hash(data):
-    """The first 16 hex digits of the sha256 of the bytes of probe/recorded_tests.json. The approval line carries it."""
-    return hashlib.sha256(data).hexdigest()[:16]
+def report_body(text):
+    """The part of the report the approval covers: everything before the results marker, without the status line, so
+    pasting the approval line does not change its own hash and adding results later does not void it."""
+    return STATUS_LINE.sub("", text.split(RESULTS_MARKER, 1)[0], count=1).encode("utf-8")
 
 
-def approval_problem(report=None, recorded=None):
+def approval_hash(report_text, recorded_bytes, code_bytes):
+    """The first 16 hex digits of a sha256 over the report body, probe/recorded_tests.json and the gate code, each with
+    its length so bytes cannot move from one to another. code_bytes is in CODE_FILES order. The approval line carries it."""
+    h = hashlib.sha256()
+    for part in (report_body(report_text), recorded_bytes, *code_bytes):
+        h.update(str(len(part)).encode() + b"\n" + part)
+    return h.hexdigest()[:16]
+
+
+def approval_problem(report=None, recorded=None, code=None):
     """None when the recorded tests are approved, otherwise the reason they are not. This fails closed. Approved means
     all of these hold, checked with git and not with the working files alone:
       * the report is committed, and the committed copy (HEAD) holds exactly one positive approval line,
-        '**Status: APPROVED by Sagar on YYYY-MM-DD, recorded_tests.json sha256 <16 hex digits>**',
+        '**Status: APPROVED by Sagar on YYYY-MM-DD, gate files sha256 <16 hex digits>**',
         and no longer holds the draft marker;
-      * the committed recorded_tests.json has that hash;
-      * neither file has an uncommitted change, so what runs is what was approved.
+      * the committed report body, recorded_tests.json and gate code have that hash;
+      * none of those files has an uncommitted change, so what runs is what was approved.
     Anything else, including git being unavailable, an unreadable file or an edit that only deletes the draft marker,
     is a refusal. The guard cannot tell who wrote the approval line. Only Sagar adds it."""
     report = os.path.abspath(report or REPORT_DOC)
     recorded = os.path.abspath(recorded or RECORDED_PATH)
+    code = [os.path.abspath(p) for p in code] if code is not None else [os.path.join(HERE, n) for n in CODE_FILES]
     try:
-        for path in (report, recorded):
+        paths = [report, recorded, *code]
+        for path in paths:
             if not os.path.isfile(path):
                 return f"{path} cannot be read"
         shown = {}
-        for path in (report, recorded):
+        for path in paths:
             r = _git(["show", f"HEAD:./{os.path.basename(path)}"], os.path.dirname(path))
             if r.returncode != 0:
                 return f"git cannot show a committed copy of {os.path.basename(path)}, so it is not approved"
             shown[path] = r.stdout
         text = shown[report].decode("utf-8")
-        if DRAFT_MARKER in text:
+        above = text.split(RESULTS_MARKER, 1)[0]       # results may quote these lines without touching the approval
+        if DRAFT_MARKER in above:
             return "the committed report still says it awaits Sagar's approval"
-        found = APPROVED_LINE.findall(text)
+        found = APPROVED_LINE.findall(above)
         if len(found) != 1:
             return "the committed report has no single positive approval line from Sagar"
-        if recorded_hash(shown[recorded]) != found[0][1]:
-            return "the approval line's hash is not the hash of the committed recorded_tests.json"
-        st = _git(["status", "--porcelain", "--untracked-files=all", "--", report, recorded], os.path.dirname(report))
+        if approval_hash(text, shown[recorded], [shown[p] for p in code]) != found[0][1]:
+            return "the approval line's hash is not the hash of the committed report body, numbers and gate code"
+        st = _git(["status", "--porcelain", "--untracked-files=all", "--", *paths], os.path.dirname(report))
         if st.returncode != 0:
-            return "git cannot report the state of the report and recorded_tests.json"
+            return "git cannot report the state of the approved files"
         if st.stdout.strip():
-            return "the report or recorded_tests.json has uncommitted changes since the approval"
+            return "the report, recorded_tests.json or the gate code has uncommitted changes since the approval"
     except (OSError, UnicodeDecodeError, subprocess.SubprocessError) as exc:
         return f"the approval could not be checked ({exc})"
     return None
 
 
-def approval_line(today=None):
-    """The line Sagar pastes into the report in place of the status line, for the file as it is now."""
+def current_approval_hash():
+    """The approval hash of the working files as they are now."""
+    with open(REPORT_DOC, encoding="utf-8") as fh:
+        text = fh.read()
     with open(RECORDED_PATH, "rb") as fh:
-        h = recorded_hash(fh.read())
-    return f"**Status: APPROVED by Sagar on {today or datetime.date.today().isoformat()}, recorded_tests.json sha256 {h}**"
+        recorded = fh.read()
+    code = []
+    for name in CODE_FILES:
+        with open(os.path.join(HERE, name), "rb") as fh:
+            code.append(fh.read())
+    return approval_hash(text, recorded, code)
 
 
-def draft_pending(path=None, recorded=None):
-    """True unless the recorded tests are approved. Kept as a boolean for callers."""
-    return approval_problem(path, recorded) is not None
+def approval_line(today=None):
+    """The line Sagar pastes into the report in place of the status line, for the files as they are now."""
+    return (f"**Status: APPROVED by Sagar on {today or datetime.date.today().isoformat()}, "
+            f"gate files sha256 {current_approval_hash()}**")
+
+
+def run_provenance():
+    """What each result file records about the code that made it: the commit and the approved hash."""
+    r = _git(["rev-parse", "HEAD"], HERE)
+    return {"commit": r.stdout.decode().strip() if r.returncode == 0 else None, "approval_hash": current_approval_hash(),
+            "numpy": np.__version__, "python": sys.version.split()[0]}
 
 
 def _sig(cfg):
     """The settings of a cell without its horizon, warm up and hand off, rounded so float noise cannot hide a match.
     A shorter run of a recorded cell, or one under the other hand off, shows the same answer, so it counts as a match."""
-    r = lambda x: tuple(round(v, 6) for v in x) if isinstance(x, (tuple, list)) else (  # noqa: E731
-        round(x, 6) if isinstance(x, float) else x)
-    return (cfg.method, cfg.stations, r(cfg.capacity), r(cfg.k), cfg.cap, cfg.cards, r(cfg.order_rate), cfg.order_pattern,
-            r(cfg.release_rate), cfg.release_pattern, cfg.replan_every, cfg.outages, cfg.plant_version)
+    r = lambda x: tuple(round(v, 4) for v in x) if isinstance(x, (tuple, list)) else (  # noqa: E731
+        round(x, 4) if isinstance(x, float) else x)
+    # settings a method never reads, outages that change nothing and the plant version (other luck, same plant) cannot
+    # hide a match
+    push = cfg.method == "push"
+    return (cfg.method, cfg.stations, r(cfg.capacity), r(cfg.k), cfg.cap if cfg.method == "conwip" else None,
+            cfg.cards if cfg.method in ("one_card", "two_card") else None, r(cfg.order_rate), cfg.order_pattern,
+            r(cfg.release_rate) if push else None, cfg.release_pattern if push else None,
+            cfg.replan_every if push else None, tuple(o for o in cfg.outages if o[2] > 0 and o[1] < cfg.horizon))
 
 
 def recorded_signatures():
@@ -1048,12 +1134,160 @@ def numbers_table():
     return f"{NUMBERS_START}\n| Name in recorded_tests.json | Value |\n| --- | --- |\n{body}\n{NUMBERS_END}"
 
 
+def _pct(x):
+    """A fraction as a percent, with one decimal only when it needs one."""
+    return f"{round(x * 100, 1):g}%"
+
+
+def _words(items):
+    items = list(dict.fromkeys(items))
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def go_asks():
+    """What go asks in effect, by arithmetic from the numbers in force. No simulation and no result.
+    Where the cap is the same across errors, all the standing backlog cells read one CONWIP record. RT2's output match
+    must then hold against the fastest push, the smallest error, and that sets how much the cap must ship."""
+    t = RT
+    fastest = PLAN / (1 + min(RT_ERRORS))
+    output = t["OUTPUT_MATCH_MIN"] * fastest
+    forced = max(output, t["OUTPUT_FRACTION"] * PLAN)   # go needs RT1's floor as well as RT2's match
+    caps_equal = {h: len({cell_caps(h)[(RT_ORDERS_STANDING, e)] for e in RT_ERRORS}) == 1 for h in HAND_OFFS}
+    capture = {}
+    for e in RT_ERRORS_CAPTURE:
+        push = PLAN / (1 + e)
+        capture[e] = {"push": push, "output_needed": push + t["CAPTURE_MIN"] * (PLAN - push),
+                      "share_at_go_output": (forced - push) / (PLAN - push)}
+    return {"output": output, "output_share": output / PLAN, "output_fraction_floor": t["OUTPUT_FRACTION"] * PLAN,
+            "fraction_can_decide": bool(t["OUTPUT_FRACTION"] * PLAN > output), "capture": capture,
+            "capture_output": max(c["output_needed"] for c in capture.values()),
+            # with caps that differ across errors the cells read different records, so nothing forces RT4
+            "capture_live": (not all(caps_equal.values())
+                             or any(c["share_at_go_output"] < t["CAPTURE_MIN"] for c in capture.values())),
+            "growth_asks": {u: 1 - t["BACKLOG_GROWTH_MAX"] / (u * PLAN) for u in RT_ORDERS_BELOW},
+            "caps_equal": caps_equal}
+
+
+def numbers_hash():
+    """A hash of every recorded number. The report holds the hash of the numbers its argued sentences were written for."""
+    plain = {k: v for k, v in REC.items() if not k.startswith("_")}
+    return hashlib.sha256(json.dumps(plain, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def argument_problems(text=None):
+    """Sentences that argue from the numbers cannot be generated. If the numbers differ from those the report was
+    written for, --approval-line refuses until someone has reread them and run --numbers --reworded. The two cases the
+    code can see are named, and the check itself covers every other change."""
+    if text is None:
+        with open(REPORT_DOC, encoding="utf-8") as fh:
+            text = fh.read()
+    found = PROSE_FOR.findall(text)
+    if found == [numbers_hash()]:
+        return []
+    ask, out = go_asks(), ["the numbers differ from those the report's sentences were written for"]
+    if ask["fraction_can_decide"]:
+        out.append("the output fraction is now above the output go asks for, so 'What go really asks', RT4 and Choice 2 are wrong")
+    if not all(ask["caps_equal"].values()):
+        out.append("the cap now differs across errors, so the sentences that say one CONWIP record serves all errors are wrong")
+    return out
+
+
+def mark_reworded(path=None):
+    """Record that the report's argued sentences were reread for the numbers in the file."""
+    path = path or REPORT_DOC
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    if len(PROSE_FOR.findall(text)) != 1:
+        raise ValueError("the report must hold exactly one line naming the numbers it was written for")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(PROSE_FOR.sub(f"<!-- prose written for numbers sha256 {numbers_hash()} -->", text))
+
+
+def prose_values():
+    """The numbers quoted in the report's sentences, each computed from the file. In the report each sits between
+    <!--n:name--> and <!--/n-->, so --numbers --write refreshes it and a check keeps it equal."""
+    t, ask = RT, go_asks()
+    return {"K": str(t["K"]), "ratio_pct": _pct(t["WIP_RATIO_MAX"]), "saving_pct": _pct(1 - t["WIP_RATIO_MAX"]),
+            "ratio": f"{t['WIP_RATIO_MAX']:.2f}", "output_pct": _pct(t["OUTPUT_FRACTION"]),
+            "growth": f"{t['BACKLOG_GROWTH_MAX']:g}", "match": f"{t['OUTPUT_MATCH_MIN']:.2f}",
+            "binding": f"{t['BINDING_MIN']:.2f}", "customer": f"{t['CUSTOMER_RATIO_MIN']:.2f}",
+            "customer_pct": _pct(t["CUSTOMER_RATIO_MIN"] - 1), "capture": f"{t['CAPTURE_MIN']:.2f}",
+            "capture_pct": _pct(t["CAPTURE_MIN"]), "gap": f"{t['BASELINE_GAP_MIN']:.2f}", "gap_pct": _pct(t["BASELINE_GAP_MIN"]),
+            "stable": _words(_pct(u) for u in RT_ORDERS_BELOW), "errors": _words(_pct(e) for e in RT_ERRORS),
+            "errors_capture": _words(_pct(e) for e in RT_ERRORS_CAPTURE), "largest_error": _pct(max(RT_ERRORS)),
+            "smallest_error": _pct(min(RT_ERRORS)), "go_output": f"{ask['output']:.3f}", "go_output_pct": _pct(ask["output_share"]),
+            "capture_output": f"{ask['capture_output']:.3f}", "capture_output_pct": _pct(ask["capture_output"] / PLAN),
+            "growth_pct": _words(_pct(v) for v in ask["growth_asks"].values()), "cards_wip": f"{1 / t['WIP_RATIO_MAX']:.2f}",
+            "capture_live": "can" if ask["capture_live"] else "cannot",
+            "capture_shares": _words(_pct(c["share_at_go_output"]) for c in ask["capture"].values()),
+            "extra_cards": str(max(cell_caps("none")[(RT_ORDERS_STANDING, e)] for e in RT_ERRORS) - headroom_cap(RT_ORDERS_STANDING * PLAN, "none")),
+            "orders_all": _words(f"{u:.2f}" for u in RT_ORDERS_BELOW + (RT_ORDERS_STANDING,)),
+            "rt5_steps": _words(f"{_pct(course_caps(h)[2])} ({h}, {course_caps(h)[0]} to {course_caps(h)[1]})" for h in HAND_OFFS),
+            "rt5_compare": ("is never smaller than" if all(course_caps(h)[2] >= COURSE_ERROR - 1e-9 for h in HAND_OFFS)
+                            else "is smaller than, in at least one hand off,"),
+            "horizon": f"{REC['horizon']:,}", "warmup": f"{REC['warmup']:,}", "reps": str(REC["replications"]),
+            "rerun": str(REC["rerun_replications"]), "seed": str(REC["seed"]), "resamples": f"{REC['bootstrap_resamples']:,}"}
+
+
+def derived_tables():
+    """The report's tables that follow from the numbers: W0 and caps, and what RT2 asks of push."""
+    rows = ["| Cell | Order rate | W0 literal | W0 none | Headroom cap literal | Headroom cap none |", "| --- | --- | --- | --- | --- | --- |"]
+    keys = [(u, None) for u in RT_ORDERS_BELOW] + [(RT_ORDERS_STANDING, e) for e in RT_ERRORS]
+    for u, e in keys:
+        fig = (PLAN if e is None else plan_figure(e),) * 3
+        name = f"u {u:.2f}, " + ("planner right" if e is None else f"e {_pct(e)}")
+        w = [w0(u * PLAN, h, fig) for h in HAND_OFFS]
+        c = [cell_caps(h)[(u, e)] for h in HAND_OFFS]
+        rows.append(f"| {name} | {u * PLAN:.2f} | {w[0]} | {w[1]} | {c[0]} | {c[1]} |")
+    rows += ["", "| Hand off | Cap | Push floor WIP needed | " + " | ".join(f"Push floor time needed, e {_pct(e)}" for e in RT_ERRORS) + " | Raw time at true capacity |",
+             "| --- | --- | --- | " + " | ".join("---" for _ in RT_ERRORS) + " | --- |"]
+    for h in HAND_OFFS:
+        caps = [cell_caps(h)[(RT_ORDERS_STANDING, e)] for e in RT_ERRORS]
+        need = [c / RT["WIP_RATIO_MAX"] for c in caps]
+        cap_text = str(caps[0]) if len(set(caps)) == 1 else ", ".join(map(str, caps))
+        need_text = f"{need[0]:.1f} jobs" if len(set(caps)) == 1 else ", ".join(f"{n:.1f}" for n in need) + " jobs"
+        times = " | ".join(f"{n * (1 + e) / PLAN:.1f} rounds" for n, e in zip(need, RT_ERRORS))
+        rows.append(f"| {h.capitalize()} | {cap_text} | {need_text} | {times} | {raw_time(h):.2f} |")
+    return f"{DERIVED_START}\n" + "\n".join(rows) + f"\n{DERIVED_END}"
+
+
+def cells_table():
+    """The table of cells that carry the claim, from the file."""
+    c = lambda xs, f: ", ".join(f(x) for x in xs)  # noqa: E731
+    stable = _words(f"{u:.2f}" for u in RT_ORDERS_BELOW)
+    curve = f"CONWIP caps 1 to {cap_curve_max()}"
+    highs = [e for e in RT_ERRORS_HIGH]
+    rows = ["| Group | u | e | Release rate over true capacity | Cells | Used by |", "| --- | --- | --- | --- | --- | --- |",
+            f"| Stable | {stable} | none, the planner is right | not used | {curve}, release on arrival | RT1, RT3 |",
+            f"| Standing backlog | {RT_ORDERS_STANDING:.2f} | {c(RT_ERRORS, _pct)} too low | {c(RT_ERRORS, lambda e: f'{1 / (1 + e):.3f}')} | The same caps and arrival, push at plan, push at 0.9 times plan | RT1, RT2, RT4, RT6 |",
+            f"| Course framing | {RT_ORDERS_STANDING:.2f} | not used | {c((-COURSE_ERROR, 0.0, COURSE_ERROR), lambda x: f'{COURSE_RATE * (1 + x):.3f}')} | Push at those rates, CONWIP at the cap and one step above | RT5 |",
+            f"| Boundary | {RT_ORDERS_STANDING:.2f} | {RT_ERROR_BOUNDARY:g} | {1 / (1 + RT_ERROR_BOUNDARY):.3f} | Push at plan, which equals release on arrival | Reported |",
+            f"| Misjudged high | {c(highs, lambda e: f'{high_orders(e):.3f}')} | {c(highs, lambda e: _pct(-e))} too high | Above 1 | Push at plan, arrival, CONWIP with {_words(str(w) for w in RT_ANALYTIC_CAPS)} cards | Analytic, see A2 |"]
+    return f"{CELLS_START}\n" + "\n".join(rows) + f"\n{CELLS_END}"
+
+
+def refreshed_report(text):
+    """The report with its table of numbers, its derived tables and its quoted numbers rewritten from the file."""
+    for start, end, make in ((NUMBERS_START, NUMBERS_END, numbers_table), (DERIVED_START, DERIVED_END, derived_tables),
+                             (CELLS_START, CELLS_END, cells_table)):
+        if start in text:
+            a, b = text.index(start), text.index(end) + len(end)
+            text = text[:a] + make() + text[b:]
+    values = prose_values()
+    return PROSE_NUMBER.sub(lambda m: f"<!--n:{m.group(1)}-->{values[m.group(1)]}<!--/n-->", text)
+
+
+def report_is_stale(path=None):
+    with open(path or REPORT_DOC, encoding="utf-8") as fh:
+        text = fh.read()
+    return refreshed_report(text) != text
+
+
 def sync_numbers(report=None):
-    """Rewrite the table in the report from the file. Returns True if the report changed."""
+    """Rewrite the generated parts of the report from the file. Returns True if the report changed."""
     path = report or REPORT_DOC
     text = open(path, encoding="utf-8").read()
-    a, b = text.index(NUMBERS_START), text.index(NUMBERS_END) + len(NUMBERS_END)
-    new = text[:a] + numbers_table() + text[b:]
+    new = refreshed_report(text)
     if new != text:
         open(path, "w", encoding="utf-8").write(new)
     return new != text
@@ -1079,6 +1313,7 @@ def main(argv=None):
     ap.add_argument("--numbers", action="store_true", help="print the table of recorded numbers (--write refreshes the report)")
     ap.add_argument("--write", action="store_true", help="with --numbers: rewrite the table inside docs/gate_report.md")
     ap.add_argument("--approval-line", action="store_true", help="print the approval line for the report as it stands")
+    ap.add_argument("--reworded", action="store_true", help="with --numbers: record that the report's sentences were reread for these numbers")
     ap.add_argument("--sweep", action="append", choices=sorted(SWEEPS), help="a sweep to run, may repeat")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--mode", choices=sorted(MODES), default="smoke")
@@ -1092,12 +1327,19 @@ def main(argv=None):
     command = "python3 probe/gate_sweeps.py " + " ".join(argv if argv is not None else sys.argv[1:])
 
     if a.numbers:
-        if a.write:
+        if a.reworded:
+            mark_reworded()
+            print("recorded")
+        elif a.write:
             print("report table refreshed" if sync_numbers() else "report table already matches")
         else:
             print(numbers_table())
         return
     if a.approval_line:
+        if report_is_stale():
+            _refuse("the report's numbers differ from the file. Run --numbers --write and read the report again first")
+        if argument_problems():
+            _refuse("; ".join(argument_problems()) + ". Reread and reword the report, then run --numbers --reworded")
         print(approval_line())
         return
     if a.list:
@@ -1108,6 +1350,8 @@ def main(argv=None):
         a.mode, a.sweep = "report", ["recorded_tests"]
         if a.reps != REC["rerun_replications"]:
             _refuse(f"a rerun is --reps {REC['rerun_replications']}")
+        if a.out:
+            _refuse("a rerun writes its own named file, so that a second rerun is refused")
     names = list(SWEEPS) if a.all else (a.sweep or [])
     if not names:
         _refuse("name a sweep with --sweep, or use --all or --list")
@@ -1133,12 +1377,13 @@ def main(argv=None):
     elif a.rerun:
         if not os.path.isfile(CANONICAL_OUT):
             _refuse("a rerun needs the first report result, which is not there")
-        first = json.load(open(CANONICAL_OUT, encoding="utf-8")).get("verdicts", {})
+        earlier = json.load(open(CANONICAL_OUT, encoding="utf-8"))
+        if earlier.get("approval_hash") != run_provenance()["approval_hash"]:
+            _refuse("the first result came from other approved files, so this is not a rerun of the same test")
+        first = earlier.get("verdicts", {})
         if not first.get("straddles", {}).get(a.rerun):
             _refuse(f"the first result does not show {a.rerun} straddling a threshold, so it has no rerun")
-        out = out or os.path.join(RESULTS_DIR, f"gate_model_rerun_{a.rerun}_{reps}.json")
-        if os.path.abspath(out) == os.path.abspath(CANONICAL_OUT):
-            _refuse("a rerun never overwrites the first result")
+        out = os.path.join(RESULTS_DIR, f"gate_model_rerun_{a.rerun}_{reps}.json")
     else:
         out = out or CANONICAL_OUT
     if a.mode == "report" and out and os.path.exists(out):
@@ -1154,7 +1399,7 @@ def main(argv=None):
         payload = {"command": command, "mode": a.mode, "smoke": a.mode == "smoke", "seed": a.seed,
                    "replications": reps, "rerun": a.rerun,
                    "generated_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-                   "cells": records}
+                   **run_provenance(), "cells": records}
         if a.mode == "report" and "recorded_tests" in names:
             payload["verdicts"] = verdicts(records, only=a.rerun)
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)

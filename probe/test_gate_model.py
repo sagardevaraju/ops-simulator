@@ -19,6 +19,7 @@ What each check stands on, since a passing test written by the same agent is wea
 Tolerances are stated next to each check. Two were set with a trial in view and are disclosed where they sit: the
 five station push check (the earlier 6% tolerance was set after a trial) and the r = 0.9312 gap bounds.
 """
+import json
 import math
 import os
 import sys
@@ -33,6 +34,22 @@ import gate_model as gm  # noqa: E402
 import gate_sweeps as gs  # noqa: E402
 import round_contract as rc  # noqa: E402
 from gate_model import PPM, Config, simulate  # noqa: E402
+
+# The hand derived checks below run on these fixed numbers, not on probe/recorded_tests.json, so a choice Sagar makes in
+# that file cannot break them. They exercise the code, and the code reads whatever configure() gives it. The checks of
+# the real file load it themselves. REAL_FILE keeps the real numbers for them.
+REAL_FILE = gs.load_recorded()
+REFERENCE = {
+    "seed": 20261110, "replications": 200, "rerun_replications": 800, "horizon": 5000, "warmup": 1000,
+    "bootstrap_resamples": 2000, "bootstrap_seed": 20261110,
+    "thresholds": {"K": 4, "OUTPUT_FRACTION": 0.9, "BACKLOG_GROWTH_MAX": 0.005, "WIP_RATIO_MAX": 0.7, "OUTPUT_MATCH_MIN": 1.0,
+                   "BINDING_MIN": 0.5, "CUSTOMER_RATIO_MIN": 1.1, "CAPTURE_MIN": 0.75, "BASELINE_GAP_MIN": 0.1},
+    "cells": {"patterns": ["steady", "random"], "decides": "steady", "orders_stable": [0.9, 0.95], "orders_standing": 1.0,
+              "errors_low_plan": [0.05, 0.1, 0.2], "errors_capture": [0.1, 0.2], "error_boundary": 0.0,
+              "errors_high_plan": [-0.05, -0.1, -0.2], "cap_curve_max": 20, "analytic_caps": [7, 10],
+              "course_rate": 0.776, "course_error": 0.2},
+}
+gs.configure(REFERENCE)
 
 
 # ----------------------------------------------------------------------------------------------------------
@@ -1069,7 +1086,7 @@ def test_recorded_numbers_come_from_the_json_file_only():
     with tempfile.TemporaryDirectory() as d:
         for name in ("gate_model.py", "gate_sweeps.py", "recorded_tests.json"):
             shutil.copy(os.path.join(here, name), d)
-        rec = json.load(open(os.path.join(d, "recorded_tests.json")))
+        rec = json.loads(json.dumps(REFERENCE))
         rec["thresholds"]["K"], rec["seed"], rec["horizon"] = 6, 77, 3000
         rec["cells"]["errors_low_plan"] = [0.2]
         rec["cells"]["errors_capture"] = [0.2]
@@ -1094,12 +1111,26 @@ def test_recorded_numbers_come_from_the_json_file_only():
 
 
 def test_the_report_table_of_numbers_is_the_file():
-    """The report quotes every recorded number in a table that is generated from the file. If the file changes and the
-    report does not, this fails, so the two cannot drift. python3 probe/gate_sweeps.py --numbers --write refreshes it."""
+    """The report quotes every recorded number in tables and sentences generated from the file. If the file changes and
+    the report does not, this fails, so the two cannot drift. python3 probe/gate_sweeps.py --numbers --write refreshes it."""
     text = open(gs.REPORT_DOC, encoding="utf-8").read()
-    a, b = text.index(gs.NUMBERS_START), text.index(gs.NUMBERS_END) + len(gs.NUMBERS_END)
-    assert text[a:b] == gs.numbers_table()
+    gs.configure(REAL_FILE)
+    try:
+        assert gs.refreshed_report(text) == text
+        assert not gs.report_is_stale()
+        a, b = text.index(gs.NUMBERS_START), text.index(gs.NUMBERS_END) + len(gs.NUMBERS_END)
+        assert text[a:b] == gs.numbers_table()
+        a, b = text.index(gs.DERIVED_START), text.index(gs.DERIVED_END) + len(gs.DERIVED_END)
+        assert text[a:b] == gs.derived_tables()
+    finally:
+        gs.configure(REFERENCE)
     assert "recorded_tests.json" in text
+    # every quoted number names a value the code computes
+    assert set(gs.PROSE_NUMBER.findall(text)) <= set(gs.prose_values())
+    # the refusal when the numbers differ from those the sentences were written for
+    assert gs.argument_problems(f"<!-- prose written for numbers sha256 {gs.numbers_hash()} -->") == []
+    assert gs.argument_problems("<!-- prose written for numbers sha256 0000000000000000 -->") != []
+    assert gs.argument_problems("no line at all") != []
     # sync_numbers repairs a stale table in a copy
     import tempfile
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as fh:
@@ -1156,6 +1187,10 @@ def test_every_decisive_push_cell_differs_from_release_on_arrival_by_mechanics()
     in many rounds differently. Cells where the figure equals the orders (the boundary cell, and the analytic cells
     where the planner's figure is above true capacity and orders sit at that figure) ARE release on arrival, which is why
     they carry no claim. Push never releases ahead of arrival."""
+    _check_decisive_push_cells()
+
+
+def _check_decisive_push_cells():
     T, reps = 1500, 2
     for c in gs.sweep_recorded_tests():
         if c.factors["orders"] != "steady" or not c.factors["method_label"].startswith("push"):
@@ -1250,7 +1285,7 @@ def _fake_records(overrides=None, patterns=("steady",), drop=None):
                 "held_fraction": 1.0 if u >= 1 else 0.2}.get(metric)
         if metric == "throughput":
             if w is not None:
-                mean = ceiling * (0.97 if (u in head and w >= head[u]) else (0.9 if u not in head else 0.5))
+                mean = ceiling * (0.985 if (u in head and w >= head[u]) else (0.9 if u not in head else 0.5))
             elif label == "arrival":
                 mean = ceiling
             elif label == "push_plan":
@@ -1269,7 +1304,7 @@ def _fake_records(overrides=None, patterns=("steady",), drop=None):
             elif label == "push_margin":
                 mean = 8.0
             else:
-                mean = {0.6208: 3.0, 0.776: 5.0, 0.9312: 17.0}[rr]
+                mean = {0.6208: 3.0, 0.776: 5.0, 0.9312: 17.0}.get(rr, 5.0)
         elif metric == "customer_wait":
             mean = 15.0 if w is not None else (60.0 if label == "push_plan" and e > 0 else 12.0)
         elif metric == "floor_growth":
@@ -1400,30 +1435,186 @@ def test_rt3_is_one_sentence_about_stable_cells_against_release_on_arrival():
     assert not v["summary"]["RT3"] and v["go"]          # a failed sub claim does not touch go
 
 
-def test_rt4_every_cell_is_live_because_rt1_and_rt2_do_not_imply_it():
-    """Item 9. The old test (CONWIP output at least 1.03 times push) could not fail at e = 20% once RT1 passed: RT1's
-    floor of 0.72 is 1.08 times 0.667. The new test asks the cap to recover at least half of the capacity the planner
-    missed, (cap output - push output) / (ceiling - push output). By hand, at the floor RT1 allows (0.72) and at the
-    output RT2 asks for (equal to push), the share is below one half in every RT4 cell, so neither test implies it."""
-    assert 0.72 / (0.8 / 1.2) >= 1.03 > 0.72 / (0.8 / 1.1)          # the old test: dead at 20%, live only at 10%
-    for e in gs.RT_ERRORS_CAPTURE:
-        push = 0.8 / (1 + e)
-        assert (0.9 * 0.8 - push) / (0.8 - push) < gs.RT["CAPTURE_MIN"]
-        assert (gs.RT["OUTPUT_MATCH_MIN"] * push - push) / (0.8 - push) < gs.RT["CAPTURE_MIN"]
+def test_rt4_can_still_fail_when_go_holds():
+    """Final review, finding 1. All standing backlog cells read one CONWIP record, so RT2 at e = 5% forces the cap to ship
+    0.8 / 1.05 = 0.762. By hand that recovers (0.762 - 0.727) / (0.8 - 0.727) = 0.476 of the gap at e = 10% and
+    (0.762 - 0.667) / (0.8 - 0.667) = 0.714 at e = 20%. So a threshold of 0.50 could barely fail under a go, and 0.75
+    can fail in both cells. It asks for output of 0.727 + 0.75 x 0.0727 = 0.782 at e = 10%, the stricter cell."""
+    ask = gs.go_asks()
+    assert abs(ask["output"] - 0.8 / 1.05) < 1e-12 and not ask["fraction_can_decide"] and ask["capture_live"]
+    assert abs(ask["capture"][0.1]["share_at_go_output"] - 0.476) < 1e-3 and abs(ask["capture"][0.2]["share_at_go_output"] - 0.714) < 1e-3
+    assert abs(ask["capture_output"] - 0.7818) < 1e-3
+    # RT4 needs every cell, so it can fail if any one cell's share is below the threshold. At 0.60 the e = 10% cell can
+    # (0.476) and the e = 20% cell cannot (0.714). At 0.45 neither can
+    # RT1's floor counts too: at an output fraction of 0.99 go forces 0.792, the shares are 0.89 and 0.94, and 0.75 cannot fail
+    for capture, fraction, live in ((0.60, 0.9, True), (0.45, 0.9, False), (0.75, 0.99, False)):
+        low = json.loads(json.dumps(REFERENCE))
+        low["thresholds"].update(CAPTURE_MIN=capture, OUTPUT_FRACTION=fraction)
+        gs.configure(low)
+        try:
+            assert gs.go_asks()["capture_live"] is live and gs.prose_values()["capture_live"] == ("can" if live else "cannot")
+        finally:
+            gs.configure(REFERENCE)
     v = gs.verdicts(_fake_records())
     c10, c20 = v["patterns"]["steady"]["literal"]["RT4"]
-    assert abs(c10["estimate"] - (0.776 - 0.8 / 1.1) / (0.8 - 0.8 / 1.1)) < 0.01 and abs(c20["estimate"] - (0.776 - 0.8 / 1.2) / (0.8 - 0.8 / 1.2)) < 0.01
-    # RT4 can fail alone: push at e = 10% shipping 0.76 leaves the cap only 40% of the gap, and go does not change
-    v = gs.verdicts(_fake_records({("throughput", "push_plan", 1.0, 0.1, None, "literal"): 0.76}))
-    assert v["patterns"]["steady"]["literal"]["RT4"][0]["met"] is False and not v["summary"]["RT4"]
+    assert abs(c10["estimate"] - (0.788 - 0.8 / 1.1) / (0.8 - 0.8 / 1.1)) < 0.01 and abs(c20["estimate"] - (0.788 - 0.8 / 1.2) / (0.8 - 0.8 / 1.2)) < 0.01
+    # the case that matters: the cap ships just above what RT2 needs, go holds, and RT4 fails in both cells
+    just = 0.765
+    w = {("throughput", "conwip_10", 1.0, None, None, h): just for h in gs.HAND_OFFS}
+    w.update({("throughput", "conwip_8", 1.0, None, None, "none"): just})
+    v = gs.verdicts(_fake_records(w))
+    assert [c["met"] for c in v["patterns"]["steady"]["literal"]["RT4"]] == [False, False] and not v["summary"]["RT4"]
     assert v["summary"]["RT1"] and v["summary"]["RT2"] and v["go"] is True
-    # a cap that ships only the 90% RT1 asks for fails RT4 in both of its cells, though RT1 is met
-    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 1.0, None, None, "literal"): 0.72 * 1.01}))
-    cells = v["patterns"]["steady"]["literal"]["RT4"]
-    assert [c["met"] for c in cells] == [False, False] and v["patterns"]["steady"]["literal"]["RT1"][4]["met"]
-    # exactly half is a straddle
-    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 1.0, None, None, "literal"): 0.8 / 1.2 + 0.5 * (0.8 - 0.8 / 1.2)}))
+    # RT4 can fail alone when push ships more than planned, and go does not change
+    v = gs.verdicts(_fake_records({("throughput", "push_plan", 1.0, 0.1, None, "literal"): 0.76}))
+    assert v["patterns"]["steady"]["literal"]["RT4"][0]["met"] is False and v["go"] is True
+    # on the threshold is a straddle
+    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 1.0, None, None, "literal"): 0.8 / 1.2 + 0.75 * (0.8 - 0.8 / 1.2)}))
     assert v["straddles"]["RT4"]
+
+
+def test_go_needs_the_output_the_report_says_and_the_90_percent_never_decides():
+    """Final review, finding 1. A cap shipping 92.5% of capacity meets RT1 and fails go, through RT2's output match. A
+    cap shipping 0.765 passes. Any output below 90% fails RT1 and also fails RT2, so the 90% cannot change go."""
+    below = {("throughput", "conwip_10", 1.0, None, None, "literal"): 0.74}
+    v = gs.verdicts(_fake_records(below))
+    assert v["summary"]["RT1"] and not v["summary"]["RT2"] and not v["go"]
+    assert gs.go_asks()["output_fraction_floor"] < gs.go_asks()["output"]
+    v = gs.verdicts(_fake_records({("throughput", "conwip_10", 1.0, None, None, "literal"): 0.68}))
+    assert not v["summary"]["RT1"] and not v["summary"]["RT2"]
+
+
+def test_a_stable_cap_that_never_holds_an_order_passes_the_growth_bound_and_says_so():
+    """Final review, finding 2. Release on arrival has no outside backlog, so a cap that never binds passes the stable
+    half of RT1. The record reports the held fraction, so the reader can see that the cap did nothing."""
+    w = {("held_fraction", "conwip_9", 0.9, None, None, "literal"): 0.0}
+    v = gs.verdicts(_fake_records(w))
+    c = v["patterns"]["steady"]["literal"]["RT1"][0]
+    assert c["cell"] == "u=0.9" and c["met"] is True and c["held_fraction"] == 0.0 and c["growth_ok"] is True
+    assert all("held_fraction" in c for c in v["patterns"]["steady"]["literal"]["RT1"])
+    assert v["patterns"]["steady"]["literal"]["RT1"][2]["held_fraction"] == 1.0
+    text = open(gs.REPORT_DOC, encoding="utf-8").read()
+    assert "does not create a growing backlog" in text and "keeps the backlog from growing" not in text
+
+
+def test_the_report_defines_hand_off():
+    """Final review, finding 5. Go requires both hand off values, so the report has to say what they are."""
+    text = open(gs.REPORT_DOC, encoding="utf-8").read()
+    assert "* **Hand off:**" in text and "**Literal**" in text and "**None**" in text
+
+
+def test_release_settings_cannot_hide_a_recorded_cell():
+    """Final review. Release settings mean nothing to CONWIP or release on arrival, so changing one is the same plant."""
+    base = dict(capacity=0.8, order_rate=0.72)
+    for extra in (dict(release_pattern="random"), dict(release_rate=0.5)):   # Config itself refuses replan_every here
+        assert gs.settings_refusal(Config(method="conwip", cap=7, **base, **extra), pending=True) is not None, extra
+        assert gs.settings_refusal(Config(method="arrival", **base, **extra), pending=True) is not None, extra
+    # for push the same setting does change the plant
+    assert gs.settings_refusal(Config(method="push", release_rate=0.8 / 1.05, order_rate=0.8, release_pattern="random"), pending=True) is None
+
+
+def test_the_real_file_runs_end_to_end_on_made_up_records():
+    """The hand checks use fixed numbers, so this is the check on the file itself: every cell a test reads is in its
+    sweep, the decisive push cells differ from release on arrival by mechanics, and the verdict code finishes. It says
+    nothing about go, since the records are made up."""
+    gs.configure(REAL_FILE)
+    try:
+        for pat in gs.RT_PATTERNS:
+            for h in gs.HAND_OFFS:
+                for rt in gs.RT_TESTS:
+                    assert gs.needed_keys(rt, pat, h) <= gs.sweep_keys(pat, h), (rt, pat, h)
+        _check_decisive_push_cells()
+        v = gs.verdicts(_fake_records())
+        assert v["complete"] and v["integrity"] == [] and set(v["summary"]) == set(gs.RT_DECIDED)
+        for rt in gs.RT_DECIDED:
+            assert gs.rerun_cells(rt)
+    finally:
+        gs.configure(REFERENCE)
+
+
+def test_a_file_with_values_that_make_no_sense_is_refused_when_it_loads():
+    """Second review of the fixes. Each of these passed the load and the suite, and some fixed a no go before any run."""
+    import tempfile
+    cases = [("cells", "errors_capture", [0.15]), ("cells", "orders_stable", [0.9, 1.0]), ("cells", "orders_stable", [1.05]),
+             ("cells", "orders_standing", 0.99), ("top", "replications", 1), ("thresholds", "BINDING_MIN", 1.5),
+             ("cells", "errors_low_plan", [0.0, 0.2]), ("cells", "errors_low_plan", [-0.1, 0.2]), ("cells", "errors_high_plan", [0.1]),
+             ("cells", "error_boundary", 0.1), ("top", "rerun_replications", 200), ("thresholds", "CAPTURE_MIN", 1.2),
+             ("thresholds", "CAPTURE_MIN", -0.1), ("thresholds", "OUTPUT_MATCH_MIN", 1.2), ("thresholds", "BACKLOG_GROWTH_MAX", -0.01)]
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "r.json")
+        for group, key, value in cases:
+            bad = json.loads(json.dumps(REFERENCE))
+            (bad if group == "top" else bad[group])[key] = value
+            json.dump(bad, open(path, "w"))
+            try:
+                gs.load_recorded(path)
+                raise RuntimeError(f"{key} = {value} was accepted")
+            except ValueError as e:
+                assert "recorded_tests.json" in str(e), (key, value, e)
+        json.dump(REFERENCE, open(path, "w"))
+        assert gs.load_recorded(path) == REFERENCE
+    assert set(gs.CODE_FILES) >= {"gate_model.py", "gate_sweeps.py", "test_gate_model.py", "round_contract.py", "slide_rules.py"}
+
+
+def test_the_settings_guard_ignores_what_a_method_never_reads():
+    """Final review nits. None of these changes the plant, so none may hide a recorded cell."""
+    base = dict(method="conwip", cap=7, capacity=0.8, order_rate=0.72)
+    for extra in (dict(cards=3), dict(plant_version=2), dict(outages=((2, 100, 0),)), dict(outages=((2, 99999, 5),)),
+                  dict(order_rate=0.720002)):
+        assert gs.settings_refusal(Config(**dict(base, **extra)), pending=True) is not None, extra
+    assert gs.settings_refusal(Config(method="arrival", cap=7, capacity=0.8, order_rate=0.72), pending=True) is not None
+    assert gs.settings_refusal(Config(**dict(base, outages=((2, 100, 5),))), pending=True) is None   # a real outage differs
+
+
+def test_the_owners_choices_break_no_check_and_refresh_the_report():
+    """Final review, finding 4. A copy of the project with other numbers: the generated parts of the report follow, the
+    report is stale until refreshed, the approval line refuses a stale report, and hand derived checks still pass."""
+    import glob
+    import json
+    import shutil
+    import subprocess
+    import tempfile
+    here = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "probe"))
+        os.makedirs(os.path.join(d, "docs"))
+        for f in glob.glob(os.path.join(here, "*.py")):
+            shutil.copy(f, os.path.join(d, "probe"))
+        shutil.copy(gs.REPORT_DOC, os.path.join(d, "docs", "gate_report.md"))
+        rec = json.loads(json.dumps(REAL_FILE))
+        rec["thresholds"].update(K=3, WIP_RATIO_MAX=0.8, CAPTURE_MIN=0.4, OUTPUT_MATCH_MIN=0.98, OUTPUT_FRACTION=0.85)
+        rec["cells"].update(errors_low_plan=[0.1, 0.2], errors_capture=[0.2], orders_stable=[0.85])
+        rec["horizon"] = 4000
+        json.dump(rec, open(os.path.join(d, "probe", "recorded_tests.json"), "w"))
+        run = lambda *a: subprocess.run([sys.executable, *a], cwd=os.path.join(d, "probe"), capture_output=True, text=True)  # noqa: E731
+        r = run("gate_sweeps.py", "--approval-line")
+        assert r.returncode == 2 and "differ" in r.stderr, r.stderr
+        r = run("gate_sweeps.py", "--numbers", "--write")
+        assert r.returncode == 0, r.stderr
+        text = open(os.path.join(d, "docs", "gate_report.md"), encoding="utf-8").read()
+        assert "<!--n:K-->3<!--/n-->" in text and "<!--n:ratio_pct-->80%<!--/n-->" in text and "<!--n:horizon-->4,000<!--/n-->" in text
+        assert "| u 0.85, planner right |" in text and "u 0.90, planner right" not in text and "e 5%" not in text.split(gs.DERIVED_END)[0].split(gs.DERIVED_START)[1]
+        # the generated parts are fresh, but the sentences were written for other numbers, so approval is refused
+        r = run("gate_sweeps.py", "--approval-line")
+        assert r.returncode == 2 and "reread" in r.stderr.lower(), r.stderr
+        assert run("gate_sweeps.py", "--numbers", "--reworded").returncode == 0
+        assert run("gate_sweeps.py", "--approval-line").returncode == 0
+        r = run("test_gate_model.py", "--only", "test_verdicts_in_a_world_built_to_pass,test_w0_and_the_headroom_cap_by_hand,"
+                "test_rt4_can_still_fail_when_go_holds,test_the_report_table_of_numbers_is_the_file,"
+                "test_the_real_file_runs_end_to_end_on_made_up_records")
+        assert r.returncode == 0 and "5 passed, 0 failed" in r.stdout, r.stdout + r.stderr
+        # the two cases the code can see are named in the refusal, and every other change is refused as well
+        for change, cells, word in ((dict(OUTPUT_FRACTION=0.99), dict(errors_low_plan=[0.1, 0.2], errors_capture=[0.2]), "output fraction"),
+                                    (dict(K=5), dict(errors_low_plan=[0.05, 0.25], errors_capture=[0.25]), "differs across errors"),
+                                    (dict(CUSTOMER_RATIO_MIN=1.3), dict(errors_low_plan=[0.1, 0.2], errors_capture=[0.2]), "written for")):
+            rec["thresholds"].update(dict(OUTPUT_FRACTION=0.85, K=3, CUSTOMER_RATIO_MIN=1.1), **change)
+            rec["cells"].update(cells)
+            json.dump(rec, open(os.path.join(d, "probe", "recorded_tests.json"), "w"))
+            assert run("gate_sweeps.py", "--numbers", "--write").returncode == 0
+            r = run("gate_sweeps.py", "--approval-line")
+            assert r.returncode == 2 and word in r.stderr, (change, r.stdout, r.stderr)
+            assert run("gate_sweeps.py", "--numbers", "--reworded").returncode == 0
+            assert run("gate_sweeps.py", "--approval-line").returncode == 0
 
 
 def test_rt5_is_reported_and_never_decides():
@@ -1493,7 +1684,7 @@ def test_straddling_is_flagged_for_every_threshold_a_test_can_cross():
         "RT1 output": {("throughput", "conwip_10", 1.0, None, None, "literal"): 0.9 * 0.8},       # 90% of the ceiling
         "RT2": {("floor_wip", "push_plan", 1.0, 0.2, None, "literal"): 10 / 0.7},                  # 0.70
         "RT3": {("customer_wait", "conwip_10", 0.95, None, None, "literal"): 1.1 * 12.0},          # 1.10
-        "RT4": {("throughput", "conwip_10", 1.0, None, None, "literal"): 0.8 / 1.2 + 0.5 * (0.8 - 0.8 / 1.2)},
+        "RT4": {("throughput", "conwip_10", 1.0, None, None, "literal"): 0.8 / 1.2 + 0.75 * (0.8 - 0.8 / 1.2)},
         "RT6": {("floor_wip", "arrival", 1.0, None, None, "literal"): 20.0 / 1.1},                 # push over arrival 1.10
     }
     for name, ov in cases.items():
@@ -1558,7 +1749,7 @@ def _tmp_repo(report_text, recorded_text, commit=True):
     os.makedirs(os.path.join(d, "docs"))
     os.makedirs(os.path.join(d, "probe"))
     paths = (os.path.join(d, "docs", "gate_report.md"), os.path.join(d, "probe", "recorded_tests.json"))
-    for p, t in zip(paths, (report_text, recorded_text)):
+    for p, t in zip(paths + (os.path.join(d, "probe", "code.py"),), (report_text, recorded_text, "x = 1\n")):
         with open(p, "w") as fh:
             fh.write(t)
     git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],  # noqa: E731
@@ -1571,15 +1762,22 @@ def _tmp_repo(report_text, recorded_text, commit=True):
 
 
 def test_the_approval_guard_fails_closed():
-    """Item 14. Approved means a positive approval line in the committed report, a matching hash of the committed
-    recorded_tests.json, and no uncommitted change to either. Everything else is a refusal."""
+    """Item 14 and final review finding 3. Approved means a positive approval line in the committed report, a matching
+    hash of the committed report body, numbers and code, and no uncommitted change to any. Everything else is a refusal."""
     import shutil
     import tempfile
     rec = '{"a": 1}\n'
-    h = gs.recorded_hash(rec.encode())
-    line = f"**Status: APPROVED by Sagar on 2026-11-09, recorded_tests.json sha256 {h}**"
-    good = f"# Gate Report\n\n{line}\n\nBody.\n"
-    draft = f"# Gate Report\n\n**Status: {gs.DRAFT_MARKER}**\n"
+    code_text = "x = 1\n"
+    body = "# Gate Report\n\n{status}\n\nBody.\n\n" + gs.RESULTS_MARKER + "\n\nNone.\n"
+    h = gs.approval_hash(body.format(status="**Status: anything**"), rec.encode(), [code_text.encode()])
+    line = f"**Status: APPROVED by Sagar on 2026-11-09, gate files sha256 {h}**"
+    good = body.format(status=line)
+    draft = body.format(status=f"**Status: {gs.DRAFT_MARKER}**")
+    gs_problem = gs.approval_problem
+
+    def problem(rp, jp):
+        return gs_problem(rp, jp, [os.path.join(os.path.dirname(jp), "code.py")])
+
     made = []
 
     def repo(*a, **k):
@@ -1589,52 +1787,89 @@ def test_the_approval_guard_fails_closed():
 
     try:
         d, (rp, jp), git = repo(good, rec)
-        assert gs.approval_problem(rp, jp) is None and gs.draft_pending(rp, jp) is False                  # the one way in
+        assert problem(rp, jp) is None                  # the one way in
         # the draft marker, or no line at all, is refused
         d, (rp, jp), _ = repo(draft, rec)
-        assert "awaits" in gs.approval_problem(rp, jp)
+        assert "awaits" in problem(rp, jp)
         d, (rp, jp), _ = repo("# Gate Report\n\nStatus: reviewed.\n", rec)              # the marker was just deleted
-        assert "no single positive approval line" in gs.approval_problem(rp, jp)
+        assert "no single positive approval line" in problem(rp, jp)
         d, (rp, jp), _ = repo(f"# R\n\n`{line}`\n", rec)                                  # a mention is not a line
-        assert gs.approval_problem(rp, jp) is not None
+        assert problem(rp, jp) is not None
         d, (rp, jp), _ = repo(f"# R\n\n{line}\n\n{line}\n", rec)                          # two lines
-        assert gs.approval_problem(rp, jp) is not None
+        assert problem(rp, jp) is not None
         d, (rp, jp), _ = repo(good.replace("APPROVED", "approved"), rec)
-        assert gs.approval_problem(rp, jp) is not None
+        assert problem(rp, jp) is not None
+        # a committed change to the code, the numbers or the report body voids it, and the results section does not
+        for target, edit in ((lambda rp, jp: os.path.join(os.path.dirname(jp), "code.py"), "go = True\n"),
+                             (lambda rp, jp: jp, '{"a": 9}\n')):
+            d, (rp, jp), git = repo(good, rec)
+            open(target(rp, jp), "w").write(edit)
+            git("commit", "-qam", "change")
+            assert "hash" in problem(rp, jp)
+        d, (rp, jp), git = repo(good, rec)
+        open(rp, "w").write(good.replace("Body.", "Easier body."))
+        git("commit", "-qam", "change")
+        assert "hash" in problem(rp, jp)
+        d, (rp, jp), git = repo(good, rec)
+        open(rp, "a").write("Results here.\n")
+        git("commit", "-qam", "results")
+        assert problem(rp, jp) is None
+        # a results marker moved up takes text out of the body, so it voids. A second marker below the first does not
+        d, (rp, jp), git = repo(good, rec)
+        open(rp, "w").write(good.replace("Body.", gs.RESULTS_MARKER + "\n\nBody."))
+        git("commit", "-qam", "moved")
+        assert "hash" in problem(rp, jp)
+        d, (rp, jp), git = repo(good, rec)
+        open(rp, "a").write(gs.RESULTS_MARKER + "\n")
+        git("commit", "-qam", "second")
+        assert problem(rp, jp) is None
+        # results may quote the draft marker or an approval line
+        d, (rp, jp), git = repo(good, rec)
+        open(rp, "a").write(f"Quoted: {gs.DRAFT_MARKER}\n\n{line}\n")
+        git("commit", "-qam", "quote")
+        assert problem(rp, jp) is None
+        # an uncommitted change to the code is refused
+        d, (rp, jp), git = repo(good, rec)
+        open(os.path.join(os.path.dirname(jp), "code.py"), "a").write("# edit\n")
+        assert "uncommitted" in problem(rp, jp)
         # a wrong hash (the file changed after approval, committed or not)
         d, (rp, jp), _ = repo(good, '{"a": 2}\n')
-        assert "hash" in gs.approval_problem(rp, jp)
+        assert "hash" in problem(rp, jp)
         # an approval written but not committed
         d, (rp, jp), _ = repo(good, rec, commit=False)
-        assert "git cannot show" in gs.approval_problem(rp, jp)
+        assert "git cannot show" in problem(rp, jp)
         d, (rp, jp), git = repo(draft, rec)
         open(rp, "w").write(good)                                                          # edited in place, not committed
-        assert gs.approval_problem(rp, jp) is not None
+        assert problem(rp, jp) is not None
         # committed approval, then an uncommitted edit to either file
         d, (rp, jp), git = repo(good, rec)
         open(jp, "w").write('{"a": 3}\n')
-        assert "uncommitted" in gs.approval_problem(rp, jp)
+        assert "uncommitted" in problem(rp, jp)
         d, (rp, jp), git = repo(good, rec)
         open(rp, "a").write("more\n")
-        assert "uncommitted" in gs.approval_problem(rp, jp)
+        assert "uncommitted" in problem(rp, jp)
         # not a repository at all, a missing file, a missing git
         plain = tempfile.mkdtemp()
         made.append(plain)
         os.makedirs(os.path.join(plain, "docs"))
         open(os.path.join(plain, "docs", "gate_report.md"), "w").write(good)
         open(os.path.join(plain, "docs", "recorded_tests.json"), "w").write(rec)
+        open(os.path.join(plain, "docs", "code.py"), "w").write(code_text)
         assert gs.approval_problem(os.path.join(plain, "docs", "gate_report.md"), os.path.join(plain, "docs", "recorded_tests.json")) is not None
         assert "cannot be read" in gs.approval_problem(os.path.join(plain, "nope.md"), jp)
         from unittest import mock
         d, (rp, jp), _ = repo(good, rec)
         with mock.patch.object(gs.subprocess, "run", side_effect=FileNotFoundError("git")):
-            assert gs.approval_problem(rp, jp) is not None
+            assert problem(rp, jp) is not None
     finally:
         for d in made:
             shutil.rmtree(d, ignore_errors=True)
     # the line Sagar pastes has the form the guard accepts
     pasted = gs.approval_line("2026-11-09")
-    assert gs.APPROVED_LINE.fullmatch(pasted) and pasted.endswith(f"sha256 {gs.recorded_hash(open(gs.RECORDED_PATH, 'rb').read())}**")
+    assert gs.APPROVED_LINE.fullmatch(pasted) and pasted.endswith(f"sha256 {gs.current_approval_hash()}**")
+    # pasting the line in place of the status line does not change the hash
+    text = open(gs.REPORT_DOC, encoding="utf-8").read()
+    assert gs.report_body(text) == gs.report_body(gs.STATUS_LINE.sub(pasted, text, count=1))
 
 
 def test_explore_smoke_and_report_refuse_before_approval():
@@ -1677,13 +1912,15 @@ def test_explore_smoke_and_report_refuse_before_approval():
     assert gs.settings_refusal(Config(method="arrival", order_rate=0.72), pending=False) is None
     # the real command line of gate_model.py refuses too: run it from a copy of the folder, which has no committed
     # report beside it and so can never count as approved, whatever state the real report is in
+    import json
     import shutil
     import subprocess
     import tempfile
     here = os.path.dirname(os.path.abspath(__file__))
     with tempfile.TemporaryDirectory() as d:
-        for name in ("gate_model.py", "gate_sweeps.py", "recorded_tests.json"):
+        for name in ("gate_model.py", "gate_sweeps.py"):
             shutil.copy(os.path.join(here, name), d)
+        json.dump(REFERENCE, open(os.path.join(d, "recorded_tests.json"), "w"))
         run = lambda cfg: subprocess.run([sys.executable, os.path.join(d, "gate_model.py"), "--settings", cfg, "--reps", "2"],  # noqa: E731
                                          capture_output=True, text=True)
         r = run('{"method": "arrival", "order_rate": 0.72, "horizon": 300, "warmup": 50}')
@@ -1734,11 +1971,15 @@ def test_report_mode_rules_seed_overwrite_and_the_one_declared_rerun():
             # a rerun needs a first result that shows the test straddling
             code, err = run(["--rerun", "RT2", "--reps", "800"])
             assert code == 2 and "first report result" in err
-            json.dump({"verdicts": {"straddles": {"RT2": False}}}, open(canon, "w"))
+            same = gs.run_provenance()["approval_hash"]
+            json.dump({"approval_hash": "0" * 16, "verdicts": {"straddles": {"RT2": True}}}, open(canon, "w"))
+            code, err = run(["--rerun", "RT2", "--reps", "800"])
+            assert code == 2 and "other approved files" in err and not ran
+            json.dump({"approval_hash": same, "verdicts": {"straddles": {"RT2": False}}}, open(canon, "w"))
             code, err = run(["--rerun", "RT2", "--reps", "800"])
             assert code == 2 and "straddling" in err and not ran
             # a rerun asks for the larger count
-            json.dump({"verdicts": {"straddles": {"RT2": True}}}, open(canon, "w"))
+            json.dump({"approval_hash": same, "verdicts": {"straddles": {"RT2": True}}}, open(canon, "w"))
             code, err = run(["--rerun", "RT2", "--reps", "200"])
             assert code == 2 and "800" in err and not ran
             # a report run never overwrites the first result
@@ -1751,6 +1992,7 @@ def test_report_mode_rules_seed_overwrite_and_the_one_declared_rerun():
             out = os.path.join(d, "gate_model_rerun_RT2_800.json")
             payload = json.load(open(out))
             assert payload["rerun"] == "RT2" and payload["replications"] == 800 and payload["seed"] == gs.REC["seed"]
+            assert payload["approval_hash"] == same and "commit" in payload and "numpy" in payload
             assert len(payload["cells"]) == 2 * 4 and {r for _, r in ran} == {800}
             assert payload["verdicts"]["only"] == "RT2" and payload["verdicts"]["go"] is None and payload["verdicts"]["summary"] == {"RT2": True}
             assert open(canon).read() == before                        # the first result is untouched
@@ -1800,6 +2042,9 @@ def test_smoke_prints_no_numbers_and_builds_every_sweep():
 
 def main():
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
+    if "--only" in sys.argv:
+        want = sys.argv[sys.argv.index("--only") + 1].split(",")
+        tests = [(n, f) for n, f in tests if n in want]
     failed = 0
     for name, fn in tests:
         t0 = time.time()

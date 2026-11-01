@@ -1,5 +1,5 @@
 {
-  "_readme": "The only place to edit the numbers and cells of the recorded tests. probe/gate_sweeps.py reads this file and nothing else holds these numbers. docs/gate_report.md quotes them in a table that a check keeps equal to this file (python3 probe/gate_sweeps.py --numbers --write refreshes it). After Sagar approves the report, any change here makes the approval void, because the approval line carries a hash of this file.",
+  "_readme": "The only place to edit the numbers and cells of the recorded tests. probe/gate_sweeps.py reads this file and nothing else holds these numbers. docs/gate_report.md quotes them in a table that a check keeps equal to this file (python3 probe/gate_sweeps.py --numbers --write refreshes it). After Sagar approves the report, any change here makes the approval void, because the approval line carries a hash of this file, the gate code and the report body.",
   "seed": 20261110,
   "replications": 200,
   "rerun_replications": 800,
@@ -15,7 +15,7 @@
     "OUTPUT_MATCH_MIN": 1.0,
     "BINDING_MIN": 0.5,
     "CUSTOMER_RATIO_MIN": 1.1,
-    "CAPTURE_MIN": 0.5,
+    "CAPTURE_MIN": 0.75,
     "BASELINE_GAP_MIN": 0.1
   },
   "cells": {
