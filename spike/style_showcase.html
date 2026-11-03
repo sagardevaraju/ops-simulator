@@ -37,13 +37,6 @@
         border-radius: var(--r-2);
         border: 1px solid var(--border);
       }
-      .floor-scroll {
-        overflow-x: auto;
-        border-radius: var(--r-3);
-      }
-      .floor-scroll .floor {
-        min-width: 720px;
-      }
       .floor-key {
         display: flex;
         flex-wrap: wrap;
@@ -60,10 +53,6 @@
         display: grid;
         gap: var(--s-4);
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-      }
-      .chart-box {
-        position: relative;
-        min-height: 220px;
       }
       .footer {
         margin-top: var(--s-12);
@@ -96,8 +85,9 @@
       <section class="section" aria-labelledby="floor-h">
         <header>
           <h2 id="floor-h">The factory floor</h2>
-          <p>Three stations, one line. A queue lies flat in rows of five, so 12 reads as five, five and two before you see the badge.</p>
+          <p>Three stations, one line. A queue lies flat in rows of five, each row stepped back a full crate, so 12 reads as five, five and two before you see the badge.</p>
         </header>
+        <span class="scroll-hint">Swipe sideways for the dock. Raw stock sits out of frame on a phone.</span>
         <div class="floor-scroll">
           <svg class="floor" viewBox="0 84 960 312" role="img" aria-labelledby="floor-title floor-desc">
             <title id="floor-title">Three station line with Station 2 down</title>
@@ -135,8 +125,8 @@
             </defs>
 
             <!-- floor and lane -->
-            <rect width="960" height="400" fill="var(--floor-paint)" />
-            <rect x="0" y="300" width="960" height="100" fill="var(--sunken)" opacity="0.5" />
+            <rect y="84" width="960" height="320" fill="var(--floor-paint)" />
+            <rect x="0" y="300" width="960" height="104" fill="var(--sunken)" opacity="0.5" />
             <line x1="0" y1="300" x2="960" y2="300" stroke="var(--border-strong)" stroke-width="1.5" />
             <rect x="20" y="304" width="920" height="4" fill="var(--signal)" opacity="0.8" />
 
@@ -161,6 +151,7 @@
               <rect x="8" y="150" width="14" height="100" fill="var(--steel-dark)" />
               <rect x="88" y="150" width="14" height="100" fill="var(--steel-dark)" />
               <rect x="8" y="150" width="94" height="18" fill="var(--steel-dark)" />
+              <polygon points="8,150 14,144 108,144 102,150" fill="var(--steel-light)" />
               <rect x="44" y="168" width="22" height="36" fill="var(--steel-light)" />
               <rect x="32" y="204" width="46" height="10" rx="2" fill="var(--steel-dark)" />
               <use href="#crate" x="37" y="218" width="36" height="32" />
@@ -180,20 +171,20 @@
               <text class="label-muted" x="48" y="373">2 of 20 free</text>
             </g>
 
-            <!-- Queue before Station 2: 12 jobs in rows of five -->
+            <!-- Queue before Station 2: 12 jobs in rows of five, each row a full crate back -->
             <g transform="translate(290 0)">
-              <polygon points="0,270 22,248 182,248 160,270" fill="var(--steel-light)" />
-              <polygon points="160,270 182,248 182,278 160,300" fill="var(--steel-dark)" />
+              <polygon points="0,270 27,216 187,216 160,270" fill="var(--steel-light)" />
+              <polygon points="160,270 187,216 187,246 160,300" fill="var(--steel-dark)" />
               <rect x="0" y="270" width="160" height="30" fill="var(--steel)" />
               <!-- back row, 2 jobs -->
-              <use href="#crate" x="22" y="214" width="36" height="32" />
-              <use href="#crate" x="52" y="214" width="36" height="32" />
+              <use href="#crate" x="26" y="190" width="36" height="32" />
+              <use href="#crate" x="56" y="190" width="36" height="32" />
               <!-- middle row, 5 jobs -->
-              <use href="#crate" x="12" y="226" width="36" height="32" />
-              <use href="#crate" x="42" y="226" width="36" height="32" />
-              <use href="#crate" x="72" y="226" width="36" height="32" />
-              <use href="#crate" x="102" y="226" width="36" height="32" />
-              <use href="#crate" x="132" y="226" width="36" height="32" />
+              <use href="#crate" x="14" y="214" width="36" height="32" />
+              <use href="#crate" x="44" y="214" width="36" height="32" />
+              <use href="#crate" x="74" y="214" width="36" height="32" />
+              <use href="#crate" x="104" y="214" width="36" height="32" />
+              <use href="#crate" x="134" y="214" width="36" height="32" />
               <!-- front row, 5 jobs -->
               <use href="#crate" x="2" y="238" width="36" height="32" />
               <use href="#crate" x="32" y="238" width="36" height="32" />
@@ -201,8 +192,8 @@
               <use href="#crate" x="92" y="238" width="36" height="32" />
               <use href="#crate" x="122" y="238" width="36" height="32" />
               <g class="count-badge">
-                <rect x="66" y="176" width="46" height="28" rx="14" />
-                <text x="89" y="196">12</text>
+                <rect x="70" y="150" width="46" height="28" rx="14" />
+                <text x="93" y="170">12</text>
               </g>
               <text class="label-muted" x="85" y="326" text-anchor="middle">waiting for Station 2</text>
             </g>
@@ -213,17 +204,15 @@
               <polygon points="110,262 124,248 124,286 110,300" fill="var(--steel-dark)" />
               <rect x="0" y="262" width="110" height="38" fill="var(--steel)" />
               <rect x="0" y="290" width="110" height="8" fill="url(#hz)" />
-              <rect x="44" y="196" width="22" height="66" rx="3" fill="var(--steel-dark)" />
+              <polygon points="44,196 50,190 72,190 66,196" fill="var(--steel-light)" />
+              <polygon points="66,196 72,190 72,256 66,262" fill="var(--steel)" />
+              <rect x="44" y="196" width="22" height="66" fill="var(--steel-dark)" />
               <line x1="55" y1="200" x2="24" y2="166" stroke="var(--steel-light)" stroke-width="12" stroke-linecap="round" />
               <line x1="24" y1="166" x2="10" y2="206" stroke="var(--steel-light)" stroke-width="10" stroke-linecap="round" />
               <circle cx="55" cy="200" r="8" fill="var(--steel-dark)" />
               <circle cx="24" cy="166" r="7" fill="var(--steel-dark)" />
               <rect x="2" y="206" width="16" height="12" rx="2" fill="var(--steel-dark)" />
               <use href="#crate" x="60" y="230" width="36" height="32" />
-              <!-- smoke -->
-              <circle cx="48" cy="142" r="9" fill="var(--muted)" opacity="0.35" />
-              <circle cx="60" cy="126" r="12" fill="var(--muted)" opacity="0.3" />
-              <circle cx="76" cy="108" r="15" fill="var(--muted)" opacity="0.22" />
               <!-- Andon lamp stack, red lit -->
               <rect x="112" y="186" width="16" height="48" rx="3" fill="var(--steel-dark)" />
               <circle cx="120" cy="196" r="5" fill="var(--down)" />
@@ -238,15 +227,15 @@
 
             <!-- Queue before Station 3: 3 jobs -->
             <g transform="translate(630 0)">
-              <polygon points="0,270 22,248 112,248 90,270" fill="var(--steel-light)" />
-              <polygon points="90,270 112,248 112,278 90,300" fill="var(--steel-dark)" />
+              <polygon points="0,270 27,216 117,216 90,270" fill="var(--steel-light)" />
+              <polygon points="90,270 117,216 117,246 90,300" fill="var(--steel-dark)" />
               <rect x="0" y="270" width="90" height="30" fill="var(--steel)" />
               <use href="#crate" x="2" y="238" width="36" height="32" />
               <use href="#crate" x="32" y="238" width="36" height="32" />
               <use href="#crate" x="62" y="238" width="36" height="32" />
               <g class="count-badge">
-                <rect x="33" y="196" width="36" height="28" rx="14" />
-                <text x="51" y="216">3</text>
+                <rect x="33" y="176" width="36" height="28" rx="14" />
+                <text x="51" y="196">3</text>
               </g>
               <text class="label-muted" x="50" y="326" text-anchor="middle">waiting for Station 3</text>
             </g>
@@ -305,11 +294,11 @@
         </header>
         <div class="grid-2">
           <div class="specimen">
-            <h1>Commit before you see the plant</h1>
-            <h2>Output and floor WIP, predicted against measured</h2>
+            <p class="display">Commit before you learn how far off the plan was</p>
+            <h3>Output and floor WIP, predicted against measured</h3>
             <p>
-              You are told the plan figure for capacity and that the true figure may be up to 20% off in either direction.
-              Orders arrive at 1.1 times plan. Pick a release rate or a card cap, predict two numbers, then see what the plant did.
+              You are told the plan figure for capacity, and that the plan may be up to 20% off in either direction.
+              Orders arrive at 1.1 times plan. Pick a release rate or a card cap, predict two numbers, then see how far off the plan was.
             </p>
             <div class="row">
               <span class="numeral">0.76<span class="unit">jobs per round</span></span>
@@ -353,21 +342,21 @@
       <section class="section" aria-labelledby="btn-h">
         <header>
           <h2 id="btn-h">Buttons and controls</h2>
-          <p>One signal yellow action per screen. Everything else is a plate button with a bottom edge that presses in.</p>
+          <p>One signal yellow action per screen. Everything else is a plate button with a bottom edge that presses in. <span class="tag tag-sample">sample</span></p>
         </header>
         <div class="row">
           <button class="btn btn-primary btn-lg">Commit and reveal</button>
-          <button class="btn">Run again on a new plant</button>
+          <button class="btn">Run again on a new plan figure</button>
           <button class="btn btn-quiet">Rewind one round</button>
           <button class="btn btn-danger">End session</button>
           <button class="btn" disabled>Check round</button>
-          <button class="btn btn-primary is-loading" aria-busy="true">Reveal</button>
+          <button class="btn btn-primary is-loading" aria-busy="true" aria-disabled="true" tabindex="-1">Reveal</button>
           <button class="btn btn-sm">Copy share link</button>
         </div>
         <div class="row">
           <fieldset class="seg" style="border: 0; margin: 0" aria-label="Lever">
-            <label><input type="radio" name="lever-demo" value="rate" checked /><i class="marker marker-push" style="width: 0.7em; height: 0.7em; background: currentColor"></i>Push, release rate</label>
-            <label><input type="radio" name="lever-demo" value="cap" /><i class="marker marker-conwip" style="width: 0.7em; height: 0.7em; background: currentColor"></i>CONWIP, card cap</label>
+            <label><input type="radio" name="lever-demo" value="rate" checked aria-label="Push, release rate" /><i class="marker marker-push"></i><span class="full">Push, release rate</span><span class="short">Rate</span></label>
+            <label><input type="radio" name="lever-demo" value="cap" aria-label="CONWIP, card cap" /><i class="marker marker-conwip"></i><span class="full">CONWIP, card cap</span><span class="short">Cap</span></label>
           </fieldset>
           <fieldset class="seg" style="border: 0; margin: 0" aria-label="Hand off">
             <label><input type="radio" name="handoff-demo" value="literal" checked />Literal</label>
@@ -380,7 +369,7 @@
       <section class="section" aria-labelledby="commit-h">
         <header>
           <h2 id="commit-h">Commit and predict</h2>
-          <p>The form a player fills before the plant's true capacity is revealed.</p>
+          <p>The form a player fills before learning how far off the plan was.</p>
         </header>
         <div class="grid-2">
           <form class="plate stack" onsubmit="return false">
@@ -388,45 +377,44 @@
               <h3>Your decision</h3>
               <span class="tag tag-sample">sample values</span>
             </header>
-            <div class="plate-sunken stack-tight">
-              <div class="row row-between">
-                <span>Plan capacity</span>
-                <strong class="num">0.80 jobs per round</strong>
-              </div>
-              <div class="row row-between">
-                <span>True capacity</span>
-                <strong class="num">hidden, within 20% of plan</strong>
-              </div>
-              <div class="row row-between">
-                <span>Orders</span>
-                <strong class="num">0.88 jobs per round, 1.1 times plan</strong>
-              </div>
-            </div>
+            <dl class="facts plate-sunken">
+              <dt>Plan figure</dt>
+              <dd class="num">0.80 jobs per round, may be up to 20% off</dd>
+              <dt>Orders</dt>
+              <dd class="num">0.88 jobs per round, 1.1 times plan</dd>
+              <dt>Horizon</dt>
+              <dd class="num">5,000 rounds after a 1,000 round warm up</dd>
+            </dl>
 
             <div class="field">
               <span class="field-label">Lever</span>
               <fieldset class="seg" style="border: 0; margin: 0" aria-label="Lever">
-                <label><input type="radio" name="lever" value="rate" /><i class="marker marker-push" style="width: 0.7em; height: 0.7em; background: currentColor"></i>Push, release rate</label>
-                <label><input type="radio" name="lever" value="cap" checked /><i class="marker marker-conwip" style="width: 0.7em; height: 0.7em; background: currentColor"></i>CONWIP, card cap</label>
+                <label><input type="radio" name="lever" value="rate" aria-label="Push, release rate" /><i class="marker marker-push"></i><span class="full">Push, release rate</span><span class="short">Rate</span></label>
+                <label><input type="radio" name="lever" value="cap" checked aria-label="CONWIP, card cap" /><i class="marker marker-conwip"></i><span class="full">CONWIP, card cap</span><span class="short">Cap</span></label>
               </fieldset>
             </div>
 
-            <div class="lever">
+            <div class="lever" data-lever="rate">
               <div class="lever-head">
                 <label for="rate">Release rate</label>
                 <output for="rate" id="rate-out">0.72<span class="unit">per round, 0.90 of plan</span></output>
               </div>
-              <input type="range" id="rate" name="rate" min="0.60" max="1.20" step="0.05" value="0.90" data-plan="0.80" />
-              <div class="range-scale"><span>0.60</span><span class="plan">plan 1.00</span><span>1.20 of plan</span></div>
+              <div class="range-wrap" style="--plan-pos: 66.667%">
+                <input type="range" id="rate" name="rate" min="0.60" max="1.20" step="0.05" value="0.90" data-plan="0.80" />
+                <span class="notch" aria-hidden="true"></span>
+              </div>
+              <div class="range-scale"><span>0.60</span><span class="plan" style="left: 66.667%">plan 1.00</span><span>1.20 of plan</span></div>
             </div>
 
-            <div class="lever">
+            <div class="lever" data-lever="cap">
               <div class="lever-head">
                 <label for="cap">Card cap</label>
                 <output for="cap" id="cap-out">12<span class="unit">cards</span></output>
               </div>
-              <input type="range" id="cap" name="cap" min="1" max="20" step="1" value="12" />
-              <div class="range-scale"><span>1</span><span>10</span><span>20 cards</span></div>
+              <div class="range-wrap">
+                <input type="range" id="cap" name="cap" min="1" max="20" step="1" value="12" />
+              </div>
+              <div class="range-scale"><span>1</span><span>20 cards</span></div>
             </div>
 
             <div class="grid-2">
@@ -462,6 +450,7 @@
             <div class="plate stack">
               <header>
                 <h3>Form controls</h3>
+                <span class="tag tag-sample">sample</span>
               </header>
               <div class="field">
                 <label for="code">Class or scenario code</label>
@@ -509,74 +498,74 @@
       <section class="section" aria-labelledby="results-h">
         <header>
           <h2 id="results-h">The reveal</h2>
-          <p>True capacity, your result against your prediction, and the baselines on the same machine luck. No ranking between groups.</p>
+          <p>How far off the plan was, your result against your prediction, and the baselines on the same machine luck. No ranking between groups.</p>
         </header>
         <div class="plate stack">
-          <header>
+          <header class="reveal-lead">
+            <span class="numeral">5%<span class="unit">high</span></span>
+            <div class="stack-tight">
+              <h3>Your plan was 5% high</h3>
+              <span class="muted small">Plan figure 0.80, capacity 0.76 jobs per round. 5,000 rounds after a 1,000 round warm up. Intervals are 2.5th to 97.5th percentile over 200 replications.</span>
+            </div>
             <div class="row">
-              <h3>True capacity was 0.76 jobs per round</h3>
               <span class="tag tag-measured">measured</span>
               <span class="tag tag-sample">sample numbers</span>
             </div>
-            <span class="muted small">plan 0.80, so the planner was 5% high. 5,000 rounds after a 1,000 round warm up. Intervals are 2.5th to 97.5th percentile over 200 replications.</span>
           </header>
-          <span class="scroll-hint">Swipe sideways for the other columns.</span>
-          <div class="table-scroll">
-            <table class="results">
-              <thead>
-                <tr>
-                  <th>Choice</th>
-                  <th class="num">Output<span class="unit">jobs per round</span></th>
-                  <th class="num">Share of ceiling<span class="unit">ceiling 0.76</span></th>
-                  <th class="num">Floor WIP<span class="unit">jobs</span></th>
-                  <th class="num">Customer wait<span class="unit">rounds</span></th>
-                  <th>Objective</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr class="is-you">
-                  <td><span class="chip chip-conwip"><i class="marker marker-conwip"></i>You, cap 12</span><span class="interval">you predicted 0.74 and 12</span></td>
-                  <td class="num">0.722<span class="interval">0.709 to 0.734</span></td>
-                  <td class="num">0.95<span class="interval">0.93 to 0.97</span></td>
-                  <td class="num">12.0<span class="interval">arithmetic under a backlog</span></td>
-                  <td class="num">grows<span class="interval">backlog +0.16 per round</span></td>
-                  <td class="meets">met</td>
-                </tr>
-                <tr>
-                  <td><span class="chip chip-push"><i class="marker marker-push"></i>Push at plan</span></td>
-                  <td class="num">0.752<span class="interval">0.741 to 0.760</span></td>
-                  <td class="num">0.99<span class="interval">0.98 to 1.00</span></td>
-                  <td class="num">grows<span class="interval">+0.04 per round, level depends on run length</span></td>
-                  <td class="num">grows<span class="interval">+0.08 per round</span></td>
-                  <td class="misses">missed</td>
-                </tr>
-                <tr>
-                  <td><span class="chip chip-push"><i class="marker marker-push"></i>Push at 0.9 of plan</span></td>
-                  <td class="num">0.720<span class="interval">arithmetic below capacity</span></td>
-                  <td class="num">0.95<span class="interval">0.94 to 0.96</span></td>
-                  <td class="num">11.9<span class="interval">9.8 to 14.6</span></td>
-                  <td class="num">grows<span class="interval">+0.16 per round</span></td>
-                  <td class="meets">met</td>
-                </tr>
-                <tr>
-                  <td><span class="chip chip-push"><i class="marker marker-push"></i>Release on arrival</span></td>
-                  <td class="num">0.752<span class="interval">0.741 to 0.760</span></td>
-                  <td class="num">0.99<span class="interval">0.98 to 1.00</span></td>
-                  <td class="num">grows<span class="interval">+0.12 per round</span></td>
-                  <td class="num">0<span class="interval">shortest wait of the five</span></td>
-                  <td class="misses">missed</td>
-                </tr>
-                <tr>
-                  <td><span class="chip chip-conwip"><i class="marker marker-conwip"></i>Cap 7</span></td>
-                  <td class="num">0.676<span class="interval">0.662 to 0.690</span></td>
-                  <td class="num">0.89<span class="interval">0.87 to 0.91</span></td>
-                  <td class="num">7.0<span class="interval">arithmetic under a backlog</span></td>
-                  <td class="num">grows<span class="interval">+0.20 per round</span></td>
-                  <td class="misses">missed</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <table class="results stackable">
+            <thead>
+              <tr>
+                <th>Choice</th>
+                <th class="num">Output<span class="unit">jobs per round</span></th>
+                <th class="num">Share of ceiling<span class="unit">ceiling 0.76</span></th>
+                <th class="num">Floor WIP<span class="unit">jobs</span></th>
+                <th class="num">Customer wait<span class="unit">rounds</span></th>
+                <th>Objective</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="is-you">
+                <td><span class="chip chip-conwip"><i class="marker marker-conwip"></i>You, cap 12</span><span class="interval">you predicted 0.74 and 12</span></td>
+                <td class="num" data-label="Output, jobs per round">0.722<span class="interval">0.709 to 0.734</span></td>
+                <td class="num" data-label="Share of ceiling 0.76">0.95<span class="interval">0.93 to 0.97</span></td>
+                <td class="num" data-label="Floor WIP, jobs">12.0<span class="interval">arithmetic under a backlog</span></td>
+                <td class="num" data-label="Customer wait, rounds">grows<span class="interval">backlog +0.16 per round</span></td>
+                <td class="verdict-cell meets" data-label="Objective">met</td>
+              </tr>
+              <tr>
+                <td><span class="chip chip-push"><i class="marker marker-push"></i>Push at plan</span></td>
+                <td class="num" data-label="Output, jobs per round">0.752<span class="interval">0.741 to 0.760</span></td>
+                <td class="num" data-label="Share of ceiling 0.76">0.99<span class="interval">0.98 to 1.00</span></td>
+                <td class="num" data-label="Floor WIP, jobs">grows<span class="interval">+0.04 per round, level depends on run length</span></td>
+                <td class="num" data-label="Customer wait, rounds">grows<span class="interval">+0.08 per round</span></td>
+                <td class="verdict-cell misses" data-label="Objective">missed</td>
+              </tr>
+              <tr>
+                <td><span class="chip chip-push"><i class="marker marker-push"></i>Push at 0.9 of plan</span></td>
+                <td class="num" data-label="Output, jobs per round">0.720<span class="interval">arithmetic below capacity</span></td>
+                <td class="num" data-label="Share of ceiling 0.76">0.95<span class="interval">0.94 to 0.96</span></td>
+                <td class="num" data-label="Floor WIP, jobs">11.9<span class="interval">9.8 to 14.6</span></td>
+                <td class="num" data-label="Customer wait, rounds">grows<span class="interval">+0.16 per round</span></td>
+                <td class="verdict-cell meets" data-label="Objective">met</td>
+              </tr>
+              <tr>
+                <td><span class="chip chip-push"><i class="marker marker-push"></i>Release on arrival</span></td>
+                <td class="num" data-label="Output, jobs per round">0.752<span class="interval">0.741 to 0.760</span></td>
+                <td class="num" data-label="Share of ceiling 0.76">0.99<span class="interval">0.98 to 1.00</span></td>
+                <td class="num" data-label="Floor WIP, jobs">grows<span class="interval">+0.12 per round</span></td>
+                <td class="num" data-label="Customer wait, rounds">0<span class="interval">shortest wait of the five</span></td>
+                <td class="verdict-cell misses" data-label="Objective">missed</td>
+              </tr>
+              <tr>
+                <td><span class="chip chip-conwip"><i class="marker marker-conwip"></i>Cap 7</span></td>
+                <td class="num" data-label="Output, jobs per round">0.676<span class="interval">0.662 to 0.690</span></td>
+                <td class="num" data-label="Share of ceiling 0.76">0.89<span class="interval">0.87 to 0.91</span></td>
+                <td class="num" data-label="Floor WIP, jobs">7.0<span class="interval">arithmetic under a backlog</span></td>
+                <td class="num" data-label="Customer wait, rounds">grows<span class="interval">+0.20 per round</span></td>
+                <td class="verdict-cell misses" data-label="Objective">missed</td>
+              </tr>
+            </tbody>
+          </table>
           <div class="verdict">
             <span class="score">88<small> of 100</small></span>
             <div class="stack-tight">
@@ -591,7 +580,7 @@
       <section class="section" aria-labelledby="rail-h">
         <header>
           <h2 id="rail-h">The guard rail</h2>
-          <p>What the same size mistake costs on the other lever, across every planner's error from minus 20% to plus 20%.</p>
+          <p>What the same size mistake costs on the other lever, for every plan from 20% low to 20% high.</p>
         </header>
         <div class="plate stack">
           <header>
@@ -609,31 +598,33 @@
             </span>
           </div>
           <div class="legend">
-            <span style="color: var(--push)"><i class="swatch"></i><i class="marker marker-push"></i>push at plan, a rate</span>
-            <span style="color: var(--conwip)"><i class="swatch swatch-dashed"></i><i class="marker marker-conwip"></i>cap 12, a cap</span>
-            <span style="color: var(--conwip)"><i class="band"></i>95% interval, 200 replications</span>
-            <span style="color: var(--ink)"><i class="swatch swatch-dotted"></i>revealed plant, minus 5%</span>
+            <span style="--series: var(--push)"><i class="swatch"></i><i class="marker marker-push"></i>release rate, push at plan</span>
+            <span style="--series: var(--conwip)"><i class="swatch swatch-dashed"></i><i class="marker marker-conwip"></i>card cap, 12</span>
+            <span style="--series: var(--conwip)"><i class="band"></i>95% interval, 200 replications</span>
+            <span style="--series: var(--ink)"><i class="swatch swatch-dotted"></i>this plan, 5% high</span>
           </div>
           <div class="charts">
             <div class="chart">
               <div class="chart-title"><span>Output</span><span class="unit">share of the ceiling</span></div>
               <div class="chart-box" id="chart-output"></div>
+              <details class="chart-table"><summary>Show as table</summary><div data-table-for="chart-output"></div></details>
             </div>
             <div class="chart">
               <div class="chart-title"><span>Floor WIP</span><span class="unit">jobs, or grows</span></div>
               <div class="chart-box" id="chart-wip"></div>
+              <details class="chart-table"><summary>Show as table</summary><div data-table-for="chart-wip"></div></details>
             </div>
           </div>
           <p>
-            On this plant, a planner 20% high would cost a rate at plan its whole floor: output stays at 0.99 of the ceiling but the floor grows without limit
+            On this plant, a plan 20% high would cost a rate at plan its whole floor: output stays at 0.99 of the ceiling but the floor grows without limit
             <span class="tag tag-measured">measured</span>. The same 20% on cap 12 ships 0.95 of the ceiling with 12 jobs on the floor
-            <span class="tag tag-arithmetic">arithmetic</span>. A planner 20% low leaves both levers short of the ceiling, and the rate holds less floor work
+            <span class="tag tag-arithmetic">arithmetic</span>. A plan 20% low leaves both levers short of the ceiling, and the rate holds less floor work
             <span class="tag tag-measured">measured</span>.
           </p>
           <div class="row">
             <span class="muted small">Attempts so far</span>
-            <span class="chip"><i class="marker marker-conwip"></i>1: cap 12, plant minus 5%, met</span>
-            <span class="chip" style="opacity: 0.55"><i class="marker marker-push"></i>2: next plant</span>
+            <span class="chip"><i class="marker marker-conwip"></i>1: cap 12, plan 5% high, met</span>
+            <span class="chip" style="opacity: 0.55"><i class="marker marker-push"></i>2: next plan</span>
           </div>
         </div>
       </section>
@@ -642,7 +633,7 @@
       <section class="section" aria-labelledby="states-h">
         <header>
           <h2 id="states-h">Loading, empty and failure</h2>
-          <p>Every screen has all three. None shows raw error text.</p>
+          <p>Every screen has all three. None shows raw error text. <span class="tag tag-sample">sample</span></p>
         </header>
         <div class="grid-3">
           <div class="plate stack">
@@ -663,10 +654,10 @@
           </div>
           <div class="empty">
             <h3>No attempts yet</h3>
-            <p>Commit a decision against a hidden plant to see the reveal, the baselines and the guard rail.</p>
+            <p>Commit a decision against a plan figure that may be off to see the reveal, the baselines and the guard rail.</p>
             <button class="btn btn-primary">Start the first attempt</button>
           </div>
-          <div class="failure" role="alert">
+          <div class="failure">
             <h3><span class="andon andon-down" aria-hidden="true"></span>The room cannot be reached</h3>
             <p>Your board is saved on this device and nothing is lost. Check the connection, then try again. If the room stays down, the admin can collect typed decisions instead.</p>
             <div class="btn-group">

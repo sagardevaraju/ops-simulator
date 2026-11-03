@@ -46,7 +46,7 @@
   --muted: #555d64;
   --faint: #8a9298;
   --border: #c9cfc8;
-  --border-strong: #9aa39f;
+  --border-strong: #767f7b;
   --shadow: 0 1px 0 rgba(21, 25, 29, 0.06), 0 6px 18px -8px rgba(21, 25, 29, 0.25);
 
   /* Signal yellow: the one primary action on a screen, and the selected state. */
@@ -55,24 +55,24 @@
   --signal-ink: #15191d;
   --signal-edge: #b98d00;
 
-  /* Andon lamp stack. Status only, never a method. */
-  --run: #1b7f43;
-  --run-fill: #d6efdf;
-  --amber: #946000;
-  --amber-fill: #fbeccb;
-  --down: #c4281f;
-  --down-fill: #f9dcd9;
+  /* Andon lamp stack. Status only, never a method. Text tokens pass 4.5 on their own fills. */
+  --run: #166b38;
+  --run-fill: #e2f3e8;
+  --amber: #8a5a00;
+  --amber-fill: #fbeed0;
+  --down: #b5221a;
+  --down-fill: #fbe9e7;
   --focus: #1c57c9;
 
   /* Methods. Each also has a line pattern and a marker, so color is never the only cue. */
-  --push: #c44c05;
-  --push-fill: #fbe3d4;
+  --push: #b64603;
+  --push-fill: #fdeee4;
   --conwip: #1c57c9;
-  --conwip-fill: #dbe6fa;
-  --kanban: #0b7a6b;
-  --kanban-fill: #d2efea;
+  --conwip-fill: #e2eafb;
+  --kanban: #0a6f61;
+  --kanban-fill: #e0f4f0;
   --mrp: #6b3dcc;
-  --mrp-fill: #e6ddf9;
+  --mrp-fill: #ebe4fa;
 
   /* Factory floor materials. */
   --crate: #c8955a;
@@ -144,7 +144,7 @@
   --muted: #a6afb6;
   --faint: #76818a;
   --border: #36434e;
-  --border-strong: #566470;
+  --border-strong: #7d8b96;
   --shadow: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 24px -10px rgba(0, 0, 0, 0.6);
 
   --signal: #ffd23f;
@@ -193,7 +193,7 @@
     --muted: #a6afb6;
     --faint: #76818a;
     --border: #36434e;
-    --border-strong: #566470;
+    --border-strong: #7d8b96;
     --shadow: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 24px -10px rgba(0, 0, 0, 0.6);
     --signal: #ffd23f;
     --signal-hover: #ffdc63;
@@ -343,14 +343,34 @@ output,
   letter-spacing: -0.02em;
 }
 
+/* Units stay in Archivo so their zeros match the number beside them */
 .numeral small,
 .numeral .unit {
-  font-family: var(--font-body);
+  font-family: var(--font-display);
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-weight: 500;
+  font-stretch: 100%;
   color: var(--muted);
   margin-left: var(--s-1);
   letter-spacing: 0;
+}
+
+.unit,
+.interval {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Display text that is not a page heading, the size of an h1 */
+.display {
+  font-family: var(--font-display);
+  font-size: clamp(var(--text-2xl), 2vw + 1.2rem, var(--text-3xl));
+  font-weight: 800;
+  font-stretch: 108%;
+  line-height: var(--leading-tight);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  max-width: 22ch;
 }
 
 .visually-hidden {
@@ -723,16 +743,21 @@ kbd {
   background: var(--signal-hover);
 }
 
+/* A quiet button still shows it is pressable at rest: a dotted underline, the text action's cue */
 .btn-quiet {
   background: transparent;
   border-color: transparent;
   border-bottom-width: 1.5px;
   padding-inline: var(--s-3);
+  text-decoration: underline dotted;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 0.3em;
 }
 
 .btn-quiet:hover {
   background: var(--raised);
   border-color: transparent;
+  text-decoration-color: var(--ink);
 }
 
 .btn-quiet:active {
@@ -764,10 +789,14 @@ kbd {
   width: 100%;
 }
 
-.btn.is-loading {
+/* Loading keeps full colour even though it carries aria-disabled to leave the tab order */
+.btn.is-loading,
+.btn.is-loading[aria-disabled="true"] {
   color: transparent;
   position: relative;
   pointer-events: none;
+  opacity: 1;
+  cursor: default;
 }
 
 .btn.is-loading::after {
@@ -831,6 +860,28 @@ kbd {
 /* Inside a form field the control fills the row, so two long choices share it evenly */
 .field .seg {
   display: flex;
+}
+
+.seg .marker {
+  width: 0.7em;
+  height: 0.7em;
+  flex: none;
+  background: currentColor;
+}
+
+/* A narrow screen gets the short word. The full name stays on the input's aria-label. */
+.seg .short {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .seg .full {
+    display: none;
+  }
+
+  .seg .short {
+    display: inline;
+  }
 }
 
 .seg label:hover {
@@ -1122,8 +1173,11 @@ input[type="range"]:active::-webkit-slider-thumb {
   transform: scale(1.08);
 }
 
+/* One ring only, on the grip. The input itself shows nothing. */
 input[type="range"]:focus-visible {
   outline: none;
+  box-shadow: none;
+  border-color: transparent;
 }
 
 input[type="range"]:focus-visible::-webkit-slider-thumb {
@@ -1136,7 +1190,29 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   outline-offset: 2px;
 }
 
+input[type="range"]:disabled {
+  cursor: not-allowed;
+}
+
+/* The track carries a notch at the plan value, placed by --plan-pos on the wrapper */
+.range-wrap {
+  position: relative;
+}
+
+.range-wrap .notch {
+  position: absolute;
+  left: var(--plan-pos, 50%);
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  background: var(--ink);
+  border-radius: 1px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
 .range-scale {
+  position: relative;
   display: flex;
   justify-content: space-between;
   font-family: var(--font-display);
@@ -1146,9 +1222,16 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   margin-top: -0.5rem;
 }
 
+/* The plan label sits at the notch's true position, not in the middle */
 .range-scale .plan {
+  position: absolute;
+  transform: translateX(-50%);
   color: var(--ink);
   font-weight: 700;
+}
+
+.lever.is-off {
+  opacity: 0.4;
 }
 
 /* A lever block: label, the live value, the slider and its scale */
@@ -1178,11 +1261,31 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 }
 
 .lever output .unit {
-  font-family: var(--font-body);
-  font-weight: 400;
+  font-weight: 500;
+  font-stretch: 100%;
   font-size: var(--text-sm);
   color: var(--muted);
   margin-left: 0.3em;
+}
+
+/* Facts: label and value pairs that stay paired on a phone */
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s-2) var(--s-4);
+  margin: 0;
+  align-items: baseline;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: var(--text-sm);
 }
 
 /* ---------- Tables ---------- */
@@ -1234,14 +1337,26 @@ table.results .interval {
   font-weight: 400;
   font-size: var(--text-xs);
   color: var(--muted);
+  max-width: 20ch;
+  white-space: normal;
+  margin-left: auto;
 }
 
+table.results td:first-child .interval {
+  margin-left: 0;
+}
+
+/* Your row: a 10% signal tint with a signal rule above and below, and a bar on the left */
 table.results tr.is-you {
-  background: color-mix(in srgb, var(--signal) 14%, transparent);
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+}
+
+table.results tr.is-you td {
+  box-shadow: inset 0 1px 0 var(--signal), inset 0 -1px 0 var(--signal);
 }
 
 table.results tr.is-you td:first-child {
-  box-shadow: inset 3px 0 0 var(--signal);
+  box-shadow: inset 3px 0 0 var(--signal), inset 0 1px 0 var(--signal), inset 0 -1px 0 var(--signal);
 }
 
 table.results td.meets {
@@ -1257,6 +1372,75 @@ table.results td.misses {
 .table-scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Below 720 pixels each row becomes a stacked record: the chip with its verdict, then the numbers two by two */
+@media (max-width: 720px) {
+  table.results.stackable,
+  table.results.stackable tbody {
+    display: block;
+  }
+
+  table.results.stackable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  table.results.stackable tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--s-3) var(--s-4);
+    padding: var(--s-3) 0 var(--s-3) var(--s-2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  table.results.stackable td {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  table.results.stackable td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  table.results.stackable td.verdict-cell {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  table.results.stackable td.num {
+    white-space: normal;
+  }
+
+  table.results.stackable td.num::before {
+    content: attr(data-label);
+    display: block;
+    font-weight: 600;
+    font-size: var(--text-xs);
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+
+  table.results.stackable .interval {
+    margin-left: 0;
+  }
+
+  table.results.stackable tr.is-you td,
+  table.results.stackable tr.is-you td:first-child {
+    box-shadow: none;
+  }
+
+  table.results.stackable tr.is-you {
+    box-shadow: inset 3px 0 0 var(--signal), inset 0 1px 0 var(--signal), inset 0 -1px 0 var(--signal);
+    padding-left: var(--s-3);
+  }
 }
 
 /* ---------- Charts (uPlot) ---------- */
@@ -1304,6 +1488,7 @@ table.results td.misses {
   background: color-mix(in srgb, var(--focus) 15%, transparent);
 }
 
+/* Legend words are ink. Only the swatch and marker take the series color, from --series. */
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -1311,12 +1496,19 @@ table.results td.misses {
   font-family: var(--font-display);
   font-size: var(--text-xs);
   font-weight: 600;
+  color: var(--ink);
 }
 
 .legend > span {
   display: inline-flex;
   align-items: center;
   gap: 0.45em;
+}
+
+.legend .swatch,
+.legend .marker,
+.legend .band {
+  color: var(--series, currentColor);
 }
 
 .legend .swatch {
@@ -1350,8 +1542,51 @@ table.results td.misses {
   font-variant-numeric: tabular-nums;
   padding: var(--s-1) var(--s-2);
   border-radius: var(--r-1);
-  white-space: nowrap;
+  max-width: 16rem;
   z-index: 2;
+}
+
+.chart-tip[hidden] {
+  display: none;
+}
+
+.chart-box {
+  position: relative;
+  min-height: 230px;
+}
+
+.chart-table {
+  font-size: var(--text-sm);
+}
+
+.chart-table summary {
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.chart-table table {
+  margin-top: var(--s-2);
+}
+
+/* The reveal's lead: the planner's error first, then the words, then the evidence */
+.reveal-lead {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s-2) var(--s-4);
+  align-items: start;
+  margin-bottom: var(--s-4);
+}
+
+.reveal-lead > .row {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 520px) {
+  .reveal-lead {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ---------- Count badge ---------- */
@@ -1543,11 +1778,17 @@ progress::-moz-progress-bar {
   }
 }
 
-/* A phone cannot show every column, so say so once instead of cutting a number silently */
+/* A phone cannot show the whole floor at once, so say so once */
 .scroll-hint {
   display: none;
   font-size: var(--text-xs);
   color: var(--muted);
+}
+
+.floor-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: var(--r-3);
 }
 
 @media (max-width: 720px) {
@@ -1555,8 +1796,8 @@ progress::-moz-progress-bar {
     display: block;
   }
 
-  .table-scroll {
-    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  .floor-scroll .floor {
+    min-width: 660px;
   }
 }
 
@@ -1573,13 +1814,13 @@ progress::-moz-progress-bar {
 
 .floor .label {
   fill: var(--ink);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .floor .label-muted {
   fill: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
