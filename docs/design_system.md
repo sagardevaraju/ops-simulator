@@ -247,6 +247,12 @@ The 3D board follows these, and the static drawing in the showcase is the refere
 
 Any model pack or icon added later gets a row here before it is used.
 
+## Added with the first screens
+
+*   **Legend toggles.** On the experiment screen each legend entry is a checkbox that shows or hides its series. Its checked state is ink, not signal, so the yellow stays for the one primary action. Variants of one method differ by marker fill (filled or hollow) and dash, as well as by name: release on arrival is dotted with a downward triangle, a cap rescaled by the error is a short dash.
+*   **Level states in a table.** A settled level is a figure with its interval and tag. A growing floor reads "grows +0.0068 per round" in `--amber`. A level that is not yet settled reads "not yet settled" in muted italic, with no number, and the row's note under it says why. Rows group by the point on the sweep axis.
+*   **A disabled segment** keeps its radio hidden and dims its label, since the base `input:disabled` rule would otherwise show the radio.
+
 ## What is still open
 
 * The 3D board has not been built against this yet. The materials, the row of five rule and the lamp stack are specified here, and the first board screenshots are where the direction gets its real test.

@@ -22,6 +22,8 @@ export type ChartSeries = {
   values: (number | null)[];
   lo: (number | null)[];
   hi: (number | null)[];
+  /** Words for a point with no value, such as "grows" or "not settled". Falls back to the chart's gap word. */
+  gaps?: (string | null)[];
 };
 
 export type ChartSpec = {
@@ -139,7 +141,10 @@ export function sweepChart(spec: ChartSpec): ChartHandle {
     window.clearTimeout(liveTimer);
     liveTimer = window.setTimeout(() => (live.textContent = text), 600);
   };
-  const cell = (v: number | null | undefined) => (v === null || v === undefined ? spec.gapWord : spec.yFormat(v));
+  const cell = (s: ChartSeries, j: number) => {
+    const v = s.values[j];
+    return v === null || v === undefined ? (s.gaps?.[j] ?? spec.gapWord) : spec.yFormat(v);
+  };
 
   const build = () => {
     plot?.destroy();
@@ -226,7 +231,7 @@ export function sweepChart(spec: ChartSpec): ChartHandle {
               readout.textContent = "Hover over the chart to read a value.";
               return;
             }
-            const parts = spec.series.filter((_s, i) => visible[i]).map((s) => `${s.short}: ${cell(s.values[idx])}`);
+            const parts = spec.series.filter((_s, i) => visible[i]).map((s) => `${s.short}: ${cell(s, idx)}`);
             const rest = `. ${parts.join(". ")}.`;
             readout.replaceChildren(h("strong", {}, spec.xWord(x)), rest);
             announce(spec.xWord(x) + rest);
@@ -256,7 +261,7 @@ export function sweepChart(spec: ChartSpec): ChartHandle {
         h(
           "tbody",
           {},
-          spec.xs.map((x, j) => h("tr", {}, h("td", {}, spec.xWord(x)), spec.series.map((s) => h("td", { class: "num" }, cell(s.values[j]))))),
+          spec.xs.map((x, j) => h("tr", {}, h("td", {}, spec.xWord(x)), spec.series.map((s) => h("td", { class: "num" }, cell(s, j))))),
         ),
       ),
     ),

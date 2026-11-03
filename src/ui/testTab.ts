@@ -318,6 +318,19 @@ export function testTabScreen(): Screen {
           h("div", { class: "btn-group" }, running ? null : slowButton, running ? h("button", { class: "btn", type: "button", onclick: () => slowRun?.abort() }, "Cancel the longer checks") : null),
         ),
       ),
+      // Every check at a glance, each a jump to its plate below.
+      h(
+        "ul",
+        { class: "glance", "aria-label": "Every check at a glance" },
+        CHECKS.map((check) =>
+          h(
+            "li",
+            {},
+            statusOf(states.get(check.id)!),
+            h("button", { class: "glance-link", type: "button", onclick: () => plates.get(check.id)?.scrollIntoView({ block: "start" }) }, check.title),
+          ),
+        ),
+      ),
     );
   };
 

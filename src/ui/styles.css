@@ -2516,6 +2516,15 @@ details[open] > summary::before {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* A chart's single column may not grow past its plate, so a wide table twin scrolls inside it. */
+.chart-grid .chart {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.chart-grid .chart-table th {
+  white-space: normal;
+}
+
 .chart-grid .chart-readout {
   min-height: 4.2em;
 }
@@ -2681,6 +2690,46 @@ table.results-wide .flag {
   align-items: start;
 }
 
+.glance {
+  list-style: none;
+  margin: 0;
+  padding: var(--s-4) 0 0;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-2) var(--s-6);
+}
+
+.glance li {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr;
+  gap: var(--s-3);
+  align-items: baseline;
+}
+
+.glance .status {
+  font-size: var(--text-xs);
+  justify-self: start;
+}
+
+.glance-link {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: underline dotted var(--border-strong);
+  text-underline-offset: 0.2em;
+}
+
+.glance-link:hover {
+  text-decoration-style: solid;
+}
+
 .tier h3 {
   font-size: var(--text-md);
 }
@@ -2776,5 +2825,15 @@ table.cases tr.is-failing td {
 
   .brand-sub {
     display: none;
+  }
+}
+
+/* On a desktop the page keeps a 32 px margin, so content never runs to the window's edge. */
+@media (min-width: 1024px) {
+  .app main.shell,
+  .app-header-inner,
+  .app-footer-inner {
+    padding-left: max(var(--gutter), 2rem);
+    padding-right: max(var(--gutter), 2rem);
   }
 }

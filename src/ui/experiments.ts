@@ -182,19 +182,22 @@ function chartsFor(layout: Layout, done: Done, handles: ChartHandle[], key: HTML
   if (!axis) return h("div", { class: "chart-grid" }, key);
   const byId = new Map(done.results.map((r) => [r.cellId, r]));
   const xs = [...new Set(done.cells.map((c) => axis.toX(c)))].sort((a, b) => a - b);
-  const levers = leverOrder(done.cells);
-  const cellAt = (label: string, x: number) => done.cells.find((c) => c.label === label && axis.toX(c) === x);
+  // When the axis is the card count itself, as in E3, every cell is one point on a single cap curve.
+  const oneCurve = axis.key === "cards";
+  const seriesKey = (c: ExperimentCell) => (oneCurve ? c.method : c.label);
+  const levers = oneCurve ? [...new Set(done.cells.map(seriesKey))] : leverOrder(done.cells);
+  const cellAt = (key: string, x: number) => done.cells.find((c) => seriesKey(c) === key && axis.toX(c) === x);
 
-  type Pick = (cell: ExperimentCell, result: CellResult) => { y: number | null; lo: number | null; hi: number | null };
+  type Pick = (cell: ExperimentCell, result: CellResult) => { y: number | null; lo: number | null; hi: number | null; gap?: string };
   const seriesOf = (pick: Pick): ChartSeries[] =>
     levers.map((label) => {
-      const sample = done.cells.find((c) => c.label === label)!;
-      const style = leverStyle(sample);
+      const sample = done.cells.find((c) => seriesKey(c) === label)!;
+      const style = oneCurve ? { ...leverStyle(sample), name: "CONWIP, at the card cap on the axis", short: "CONWIP" } : leverStyle(sample);
       const points = xs.map((x) => {
         const cell = cellAt(label, x);
-        return cell ? pick(cell, byId.get(cell.id)!) : { y: null, lo: null, hi: null };
+        return cell ? pick(cell, byId.get(cell.id)!) : { y: null, lo: null, hi: null, gap: "not run" };
       });
-      return { ...style, name: style.name, short: style.short, values: points.map((p) => p.y), lo: points.map((p) => p.lo), hi: points.map((p) => p.hi) };
+      return { ...style, name: style.name, short: style.short, values: points.map((p) => p.y), lo: points.map((p) => p.lo), hi: points.map((p) => p.hi), gaps: points.map((p) => p.gap ?? null) };
     });
 
   const output = seriesOf((cell, r) => {
@@ -206,7 +209,8 @@ function chartsFor(layout: Layout, done: Done, handles: ChartHandle[], key: HTML
     const f = floorFigure(cell, r);
     const i = r.metrics.floorWip;
     const banded = f.kind === "value" && f.evidence === "measured";
-    return { y: plotted(f), lo: banded ? (i?.lo ?? null) : null, hi: banded ? (i?.hi ?? null) : null };
+    const gap = f.kind === "growing" ? "grows" : f.kind === "notSettled" ? "not settled" : "none";
+    return { y: plotted(f), lo: banded ? (i?.lo ?? null) : null, hi: banded ? (i?.hi ?? null) : null, gap };
   });
   const growth = seriesOf((_cell, r) => ({ y: r.growth.floor.mean, lo: r.growth.floor.lo, hi: r.growth.floor.hi }));
 
@@ -531,7 +535,7 @@ export function experimentsScreen(id: string | undefined): Screen {
               growing ? `${growing} of ${done.cells.length} floors keep growing, so they show a growth rate and no level.` : null,
               unsettled ? `${unsettled} floor levels are not yet settled, so they show no figure.` : null,
               waitUnsettled ? `${waitUnsettled} customer waits are not yet settled.` : null,
-              "The last column says why.",
+              "The note under each row says why.",
             ]
               .filter(Boolean)
               .join(" "),

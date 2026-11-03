@@ -1,0 +1,94 @@
+/**
+ * Shared browser checks, taken from the showcase's screenshot script (spike/screenshot_showcase.mjs):
+ * no two controls overlap, and nothing overflows its plate or the page with every disclosure open.
+ * Screens are checked at desktop widths only for now, as docs/local_trial_plan.md says.
+ */
+import { expect, type Page, type TestInfo } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+
+export const WIDTHS = [1440, 1280] as const;
+export const THEMES = ["light", "dark"] as const;
+export type Theme = (typeof THEMES)[number];
+
+const SHOTS = fileURLToPath(new URL("../../docs/design_screens/", import.meta.url));
+
+/** Opens a route with the theme set the way a visitor's system would set it. */
+export async function open(page: Page, hash: string, width: number, theme: Theme): Promise<void> {
+  await page.setViewportSize({ width, height: 900 });
+  await page.emulateMedia({ colorScheme: theme });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  (page as Page & { errors?: string[] }).errors = errors;
+  await page.goto(`/${hash}`);
+  await page.evaluate(() => document.fonts.ready);
+}
+
+export function pageErrors(page: Page): string[] {
+  return (page as Page & { errors?: string[] }).errors ?? [];
+}
+
+/** No two visible controls may overlap. A collapsed container once drew one control over another. */
+export async function expectNoOverlap(page: Page): Promise<void> {
+  const overlaps = await page.evaluate(() => {
+    const controls = [...document.querySelectorAll(".btn, .seg, input, select, textarea, .legend-toggle")].filter((e) => e.getClientRects().length > 0);
+    const found: string[] = [];
+    for (let i = 0; i < controls.length; i++) {
+      for (let j = i + 1; j < controls.length; j++) {
+        const a = controls[i]!;
+        const b = controls[j]!;
+        if (a.contains(b) || b.contains(a)) continue;
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        const x = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+        const y = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+        if (x > 1 && y > 1) found.push(`${a.tagName.toLowerCase()}.${a.className} over ${b.tagName.toLowerCase()}.${b.className}`);
+      }
+    }
+    return found;
+  });
+  expect(overlaps, "controls overlap").toEqual([]);
+}
+
+/**
+ * Nothing may overflow its plate, section, chart or the page with every disclosure open. At desktop
+ * widths a results table may not scroll sideways either, so no number is ever hidden. A chart's table
+ * twin may scroll inside its plate, as the showcase allows.
+ */
+export async function expectNoOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => {
+    const details = [...document.querySelectorAll("details")];
+    const wasOpen = details.map((d) => d.open);
+    for (const d of details) d.open = true;
+    const found: string[] = [];
+    if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) found.push("page");
+    for (const el of document.querySelectorAll(".plate, .section, .chart, .chart-table, .table-scroll, .failure, .empty, .notice")) {
+      if (el.getClientRects().length === 0) continue;
+      // A chart's table twin may scroll inside its plate, as the showcase allows. Results tables may not.
+      if (el.matches(".chart .table-scroll")) continue;
+      if (el.scrollWidth > el.clientWidth + 1) found.push(`${el.tagName.toLowerCase()}.${el.className} by ${el.scrollWidth - el.clientWidth}px`);
+    }
+    details.forEach((d, i) => (d.open = wasOpen[i]!));
+    return found;
+  });
+  expect(overflow, "content overflows").toEqual([]);
+}
+
+/** The words the showcase rules out: jobs never coins, and the plant is fixed while the plan figure is off. */
+export async function expectHouseWords(page: Page): Promise<void> {
+  const text = (await page.locator("body").innerText()).toLowerCase();
+  for (const banned of ["coin", "penny", "pennies", "hidden plant", "new plant", "coming soon", "lorem", "wip saving", "not its wip"]) {
+    expect(text.includes(banned), `the page says "${banned}"`).toBe(false);
+  }
+  expect(text, "a value printed as NaN or undefined").not.toMatch(/\b(nan|undefined|infinity)\b/);
+  expect(text, "an en or em dash in the page text").not.toMatch(/[\u2013\u2014]/);
+}
+
+/** Saves a full page screenshot under docs/design_screens with a clear name. */
+export async function shoot(page: Page, name: string, info: TestInfo): Promise<void> {
+  if (info.project.name !== "chromium") return;
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: `${SHOTS}${name}.png`, fullPage: true, scale: "css", animations: "disabled" });
+}
