@@ -34,7 +34,7 @@ const sample = {
   warmUp: 1000,
   replications: 200,
   objective: { maxWip: 15, minShare: 0.9 },
-  prediction: { output: 0.84, wip: 13 },
+  prediction: { output: 0.84, wip: 12 }, // under a cap of 12, floor WIP can never exceed 12
   choices: [
     { chip: "conwip", label: "You, cap 12", you: true, output: 0.722, spread: 0.012, wip: 12, wipNote: "arithmetic under a backlog" },
     { chip: "push", label: "Push at plan", output: 0.752, spread: 0.01, release: 0.8 },
@@ -64,12 +64,18 @@ const f1 = (v: number) => v.toFixed(1);
 const thousands = (v: number) => v.toLocaleString("en-US");
 const growth = (perRound: number) => `+${f2(perRound)} per round`;
 
+// The one base for the planner's error: percent of plan, as the chart's axis says.
+// Plus means the plan was high, so the plant can do less than the plan said.
+const plannerError = (plan: number, capacity: number) => ((plan - capacity) / plan) * 100;
+const planWord = (e: number) => (e > 0 ? `plan ${e}% high` : e < 0 ? `plan ${-e}% low` : "plan exact");
+
 function renderReveal(): void {
   const s = sample;
   const orders = s.plan * s.ordersOfPlan;
   const ceiling = Math.min(orders, s.capacity);
-  const errorPct = (s.plan / s.capacity - 1) * 100;
+  const errorPct = plannerError(s.plan, s.capacity);
   const high = errorPct > 0;
+  const errorWord = planWord(Math.round(errorPct));
 
   const set = (id: string, html: string) => {
     const el = document.getElementById(id);
@@ -85,14 +91,17 @@ function renderReveal(): void {
   const pWip = document.querySelector<HTMLInputElement>("#p-wip");
   if (pOut) pOut.value = f2(s.prediction.output);
   if (pWip) pWip.value = String(s.prediction.wip);
+  // The baselines list is the choices that are not yours, so it cannot drift from the table.
+  set("baselines-hint", s.choices.filter((c) => !c.you).map((c) => c.label.toLowerCase()).join(", "));
 
   set("reveal-error", `${Math.round(Math.abs(errorPct))}%<span class="unit"> ${high ? "high" : "low"}</span>`);
   set("reveal-heading", `The plant could do ${f2(s.capacity)}, the plan said ${f2(s.plan)}`);
   set(
     "reveal-note",
-    `Jobs per round. ${thousands(s.horizon)} rounds after a ${thousands(s.warmUp)} round warm up. Intervals are 2.5th to 97.5th percentile over ${s.replications} replications. Customer wait runs from order to shipment.`,
+    `Jobs per round. ${thousands(s.horizon)} rounds after a ${thousands(s.warmUp)} round warm up. Intervals are 2.5th to 97.5th percentile over ${s.replications} replications. Customer wait runs from order to shipment. Push at plan ships a little under ${f2(s.capacity)} because upstream breakdowns starve the bottleneck now and then.`,
   );
   set("ceiling-unit", `ceiling ${f2(ceiling)}, the lesser of orders and capacity`);
+  set("plan-legend", `this plan, ${Math.round(Math.abs(errorPct))}% ${high ? "high" : "low"}`);
 
   const rows = s.choices.map((c) => {
     const share = c.output / ceiling;
@@ -113,7 +122,7 @@ function renderReveal(): void {
       : c.wipLow !== undefined && c.wipHigh !== undefined
         ? `${f1(c.wip ?? 0)}<span class="interval">${f1(c.wipLow)} to ${f1(c.wipHigh)}</span>`
         : `${f1(c.wip ?? 0)}<span class="interval">${c.wipNote ?? ""}</span>`;
-    const waitCell = `grows<span class="interval">${growth(waitGrowth)}, ${waitSource}</span>`;
+    const waitCell = `${growth(waitGrowth)}<span class="interval">grows, ${waitSource}</span>`;
     const predicted = c.you ? `<span class="interval">you predicted ${f2(s.prediction.output)} and&nbsp;${s.prediction.wip}</span>` : "";
 
     return `<tr${c.you ? ' class="is-you"' : ""}>
@@ -138,8 +147,9 @@ function renderReveal(): void {
     const youMet = you.wip <= s.objective.maxWip && youShare >= s.objective.minShare;
     set(
       "reveal-verdict",
-      `${youMet ? "Met" : "Missed"} the objective: floor WIP at most ${s.objective.maxWip} and output at least ${Math.round(s.objective.minShare * 100)}% of the ceiling`,
+      `${youMet ? "Met" : "Missed"} the objective: floor WIP at most ${s.objective.maxWip} and output at least ${Math.round(s.objective.minShare * 100)}% of the ceiling. The objective covers floor work and output only, by design: orders exceed capacity on this plan, so every wait grows.`,
     );
+    set("attempt-1", `1: ${you.label.replace("You, ", "")}, ${errorWord}, ${youMet ? "met" : "missed"}`);
   }
 }
 
@@ -166,6 +176,23 @@ for (const input of document.querySelectorAll<HTMLInputElement>('input[type="ran
   input.addEventListener("input", () => paintRange(input));
 }
 
+// Under a cap, floor WIP can never exceed the cap, so the prediction field says so and stops there.
+function clampWipToCap(lever: string): void {
+  const wipInput = document.querySelector<HTMLInputElement>("#p-wip");
+  const capInput = document.querySelector<HTMLInputElement>("#cap");
+  const hint = document.getElementById("p-wip-hint");
+  if (!wipInput || !capInput || !hint) return;
+  if (lever === "cap") {
+    const cap = Number(capInput.value);
+    wipInput.max = String(cap);
+    if (Number(wipInput.value) > cap) wipInput.value = String(cap);
+    hint.textContent = `At most ${cap}: a cap of ${cap} never lets more than ${cap} jobs on the floor.`;
+  } else {
+    wipInput.max = "100";
+    hint.textContent = "";
+  }
+}
+
 // The untaken lever collapses to one line and cannot be moved, so the form shows one decision.
 function setLever(value: string): void {
   for (const lever of document.querySelectorAll<HTMLElement>(".lever[data-lever]")) {
@@ -174,12 +201,18 @@ function setLever(value: string): void {
     const input = lever.querySelector<HTMLInputElement>('input[type="range"]');
     if (input) input.disabled = off;
   }
+  clampWipToCap(value);
 }
 
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name="lever"]')) {
   input.addEventListener("change", () => setLever(input.value));
   if (input.checked) setLever(input.value);
 }
+
+document.querySelector<HTMLInputElement>("#cap")?.addEventListener("input", () => {
+  const lever = document.querySelector<HTMLInputElement>('input[name="lever"]:checked');
+  if (lever) clampWipToCap(lever.value);
+});
 
 // ---------- Charts ----------
 
@@ -191,10 +224,11 @@ function tokens(): Tokens {
   return { ink: v("--ink"), muted: v("--muted"), border: v("--border"), push: v("--push"), conwip: v("--conwip"), surface: v("--surface"), amberFill: v("--amber-fill"), amber: v("--amber") };
 }
 
-// The planner's error, as a percent of plan. Plus means the plan was high, so the plant can do
-// less than the plan said. Sample values from the design's exploratory table. Output is a share
-// of what could ship at that plan: orders or capacity, whichever is less.
-const error = [-20, -15, -10, -5, 0, 5, 10, 15, 20];
+// The guard rail's x values are the planner's error on the same base as the reveal, percent of
+// plan, generated from the plans on a 5% grid around this plant's capacity. Plus means the plan
+// was high. The y values are sample values from the design's exploratory table. Output is a
+// share of what could ship at that plan: orders or capacity, whichever is less.
+const error = [-20, -15, -10, -5, 0, 5, 10, 15, 20].map((e) => Math.round(plannerError(sample.capacity / (1 - e / 100), sample.capacity)));
 const pushOutput = [0.91, 0.91, 0.91, 0.95, 0.99, 0.99, 0.99, 0.99, 0.99];
 const capOutput = [1.0, 0.99, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95];
 const pushWip = [5.9, 6.8, 8.4, 12.8, null, null, null, null, null];
@@ -207,11 +241,11 @@ const [capOutHigh, capOutLow] = around(capOutput, 0.02, 1);
 const [pushOutHigh, pushOutLow] = around(pushOutput, 0.01, 1);
 const [capWipHigh, capWipLow] = around(capWip, 0.3);
 const [pushWipHigh, pushWipLow] = around(pushWip, 0.4);
-const revealed = 5;
+const revealed = plannerError(sample.plan, sample.capacity);
 const seriesNames = ["release rate, push at plan", "card cap, 12"];
+const shortNames = ["Rate at plan", "Cap 12"];
 
-const signed = (e: number) => (e > 0 ? `+${e}%` : e < 0 ? `−${-e}%` : "0");
-const planWord = (e: number) => (e > 0 ? `plan ${e}% high` : e < 0 ? `plan ${-e}% low` : "plan exact");
+const signed = (e: number) => (e > 0 ? `+${e}%` : e < 0 ? `−${-e}%` : "0%");
 
 type Shape = "triangle" | "square";
 
@@ -238,6 +272,7 @@ interface ChartSpec {
   rows: (number | null)[][];
   range: [number, number];
   growsFrom?: number;
+  objective: { value: number; label: string; side: "below" | "above" };
   fmt: (v: number) => string;
 }
 
@@ -272,7 +307,7 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
     legend: { show: false },
     cursor: { y: false, points: { show: false } },
     scales: { x: { time: false, range: [-22, 22] }, y: { range: spec.range } },
-    axes: [axis("planner's error, percent of plan", (_u, splits) => splits.map(signed), [5, 10, 20]), axis("", (_u, splits) => splits.map(spec.fmt))],
+    axes: [axis("planner's error, percent of plan", (_u, splits) => splits.map(signed), [10, 20]), axis("", (_u, splits) => splits.map(spec.fmt))],
     bands: [
       { series: [3, 4], fill: t.conwip + "33" },
       { series: [5, 6], fill: t.push + "2b" },
@@ -290,12 +325,31 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
       // Where the floor keeps growing there is no level to plot. Shade it under the series.
       drawClear: [
         (u) => {
+          const ctx = u.ctx;
+          const dpr = devicePixelRatio;
+          ctx.save();
           const box = shadeBox(u);
-          if (!box) return;
-          u.ctx.save();
-          u.ctx.fillStyle = t.amberFill;
-          u.ctx.fillRect(box[0], u.bbox.top, box[1] - box[0], u.bbox.height);
-          u.ctx.restore();
+          if (box) {
+            ctx.fillStyle = t.amberFill;
+            ctx.fillRect(box[0], u.bbox.top, box[1] - box[0], u.bbox.height);
+          }
+          // A faint reference line for the objective, labelled at the left edge.
+          const oy = u.valToPos(spec.objective.value, "y", true);
+          ctx.strokeStyle = t.muted;
+          ctx.lineWidth = 1 * dpr;
+          ctx.setLineDash([2 * dpr, 4 * dpr]);
+          ctx.beginPath();
+          ctx.moveTo(u.bbox.left, oy);
+          ctx.lineTo(u.bbox.left + u.bbox.width, oy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          // The label sits on the failing side of the line, at the right edge, clear of the series.
+          ctx.fillStyle = t.muted;
+          ctx.font = `500 ${11 * dpr}px Archivo`;
+          ctx.textAlign = "right";
+          const below = spec.objective.side === "below";
+          ctx.fillText(spec.objective.label, u.bbox.left + u.bbox.width - 6 * dpr, below ? oy + 14 * dpr : oy - 5 * dpr);
+          ctx.restore();
         },
       ],
       draw: [
@@ -376,9 +430,23 @@ function specs(): ChartSpec[] {
   const out = document.querySelector<HTMLElement>("#chart-output");
   const wip = document.querySelector<HTMLElement>("#chart-wip");
   if (!out || !wip) return [];
+  const o = sample.objective;
   return [
-    { el: out, rows: [error, pushOutput, capOutput, capOutHigh!, capOutLow!, pushOutHigh!, pushOutLow!], range: [0.8, 1.02], fmt: (v) => v.toFixed(2) },
-    { el: wip, rows: [error, pushWip, capWip, capWipHigh!, capWipLow!, pushWipHigh!, pushWipLow!], range: [0, 16], growsFrom: 0, fmt: (v) => String(v) },
+    {
+      el: out,
+      rows: [error, pushOutput, capOutput, capOutHigh!, capOutLow!, pushOutHigh!, pushOutLow!],
+      range: [0.8, 1.02],
+      objective: { value: o.minShare, label: `objective: at least ${o.minShare.toFixed(2)}`, side: "below" },
+      fmt: (v) => v.toFixed(2),
+    },
+    {
+      el: wip,
+      rows: [error, pushWip, capWip, capWipHigh!, capWipLow!, pushWipHigh!, pushWipLow!],
+      range: [0, 18],
+      growsFrom: 0,
+      objective: { value: o.maxWip, label: `objective: at most ${o.maxWip}`, side: "above" },
+      fmt: (v) => String(v),
+    },
   ];
 }
 
@@ -389,7 +457,7 @@ function fillTables(): void {
     if (!host || host.childElementCount) continue;
     const cell = (v: number | null | undefined) => (v == null ? "grows" : spec.fmt(v));
     const rows = spec.rows[0]!.map((e, i) => `<tr><td>${planWord(e!)}</td><td class="num">${cell(spec.rows[1]![i])}</td><td class="num">${cell(spec.rows[2]![i])}</td></tr>`);
-    host.innerHTML = `<table class="results"><caption class="visually-hidden">The chart's values by planner's error</caption><thead><tr><th scope="col">Plan</th><th scope="col" class="num">${seriesNames[0]}</th><th scope="col" class="num">${seriesNames[1]}</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
+    host.innerHTML = `<div class="table-scroll"><table class="results"><caption class="visually-hidden">The chart's values by planner's error: ${seriesNames[0]}, then ${seriesNames[1]}</caption><thead><tr><th scope="col">Plan</th><th scope="col" class="num">${shortNames[0]}</th><th scope="col" class="num">${shortNames[1]}</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   }
 }
 
@@ -413,8 +481,8 @@ const stationsLeft = 140, stationsWidth = 740, drawingWidth = 960;
 function frameFloor(): void {
   if (!floor || !floorScroll) return;
   if (narrow.matches) {
-    // The words below the lane live in the HTML strip, so the drawing stops just under the lane.
-    floor.setAttribute("viewBox", "0 120 960 200");
+    // The words below the lane live in the HTML strip, so the drawing stops a little under the lane.
+    floor.setAttribute("viewBox", "0 92 960 248");
     const width = floorScroll.clientWidth * (drawingWidth / stationsWidth);
     floor.style.width = `${width}px`;
     floorScroll.scrollLeft = (stationsLeft / drawingWidth) * width;

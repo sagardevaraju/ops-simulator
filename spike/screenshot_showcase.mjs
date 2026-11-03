@@ -38,6 +38,19 @@ try {
         return found;
       });
       if (overlaps.length) throw new Error(`controls overlap at ${width} ${theme}: ${overlaps.join("; ")}`);
+      // Nothing may overflow its plate or the page, with every disclosure open. Scrolling regions are allowed to scroll.
+      const overflow = await page.evaluate(() => {
+        const details = [...document.querySelectorAll("details")];
+        for (const d of details) d.open = true;
+        const found = [];
+        if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) found.push("page");
+        for (const el of document.querySelectorAll(".plate, .section, .chart, .chart-table")) {
+          if (el.scrollWidth > el.clientWidth + 1) found.push(`${el.tagName.toLowerCase()}.${el.className}`);
+        }
+        for (const d of details) d.open = false;
+        return found;
+      });
+      if (overflow.length) throw new Error(`content overflows at ${width} ${theme}: ${overflow.join("; ")}`);
       const file = fileURLToPath(new URL(`showcase-${width}-${theme}.png`, outDir));
       await page.screenshot({ path: file, fullPage: true, scale: "css" });
       console.log(`wrote ${file}`);

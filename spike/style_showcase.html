@@ -415,16 +415,16 @@
               </div>
             </fieldset>
 
-            <div class="lever" data-lever="rate">
+            <div class="lever" data-lever="rate" style="--plan-frac: 0.66667">
               <div class="lever-head">
                 <label for="rate">Release rate</label>
                 <output for="rate" id="rate-out"></output>
               </div>
-              <div class="range-wrap" style="--plan-pos: 66.667%">
+              <div class="range-wrap">
                 <input type="range" id="rate" name="rate" min="0.60" max="1.20" step="0.05" value="0.90" data-plan="0.80" />
                 <span class="notch" aria-hidden="true"></span>
               </div>
-              <div class="range-scale"><span>0.60</span><span class="plan" style="left: 66.667%">plan 1.00</span><span>1.20 of plan</span></div>
+              <div class="range-scale"><span>0.60</span><span class="plan">plan 1.00</span><span>1.20 of plan</span></div>
             </div>
 
             <div class="lever" data-lever="cap">
@@ -449,16 +449,17 @@
               <div class="field">
                 <label for="p-wip">Predict floor WIP</label>
                 <div class="input-unit">
-                  <input type="number" id="p-wip" inputmode="numeric" min="0" max="100" step="1" />
+                  <input type="number" id="p-wip" inputmode="numeric" min="0" max="100" step="1" aria-describedby="p-wip-hint" />
                   <span class="unit">jobs</span>
                 </div>
+                <span class="hint" id="p-wip-hint"></span>
               </div>
             </div>
             <p class="small muted">One of these is arithmetic for your lever and the other is a real guess. The reveal says which.</p>
 
             <label class="choice">
               <input type="checkbox" checked />
-              <span>Draw the baselines on the same machine luck<span class="hint">push at plan, release on arrival, caps 7 and&nbsp;12</span></span>
+              <span>Draw the baselines on the same machine luck<span class="hint" id="baselines-hint"></span></span>
             </label>
 
             <div class="row row-between">
@@ -582,8 +583,8 @@
           <div class="legend">
             <span style="--series: var(--push)"><i class="swatch"></i><i class="marker marker-push"></i>release rate, push at plan</span>
             <span style="--series: var(--conwip)"><i class="swatch swatch-dashed"></i><i class="marker marker-conwip"></i>card cap, 12</span>
-            <span style="--series: var(--ink)"><i class="band"></i>95% intervals, 200 replications</span>
-            <span style="--series: var(--ink)"><i class="swatch swatch-plan"></i>this plan, 5% high</span>
+            <span><i class="band" style="color: var(--push)"></i><i class="band" style="color: var(--conwip)"></i>shaded: 95% intervals, 200 replications</span>
+            <span style="--series: var(--ink)"><i class="swatch swatch-plan"></i><span id="plan-legend">this plan</span></span>
             <span class="muted">plus means the plan was high</span>
           </div>
           <div class="charts">
@@ -602,13 +603,14 @@
           </div>
           <p>
             On this plant, a plan 20% high would cost a rate at plan its whole floor: output stays at 0.99 of what could ship but the floor grows without limit
-            <span class="tag tag-measured">measured</span>. The same 20% on cap 12 ships 0.95 of what could ship with 12 jobs on the floor
-            <span class="tag tag-arithmetic">arithmetic</span>. A plan 20% low leaves both levers short, and the rate holds less floor work
-            <span class="tag tag-measured">measured</span>.
+            <span class="tag tag-measured">measured</span>. The same 20% on cap 12 ships 0.95 of what could ship
+            <span class="tag tag-measured">measured</span> with 12 jobs on the floor <span class="tag tag-arithmetic">arithmetic</span>.
+            A plan 20% low leaves both levers short of capacity, since orders fall with the plan: the rate ships 0.91 of what could ship and holds less floor work,
+            and the cap ships all of it <span class="tag tag-measured">measured</span>.
           </p>
           <div class="row">
             <span class="muted small">Attempts so far</span>
-            <span class="chip"><i class="marker marker-conwip"></i>1: cap 12, plan 5% high, met</span>
+            <span class="chip"><i class="marker marker-conwip"></i><span id="attempt-1">1: cap 12</span></span>
             <span class="chip chip-pending"><i class="marker marker-push"></i>2: next plan</span>
           </div>
         </div>

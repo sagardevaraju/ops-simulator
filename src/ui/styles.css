@@ -872,7 +872,7 @@ kbd {
   justify-content: center;
   text-align: center;
   gap: 0.4em;
-  min-height: calc(var(--control-h) - 8px);
+  min-height: 2.25rem;
   padding: 0.3rem var(--s-3);
   border-radius: calc(var(--r-2) - 2px);
   font-family: var(--font-display);
@@ -1166,6 +1166,20 @@ input[type="radio"]:checked::before {
   transform: scale(1);
 }
 
+/* A solid ring outside the box, so focus reads at 3 to 1 on any surface */
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: none;
+  border-color: var(--border-strong);
+}
+
+input[type="checkbox"]:checked:focus-visible,
+input[type="radio"]:checked:focus-visible {
+  border-color: var(--signal-edge);
+}
+
 .choice {
   display: flex;
   align-items: flex-start;
@@ -1263,14 +1277,17 @@ input[type="range"]:disabled {
   cursor: not-allowed;
 }
 
-/* The track carries a notch at the plan value, placed by --plan-pos on the wrapper */
+/* The track carries a notch at the plan value. The grip's centre travels from half a grip in
+   to half a grip from the end, so the notch and the label use that same travel: --plan-frac on the lever. */
 .range-wrap {
   position: relative;
+  --grip: 1.5rem;
+  --plan-x: calc(var(--grip) / 2 + (100% - var(--grip)) * var(--plan-frac, 0.5));
 }
 
 .range-wrap .notch {
   position: absolute;
-  left: var(--plan-pos, 50%);
+  left: var(--plan-x);
   top: 50%;
   width: 3px;
   height: 16px;
@@ -1291,9 +1308,10 @@ input[type="range"]:disabled {
   margin-top: -0.5rem;
 }
 
-/* The plan label sits at the notch's true position, not in the middle */
+/* The plan label sits exactly under the notch */
 .range-scale .plan {
   position: absolute;
+  left: calc(0.75rem + (100% - 1.5rem) * var(--plan-frac, 0.5));
   transform: translateX(-50%);
   color: var(--ink);
   font-weight: 700;
@@ -1648,6 +1666,13 @@ table.results td.misses {
   color: var(--ink);
 }
 
+/* On a phone the readout wraps to three lines, so the strip reserves them and the plot never shifts */
+@media (max-width: 720px) {
+  .chart-readout {
+    min-height: 4.2em;
+  }
+}
+
 .chart-box {
   position: relative;
   min-height: 230px;
@@ -1820,13 +1845,39 @@ progress::-moz-progress-bar {
   font-weight: 600;
 }
 
+/* A flex summary loses the native triangle, so draw it: closed points right, open points down */
+.failure summary::before,
+.chart-table summary::before {
+  content: "";
+  flex: none;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.5em;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+/* Technical detail wraps, so a long line never widens the plate past its column */
 .failure pre {
   margin: var(--s-2) 0 0;
   padding: var(--s-3);
   background: var(--raised);
   border-radius: var(--r-1);
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: var(--text-xs);
+}
+
+.failure,
+.empty,
+.grid-2 > *,
+.grid-3 > * {
+  min-width: 0;
 }
 
 /* Notice strips inside a plate */
@@ -2036,7 +2087,18 @@ progress::-moz-progress-bar {
   }
 
   table.results tr.is-you td:first-child {
+    forced-color-adjust: none;
+    background: Canvas;
+    color: CanvasText;
     box-shadow: inset 3px 0 0 Highlight;
+  }
+
+  /* The loading ring keeps a visible edge on the forced button face */
+  .btn.is-loading::after,
+  .btn-primary.is-loading::after {
+    forced-color-adjust: none;
+    border-color: GrayText;
+    border-top-color: ButtonFace;
   }
 
   /* Markers, lamps and swatches are meaning, so they keep their drawn shape and color */
