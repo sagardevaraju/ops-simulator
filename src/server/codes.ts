@@ -1,7 +1,7 @@
 /** Secure code generation and the one read that resolves a code. Server only. */
 import { randomInt } from "node:crypto";
-import { isExpired, type Db } from "./db";
-import { CODE_ALPHABET, CODE_LENGTH, isCodeFormat, normalizeCode, type Phase } from "../transport/transport";
+import { isExpired, type Db } from "./db.js";
+import { CODE_ALPHABET, CODE_LENGTH, isCodeFormat, normalizeCode, type Phase } from "../transport/transport.js";
 
 /** Six characters from the alphabet of 32, always with a letter. */
 export function generateCode(): string {
@@ -24,6 +24,7 @@ export type ResolvedCode =
       versions: string;
       attempt: number;
       locked: boolean;
+      createdAt: number;
     };
 
 /**
@@ -36,7 +37,7 @@ export async function resolveCode(db: Db, raw: string, now: number): Promise<Res
     await db.read(
       `SELECT c.kind, c.target_id, c.expires_at AS code_expires_at, sc.settings, sc.expires_at AS scenario_expires_at,
               g.id AS group_id, g.locked,
-              s.id AS session_id, s.phase, s.scenario_copy, s.versions, s.attempt, s.expires_at, s.last_activity_at
+              s.id AS session_id, s.phase, s.scenario_copy, s.versions, s.attempt, s.expires_at, s.last_activity_at, s.created_at
        FROM codes c
        LEFT JOIN scenarios sc ON c.kind = 'scenario' AND sc.code = c.code
        LEFT JOIN groups g ON c.kind = 'group' AND g.id = c.target_id
@@ -60,6 +61,7 @@ export async function resolveCode(db: Db, raw: string, now: number): Promise<Res
     phase: String(row["phase"]),
     expires_at: Number(row["expires_at"]),
     last_activity_at: Number(row["last_activity_at"]),
+    created_at: Number(row["created_at"]),
   };
   if (isExpired(expiry, now)) return null;
   return {
@@ -72,5 +74,6 @@ export async function resolveCode(db: Db, raw: string, now: number): Promise<Res
     versions: String(row["versions"]),
     attempt: Number(row["attempt"]),
     locked: Number(row["locked"] ?? 0) === 1,
+    createdAt: expiry.created_at,
   };
 }

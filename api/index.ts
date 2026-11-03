@@ -3,13 +3,13 @@
  * route adds a file in src/server/routes and one line in `routes`. The export shape and whether
  * the rewrite in vercel.json reaches this file are unverified until the hosting spike.
  */
-import { failureResponse, liveDeps, Refusal, refusalResponse, type Deps } from "../src/server/http";
-import { createSession } from "../src/server/routes/session";
-import { lookup } from "../src/server/routes/lookup";
-import { join } from "../src/server/routes/join";
-import { sendAction } from "../src/server/routes/action";
-import { poll } from "../src/server/routes/poll";
-import { leave } from "../src/server/routes/leave";
+import { failureResponse, liveDeps, Refusal, refusalResponse, type Deps } from "../src/server/http.js";
+import { createSession } from "../src/server/routes/session.js";
+import { lookup } from "../src/server/routes/lookup.js";
+import { join } from "../src/server/routes/join.js";
+import { sendAction } from "../src/server/routes/action.js";
+import { poll } from "../src/server/routes/poll.js";
+import { leave } from "../src/server/routes/leave.js";
 
 type Handler = (request: Request, deps: Deps) => Promise<Response>;
 

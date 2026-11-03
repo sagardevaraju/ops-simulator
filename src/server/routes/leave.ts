@@ -1,7 +1,7 @@
 /** The leave route. The row stays, marked left, so chat stays attached until "End session". Server only. */
-import { bearerToken, findPlayer } from "../auth";
-import { isExpired } from "../db";
-import { Refusal, reply, type Deps } from "../http";
+import { bearerToken, findPlayer } from "../auth.js";
+import { isExpired } from "../db.js";
+import { Refusal, reply, type Deps } from "../http.js";
 
 export async function leave(request: Request, deps: Deps): Promise<Response> {
   const token = bearerToken(request);

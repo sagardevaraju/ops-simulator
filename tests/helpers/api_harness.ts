@@ -64,8 +64,11 @@ export type Harness = {
   time: { now: number };
   post(route: string, options?: CallOptions): Promise<ApiReply>;
   get(route: string, options?: CallOptions): Promise<ApiReply>;
-  /** Lets polling.ts talk to the dispatcher as if over the network. */
+  /** Lets polling.ts talk to the dispatcher as if over the network, from one address. */
   fetch: typeof fetch;
+  fetchFrom(address: string): typeof fetch;
+  /** Runs this just before the next batch write, to stage a race between a route's checks and its write. */
+  beforeNextBatch(run: () => Promise<void>): void;
   close(): void;
 };
 
@@ -82,7 +85,16 @@ export async function makeHarness(overrides: Partial<Deps> = {}): Promise<Harnes
   setup.close();
 
   const statements: Harness["statements"] = [];
-  const db = openDb(url, undefined, (kind, sql) => statements.push({ kind, sql }));
+  const inner = openDb(url, undefined, (kind, sql) => statements.push({ kind, sql }));
+  const hooks: (() => Promise<void>)[] = [];
+  const db: Db = {
+    ...inner,
+    async writeAll(stmts) {
+      const hook = hooks.shift();
+      if (hook) await hook();
+      return inner.writeAll(stmts);
+    },
+  };
   const time = { now: START_TIME };
   let seedIndex = 0;
   const deps: Deps = {
@@ -106,10 +118,9 @@ export async function makeHarness(overrides: Partial<Deps> = {}): Promise<Harnes
     return { status: response.status, body: (await response.json()) as Record<string, unknown>, headers: response.headers };
   };
 
-  /** Lets polling.ts talk to the dispatcher as if over the network. */
-  const fetchFn: typeof fetch = async (input, init) => {
+  const fetchFrom = (address: string): typeof fetch => async (input, init) => {
     const request = new Request(new URL(String(input), "http://local.test"), init);
-    request.headers.set("x-real-ip", "198.51.100.7");
+    request.headers.set("x-real-ip", address);
     return dispatch(request, deps);
   };
 
@@ -120,7 +131,9 @@ export async function makeHarness(overrides: Partial<Deps> = {}): Promise<Harnes
     time,
     post: (route, options) => call("POST", route, options),
     get: (route, options) => call("GET", route, options),
-    fetch: fetchFn,
+    fetch: fetchFrom("198.51.100.7"),
+    fetchFrom,
+    beforeNextBatch: (run) => void hooks.push(run),
     close() {
       db.close();
       for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(path + suffix, { force: true });

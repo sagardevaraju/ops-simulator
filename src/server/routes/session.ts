@@ -1,67 +1,13 @@
 /** The session route, and the end session step the admin route will call. Server only. */
-import type { Scenario } from "../../core/types";
-import { newToken, hashToken, requireInstructor } from "../auth";
-import { resolveCode } from "../codes";
-import { isUniqueViolation, next3amCentral, type Db } from "../db";
-import { readBody, Refusal, reply, type Deps } from "../http";
-import { requireRoomsOn, takeSessionSlot } from "../limits";
+import type { Scenario } from "../../core/types.js";
+import { isRoomScenario, scenarioIsValid } from "../../transport/transport.js";
+import { newToken, hashToken, requireInstructor } from "../auth.js";
+import { resolveCode } from "../codes.js";
+import { centralMonth, effectiveExpiry, isUniqueViolation, next3amCentral, type Db } from "../db.js";
+import { readBody, Refusal, reply, type Deps } from "../http.js";
+import { requireRoomsOn } from "../limits.js";
 
-const isWhole = (v: unknown, lo: number, hi: number): v is number =>
-  typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
-const PPM = 1_000_000;
-const SEED_MAX = 4_294_967_295;
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/**
- * Shape and limits from "Scenario fields" in docs/data_model.md. A stand in until item 11's
- * src/core/validator.ts lands on this branch, which should replace it. Method ids and ParamSpec
- * ranges are not checked, since the server does not load modules.
- */
-export function scenarioIsValid(s: unknown): s is Scenario {
-  if (!isObject(s)) return false;
-  const versions = s["versions"];
-  if (!isObject(versions)) return false;
-  if (!["app", "engine", "plant", "methods"].every((k) => isWhole(versions[k], 0, SEED_MAX))) return false;
-  if (!isWhole(s["schema"], 0, SEED_MAX)) return false;
-  if (typeof s["label"] !== "string" || s["label"].length > 60) return false;
-  if (typeof s["method"] !== "string" || s["method"].length < 1 || s["method"].length > 40) return false;
-  if (!isObject(s["params"])) return false;
-  for (const value of Object.values(s["params"])) {
-    const list = Array.isArray(value) ? (value as unknown[]) : [value];
-    if (!list.every((n) => isWhole(n, 0, PPM))) return false;
-  }
-  const line = s["lineLength"];
-  if (!isWhole(line, 1, 10)) return false;
-  if (s["mode"] !== "slide" && s["mode"] !== "batch") return false;
-  if (s["handOff"] !== "literal" && s["handOff"] !== "none") return false;
-  if (!isWhole(s["handPlaySeed"], 0, SEED_MAX) || !isWhole(s["decisionSeed"], 0, SEED_MAX)) return false;
-
-  const stations = s["stations"];
-  if (!Array.isArray(stations) || stations.length !== line) return false;
-  for (const st of stations as unknown[]) {
-    if (!isObject(st)) return false;
-    if (!isWhole(st["successPpm"], 0, PPM) || !isWhole(st["k"], 1, 20)) return false;
-    if (!isWhole(st["breakdownStartPpm"], 0, PPM) || !isWhole(st["breakdownLengthRounds"], 0, 100_000)) return false;
-  }
-  const windows = s["breakdownWindows"];
-  if (!Array.isArray(windows)) return false;
-  for (const w of windows as unknown[]) {
-    if (!isObject(w) || !isWhole(w["station"], 1, line) || !isWhole(w["fromRound"], 1, 100_000) || !isWhole(w["rounds"], 0, 100_000)) return false;
-  }
-  const err = s["capacityError"];
-  if (err !== null) {
-    if (!isObject(err) || !isWhole(err["lowPpm"], 0, PPM) || !isWhole(err["highPpm"], 0, PPM)) return false;
-    if (err["lowPpm"] > err["highPpm"]) return false;
-  }
-  if (!isWhole(s["planCapacityPpm"], 0, PPM)) return false;
-  const orders = s["orders"];
-  if (!isObject(orders) || !["none", "steady", "random"].includes(String(orders["pattern"])) || !isWhole(orders["ratePpm"], 0, PPM)) return false;
-  if (s["releasePacing"] !== "even" && s["releasePacing"] !== "random") return false;
-  const horizon = s["horizon"];
-  if (!isWhole(horizon, 1, 100_000) || !isWhole(s["warmUp"], 0, horizon - 1)) return false;
-  if (!isWhole(s["replications"], 1, 10_000) || !isWhole(s["guidedRounds"], 0, 20)) return false;
-  return s["decision"] === null || isObject(s["decision"]);
-}
+export const MAX_SESSIONS_PER_MONTH = 2;
 
 async function scenarioFrom(body: Record<string, unknown>, deps: Deps): Promise<Scenario> {
   const hasCode = typeof body["scenarioCode"] === "string";
@@ -73,35 +19,50 @@ async function scenarioFrom(body: Record<string, unknown>, deps: Deps): Promise<
     if (found?.kind !== "scenario") throw new Refusal("code_not_active");
     settings = JSON.parse(found.settings);
   }
-  if (!scenarioIsValid(settings)) throw new Refusal("invalid_settings");
+  if (!scenarioIsValid(settings) || !isRoomScenario(settings)) throw new Refusal("invalid_settings");
   return settings;
 }
 
+/**
+ * One batch: the session row goes in only while rooms are on and this month has a slot left, and
+ * the slot is spent only if the session went in. A failed create spends nothing.
+ */
 export async function createSession(request: Request, deps: Deps): Promise<Response> {
   requireInstructor(request, deps);
   const scenario = await scenarioFrom(await readBody(request), deps);
   await requireRoomsOn(deps.db);
   const now = deps.now();
-  await takeSessionSlot(deps.db, now);
-
+  const month = centralMonth(now);
   const id = crypto.randomUUID();
   const adminToken = newToken();
   const expiresAt = next3amCentral(now);
   // Attempts count from 1, since the plant key keeps attempt 0 for hand play.
   const seeds = JSON.stringify({ "1": deps.newSeed() });
   const phase = scenario.guidedRounds > 0 ? "guided" : "decision";
-  // last_activity_at starts at 0, since creating a session is not activity and must not earn an extra night.
+  const slotFree = `EXISTS (SELECT 1 FROM settings WHERE id = 1 AND rooms_on = 1 AND (count_month <> ? OR session_count < ?))`;
+  const made = "EXISTS (SELECT 1 FROM sessions WHERE id = ?)";
   for (let tries = 0; ; tries++) {
     const classCode = deps.newCode();
     try {
-      await deps.db.writeAll([
+      const results = await deps.db.writeAll([
         {
+          // last_activity_at starts at 0, since creating a session is not activity and must not earn an extra night.
           sql: `INSERT INTO sessions (id, class_code, scenario_copy, attempt_seeds, versions, admin_token_hash, guided_rounds, phase, last_activity_at, created_at, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          args: [id, classCode, JSON.stringify(scenario), seeds, JSON.stringify(scenario.versions), hashToken(adminToken), scenario.guidedRounds, phase, 0, now, expiresAt],
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ? WHERE ${slotFree}`,
+          args: [id, classCode, JSON.stringify(scenario), seeds, JSON.stringify(scenario.versions), hashToken(adminToken), scenario.guidedRounds, phase, now, expiresAt, month, MAX_SESSIONS_PER_MONTH],
         },
-        { sql: "INSERT INTO codes (code, kind, target_id, expires_at) VALUES (?, 'class', ?, NULL)", args: [classCode, id] },
+        { sql: `INSERT INTO codes (code, kind, target_id, expires_at) SELECT ?, 'class', ?, NULL WHERE ${made}`, args: [classCode, id, id] },
+        {
+          sql: `UPDATE settings SET session_count = CASE WHEN count_month = ? THEN session_count + 1 ELSE 1 END, count_month = ?
+                WHERE id = 1 AND ${made}`,
+          args: [month, month, id],
+        },
+        { sql: "SELECT 1 FROM sessions WHERE id = ?", args: [id] },
       ]);
+      if ((results[3] ?? []).length === 0) {
+        await requireRoomsOn(deps.db);
+        throw new Refusal("session_limit_reached");
+      }
       return reply({ sessionId: id, classCode, adminLink: `/#admin=${adminToken}`, expiresAt });
     } catch (error) {
       if (!isUniqueViolation(error) || tries >= 4) throw error;
@@ -112,14 +73,26 @@ export async function createSession(request: Request, deps: Deps): Promise<Respo
 /**
  * "End session": chat goes and names clear at once, and member rows stay till the nightly clear,
  * so each member's next poll returns the `ended` phase and not invalid_token. Every group's version
- * moves, so that poll is not a short reply. For the admin/manage route, which item 32 adds.
+ * moves, so that poll is not a short reply. A session already past its stored expiry and living on
+ * its read extension keeps that extension, since an ended session is never extended again, so it
+ * still answers `ended`. Otherwise the stored expiry stands and the next nightly clear takes it.
+ * For the admin/manage route, which item 32 adds.
  */
-export async function endSession(db: Db, sessionId: string): Promise<void> {
+export async function endSession(db: Db, sessionId: string, now: number): Promise<void> {
+  const row = (await db.read("SELECT phase, expires_at, last_activity_at, created_at FROM sessions WHERE id = ?", [sessionId]))[0];
+  if (!row) return;
+  const stored = Number(row["expires_at"]);
+  const keep = stored > now ? stored : effectiveExpiry({
+    phase: String(row["phase"]),
+    expires_at: Number(row["expires_at"]),
+    last_activity_at: Number(row["last_activity_at"]),
+    created_at: Number(row["created_at"]),
+  });
   const inSession = "group_id IN (SELECT id FROM groups WHERE session_id = ?)";
   await db.writeAll([
     { sql: `DELETE FROM chat_messages WHERE ${inSession}`, args: [sessionId] },
     { sql: `UPDATE members SET nickname = '' WHERE ${inSession}`, args: [sessionId] },
     { sql: "UPDATE groups SET version = version + 1 WHERE session_id = ?", args: [sessionId] },
-    { sql: "UPDATE sessions SET phase = 'ended', version = version + 1 WHERE id = ?", args: [sessionId] },
+    { sql: "UPDATE sessions SET phase = 'ended', version = version + 1, expires_at = ? WHERE id = ?", args: [keep, sessionId] },
   ]);
 }

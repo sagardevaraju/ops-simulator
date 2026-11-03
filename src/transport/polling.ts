@@ -3,37 +3,40 @@
  * The poll loop at the bottom holds the intervals, stop rules and backoff from "Polling and free
  * limits", and asks nothing of the page except what its environment object provides.
  */
-import type { Action, Scenario, Versions } from "../core/types";
+import type { Action, Scenario, Versions } from "../core/types.js";
 import {
-  isCodeFormat, normalizeCode,
-  type AdminCommand, type ErrorCode, type GroupSummary, type Joined, type JoinResponse, type LookupResult, type PollUpdate,
+  isCodeFormat, newPlayerToken, normalizeCode,
+  type AdminCommand, type ErrorCode, type GroupSummary, type Joined, type JoinRequest, type JoinResponse, type LookupResult, type PollUpdate,
   type Result, type Revealed, type SavedResult, type SessionCreated, type Since, type Transport,
-} from "./transport";
+} from "./transport.js";
 
-export type TokenStore = { get(): string | null; set(token: string | null): void };
+/** The player token and the code it was made for, so a retry or a reload of that code finds the same seat. */
+export type HeldSeat = { token: string; code: string };
+export type TokenStore = { get(): HeldSeat | null; set(seat: HeldSeat | null): void };
 
 export function memoryTokenStore(): TokenStore {
-  let token: string | null = null;
-  return { get: () => token, set: (t) => { token = t; } };
+  let held: HeldSeat | null = null;
+  return { get: () => held, set: (seat) => { held = seat; } };
 }
 
-/** "Player tokens last as long as the session, kept in the browser's local storage." */
-export function browserTokenStore(key = "ops.playerToken"): TokenStore {
+/** "Player tokens last as long as the session, kept in the browser's local storage." Every tab shares it. */
+export function browserTokenStore(key = "ops.playerSeat"): TokenStore {
   const fallback = memoryTokenStore();
   return {
     get() {
       try {
-        return localStorage.getItem(key);
+        const raw = localStorage.getItem(key);
+        return raw ? (JSON.parse(raw) as HeldSeat) : null;
       } catch {
         return fallback.get();
       }
     },
-    set(token) {
+    set(seat) {
       try {
-        if (token === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, token);
+        if (seat === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(seat));
       } catch {
-        fallback.set(token);
+        fallback.set(seat);
       }
     },
   };
@@ -87,7 +90,7 @@ export class PollingTransport implements Transport {
   }
 
   private player(): Credential {
-    return { bearer: this.tokens.get() };
+    return { bearer: this.tokens.get()?.token ?? null };
   }
 
   private async done(result: Promise<Result<unknown>>): Promise<Result<void>> {
@@ -112,11 +115,16 @@ export class PollingTransport implements Transport {
   async join(code: string, nickname: string): Promise<Result<Joined>> {
     const normal = normalizeCode(code);
     if (!isCodeFormat(normal)) return { ok: false, code: "wrong_format" };
-    const result = await this.send<JoinResponse>("POST", "join", { code: normal, nickname, versions: this.versions }, {});
+    // Kept before sending, so a lost reply or a reload sends the same token and gets the same seat.
+    const held = this.tokens.get();
+    const playerToken = held?.code === normal ? held.token : newPlayerToken();
+    this.tokens.set({ token: playerToken, code: normal });
+    const request: JoinRequest = { code: normal, nickname, versions: this.versions, playerToken };
+    const result = await this.send<JoinResponse>("POST", "join", request, {});
     if (!result.ok) return result;
-    const { playerToken, ...joined } = result.value;
-    this.tokens.set(playerToken);
-    return { ok: true, value: joined };
+    const joined: Partial<JoinResponse> = { ...result.value };
+    delete joined.playerToken;
+    return { ok: true, value: joined as Joined };
   }
 
   async leave(): Promise<Result<void>> {
@@ -189,9 +197,12 @@ export const POLL_MAX_BACKOFF_MS = 30_000;
 export const POLL_IDLE_LIMIT_MS = 10 * 60_000;
 export const FAILURES_BEFORE_UNAVAILABLE = 3;
 
-/** Codes that mean polling cannot help, so it stops for good. */
+/**
+ * Codes that mean polling cannot help, so it stops for good. session_ended is not one: a poll
+ * answers until the session expires, and the ended phase itself stops the loop.
+ */
 const STOPPING_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
-  "session_ended", "token_expired", "invalid_token", "missing_token", "invalid_admin_token", "removed_from_group", "wrong_group",
+  "token_expired", "invalid_token", "missing_token", "invalid_admin_token", "removed_from_group", "wrong_group",
 ]);
 
 export type PollEnvironment = {
@@ -227,6 +238,8 @@ export type PollLoopOptions = {
   /** After 3 failed polls in a row: rooms are unavailable and the game is safe on this device. */
   onUnavailable?(): void;
   onRecovered?(): void;
+  /** onUpdate threw. Polling carries on. */
+  onUpdateError?(error: unknown): void;
   environment?: PollEnvironment;
 };
 
@@ -279,8 +292,14 @@ export function createPollLoop(options: PollLoopOptions): PollLoop {
         since.version = result.value.version;
         since.seq = result.value.actions.at(-1)?.seq ?? since.seq;
         since.chatId = result.value.chat.at(-1)?.id ?? since.chatId;
-        options.onUpdate(result.value);
+        try {
+          options.onUpdate(result.value);
+        } catch (error) {
+          // A screen's bug must not stop the game's sync.
+          options.onUpdateError?.(error);
+        }
         if (result.value.phase === "ended") return stopForGood("ended");
+        if (result.value.more) return schedule(0);
       }
       schedule(interval());
       return;

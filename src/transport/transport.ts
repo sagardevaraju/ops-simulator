@@ -3,7 +3,7 @@
  * and the few pure rules both the server and the local fake must apply the same way.
  * The server imports from here. Nothing here imports the server, and nothing touches the DOM.
  */
-import type { Action, ActionBody, Scenario, Summary, Versions } from "../core/types";
+import type { Action, ActionBody, Scenario, Summary, Versions } from "../core/types.js";
 
 export type ServerErrorCode =
   | "invalid_request" | "invalid_settings"
@@ -37,6 +37,8 @@ export type Joined = {
 };
 /** What the join route sends. The transport keeps the token and hands the screens a Joined. */
 export type JoinResponse = Joined & { playerToken: string };
+/** The join request. playerToken is made by the client, so a retry or a reload finds the same seat. */
+export type JoinRequest = { code: string; nickname: string; versions: Versions; playerToken: string };
 
 export type ChatMessage = { id: number; seat: number | null; nickname: string; text: string; createdAt: number };
 export type GroupDecision = { groupNumber: number; method: string; value: number; prediction: number[] };
@@ -47,7 +49,10 @@ export type PollUpdate =
   | { changed: false }
   | {
       changed: true;
+      /** When more is true, this is the version asked about, so the next poll fetches the rest. */
       version: number;
+      /** True when more actions or chat wait beyond this page. */
+      more: boolean;
       actions: Action[];
       chat: ChatMessage[];
       phase: Phase;
@@ -124,12 +129,86 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   seed_out_of_range: "That seed is out of range.",
 };
 
+const isWhole = (v: unknown, lo: number, hi: number): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
+const PPM = 1_000_000;
+const SEED_MAX = 4_294_967_295;
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Shape and limits from "Scenario fields" in docs/data_model.md, run by the server and the local
+ * fake alike. A stand in until item 11's src/core/validator.ts lands, which should replace it.
+ * Method ids and ParamSpec ranges are not checked, since the server does not load modules.
+ */
+export function scenarioIsValid(s: unknown): s is Scenario {
+  if (!isObject(s)) return false;
+  const versions = s["versions"];
+  if (!isObject(versions)) return false;
+  if (!["app", "engine", "plant", "methods"].every((k) => isWhole(versions[k], 0, SEED_MAX))) return false;
+  if (!isWhole(s["schema"], 0, SEED_MAX)) return false;
+  if (typeof s["label"] !== "string" || s["label"].length > 60) return false;
+  if (typeof s["method"] !== "string" || s["method"].length < 1 || s["method"].length > 40) return false;
+  if (!isObject(s["params"])) return false;
+  for (const value of Object.values(s["params"])) {
+    const list = Array.isArray(value) ? (value as unknown[]) : [value];
+    if (!list.every((n) => isWhole(n, 0, PPM))) return false;
+  }
+  const line = s["lineLength"];
+  if (!isWhole(line, 1, 10)) return false;
+  if (s["mode"] !== "slide" && s["mode"] !== "batch") return false;
+  if (s["handOff"] !== "literal" && s["handOff"] !== "none") return false;
+  if (!isWhole(s["handPlaySeed"], 0, SEED_MAX) || !isWhole(s["decisionSeed"], 0, SEED_MAX)) return false;
+
+  const stations = s["stations"];
+  if (!Array.isArray(stations) || stations.length !== line) return false;
+  for (const st of stations as unknown[]) {
+    if (!isObject(st)) return false;
+    if (!isWhole(st["successPpm"], 0, PPM) || !isWhole(st["k"], 1, 20)) return false;
+    if (!isWhole(st["breakdownStartPpm"], 0, PPM) || !isWhole(st["breakdownLengthRounds"], 0, 100_000)) return false;
+  }
+  const windows = s["breakdownWindows"];
+  if (!Array.isArray(windows)) return false;
+  for (const w of windows as unknown[]) {
+    if (!isObject(w) || !isWhole(w["station"], 1, line) || !isWhole(w["fromRound"], 1, 100_000) || !isWhole(w["rounds"], 0, 100_000)) return false;
+  }
+  const err = s["capacityError"];
+  if (err !== null) {
+    if (!isObject(err) || !isWhole(err["lowPpm"], 0, PPM) || !isWhole(err["highPpm"], 0, PPM)) return false;
+    if (err["lowPpm"] > err["highPpm"]) return false;
+  }
+  if (!isWhole(s["planCapacityPpm"], 0, PPM)) return false;
+  const orders = s["orders"];
+  if (!isObject(orders) || !["none", "steady", "random"].includes(String(orders["pattern"])) || !isWhole(orders["ratePpm"], 0, PPM)) return false;
+  if (s["releasePacing"] !== "even" && s["releasePacing"] !== "random") return false;
+  const horizon = s["horizon"];
+  if (!isWhole(horizon, 1, 100_000) || !isWhole(s["warmUp"], 0, horizon - 1)) return false;
+  if (!isWhole(s["replications"], 1, 10_000) || !isWhole(s["guidedRounds"], 0, 20)) return false;
+  return s["decision"] === null || isObject(s["decision"]);
+}
+
+/** A room plays by hand, so it has exactly 3 stations, as "Scenario fields" says of hand play. */
+export function isRoomScenario(s: Scenario): boolean {
+  return s.lineLength === 3 && s.stations.length === 3;
+}
+
 // Limits from "Polling and free limits" and "Codes and access".
 export const MAX_GROUPS_PER_SESSION = 30;
 export const SEATS_PER_GROUP = 3;
 export const MAX_NICKNAME_LENGTH = 24; // Inferred, the specs give no limit.
 export const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const CODE_LENGTH = 6;
+/** Play, meaning joins and actions, is limited to 90 minutes from creation. Polls keep answering until the session expires. */
+export const PLAY_LIMIT_MS = 90 * 60_000;
+/**
+ * Inferred. A guided round is about 6 actions per station, so about 20 for 3 stations. 90 minutes
+ * at one round every 30 seconds is 180 rounds, or about 3,600 actions. 5,000 leaves room.
+ */
+export const MAX_ACTIONS_PER_GROUP = 5_000;
+/** Bounds join and leave churn: every seat filled 4 times over (inferred). */
+export const MAX_MEMBER_ROWS_PER_GROUP = 12;
+/** One poll returns at most this many actions or chat messages, and says when more wait. */
+export const POLL_PAGE_ACTIONS = 500;
+export const POLL_PAGE_CHAT = 200;
 
 export function normalizeCode(code: string): string {
   return code.trim().toUpperCase();
@@ -147,11 +226,48 @@ export function cleanNickname(raw: unknown): string | null {
   return name.length >= 1 && name.length <= MAX_NICKNAME_LENGTH ? name : null;
 }
 
+/**
+ * A client made player token, at least 128 random bits in base64url. The client sends it with a
+ * join so a retry after a lost reply, or a reload, finds the same seat.
+ */
+export function newPlayerToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let text = "";
+  for (const b of bytes) text += String.fromCharCode(b);
+  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function isPlayerToken(raw: unknown): raw is string {
+  return typeof raw === "string" && /^[A-Za-z0-9_-]{22,128}$/.test(raw);
+}
+
 /** "Stations are assigned by player count": 1 player has all three, 2 split 1 and 2 from 3, 3 take one each. */
 export function dealStations(seats: readonly number[]): Map<number, number[]> {
   const sorted = [...seats].sort((a, b) => a - b);
   const hands = sorted.length === 1 ? [[1, 2, 3]] : sorted.length === 2 ? [[1, 2], [3]] : [[1], [2], [3]];
   return new Map(sorted.map((seat, i) => [seat, hands[i] ?? []]));
+}
+
+/**
+ * The newcomer's stations, and everyone's after they join. Stations are dealt again by player
+ * count only while the current hands are still the default deal. Once the admin has reassigned,
+ * everyone keeps their stations and the newcomer gets only stations nobody holds.
+ */
+export function stationsAfterJoin(current: ReadonlyMap<number, readonly number[]>, seat: number): Map<number, number[]> {
+  const seats = [...current.keys()];
+  const deal = dealStations(seats);
+  const untouched = seats.every((s) => JSON.stringify(current.get(s)) === JSON.stringify(deal.get(s)));
+  if (untouched) return dealStations([...seats, seat]);
+  const held = new Set([...current.values()].flat());
+  const next = new Map([...current].map(([s, st]) => [s, [...st]]));
+  next.set(seat, [1, 2, 3].filter((st) => !held.has(st)));
+  return next;
+}
+
+/** True when two sends of one action id carry the same action. */
+export function sameAction(a: Action, b: Action): boolean {
+  const canonical = (x: Action) => JSON.stringify(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]]));
+  return canonical(a) === canonical(b);
 }
 
 export function sameVersions(a: Versions, b: unknown): boolean {

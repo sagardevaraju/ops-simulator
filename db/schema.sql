@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS groups (
   summary TEXT,
   last_seq INTEGER NOT NULL DEFAULT 0,
   last_hash INTEGER,
-  flagged INTEGER NOT NULL DEFAULT 0,
+  -- The seat whose action carried the out of sync flag, or 0. Clears when that seat sends a clean action.
+  flagged INTEGER NOT NULL DEFAULT 0 CHECK (flagged BETWEEN 0 AND 3),
   locked INTEGER NOT NULL DEFAULT 0,
   last_activity_at INTEGER NOT NULL
 );
@@ -133,9 +134,12 @@ CREATE TABLE IF NOT EXISTS clearing_runs (
 );
 CREATE INDEX IF NOT EXISTS clearing_runs_ran_at ON clearing_runs (ran_at);
 
+-- Counters by hashed address. lookup and join count failed guesses in one minute windows.
+-- class_join counts every class code join an address makes in one session, keyed by address
+-- and session together, with window_start 0.
 CREATE TABLE IF NOT EXISTS failed_lookups (
   address_hash TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('lookup', 'join')),
+  kind TEXT NOT NULL CHECK (kind IN ('lookup', 'join', 'class_join')),
   window_start INTEGER NOT NULL,
   count INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,

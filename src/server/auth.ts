@@ -1,13 +1,13 @@
 /** Token hashing and credential checks. The server takes group and role only from a token. Server only. */
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { isExpired, type Db } from "./db";
-import { Refusal, type Deps } from "./http";
-import type { Versions } from "../core/types";
-import type { Phase } from "../transport/transport";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { isExpired, type Db } from "./db.js";
+import { Refusal, type Deps } from "./http.js";
+import type { Versions } from "../core/types.js";
+import type { Phase } from "../transport/transport.js";
 
 export const ADMIN_COOKIE = "admin_token";
 
-/** 256 random bits, above the design's floor of 128. */
+/** 256 random bits, above the design's floor of 128. Clients make their own with newPlayerToken. */
 export function newToken(): string {
   return randomBytes(32).toString("base64url");
 }
@@ -42,11 +42,6 @@ export function requireInstructor(request: Request, deps: Deps): void {
   if (!secretMatches(given, deps.instructorCode)) throw new Refusal("invalid_instructor_code");
 }
 
-/** A rate limit address. Keyed, since a plain hash of a 32 bit address can be reversed. */
-export function hashAddress(address: string, deps: Deps): string {
-  return createHmac("sha256", deps.instructorCode).update(address).digest("hex");
-}
-
 /** Every session field a player route may see. attempt_seeds is left out on purpose, and only reveal in poll reads it. */
 export type SessionView = {
   session_id: string;
@@ -67,6 +62,8 @@ export type PlayerView = SessionView & {
   version: number;
   last_seq: number;
   summary: string | null;
+  last_hash: number | null;
+  flagged: number;
 };
 
 const SESSION_COLUMNS =
@@ -88,7 +85,7 @@ function toSessionView(row: Record<string, unknown>): SessionView {
 /** The one statement a poll reads: 3 indexed rows, by token hash then by key. */
 const PLAYER_SQL = `
   SELECT m.id AS member_id, m.seat, m.stations, m.left_at,
-         g.id AS group_id, g.version, g.last_seq, g.summary, ${SESSION_COLUMNS}
+         g.id AS group_id, g.version, g.last_seq, g.summary, g.last_hash, g.flagged, ${SESSION_COLUMNS}
   FROM members m
   JOIN groups g ON g.id = m.group_id
   JOIN sessions s ON s.id = g.session_id
@@ -107,6 +104,8 @@ export async function findPlayer(db: Db, token: string): Promise<PlayerView | nu
     version: Number(row["version"]),
     last_seq: Number(row["last_seq"]),
     summary: row["summary"] === null ? null : String(row["summary"]),
+    last_hash: row["last_hash"] === null ? null : Number(row["last_hash"]),
+    flagged: Number(row["flagged"]),
   };
 }
 

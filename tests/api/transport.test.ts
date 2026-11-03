@@ -5,11 +5,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { endSession } from "../../src/server/routes/session";
-import type { Action, Scenario } from "../../src/core/types";
+import type { Action, Scenario, Versions } from "../../src/core/types";
 import { LocalFakeWorld } from "../../src/transport/localFake";
 import {
   createPollLoop, memoryTokenStore, PollingTransport, POLL_ACTIVE_MS, POLL_IDLE_LIMIT_MS, POLL_MAX_BACKOFF_MS, POLL_WAITING_MS,
-  type PollEnvironment,
+  type PollEnvironment, type TokenStore,
 } from "../../src/transport/polling";
 import { ERROR_MESSAGES, type ErrorCode, type Joined, type PollUpdate, type Result, type ServerErrorCode, type Since, type Transport } from "../../src/transport/transport";
 import { ERROR_STATUS } from "../../src/server/http";
@@ -17,14 +17,18 @@ import { INSTRUCTOR_CODE, makeHarness, MINUTE, scenario, START_TIME, VERSIONS, t
 
 /** What the suite needs from a world, beyond what a Transport can do by itself. */
 type World = {
-  client(): Transport;
+  /** One tab. Tabs given the same browser share a token, and a client may run other versions. */
+  client(options?: { browser?: TokenStore; versions?: Versions }): Transport;
+  browser(): TokenStore;
+  /** The next reply is lost after the server has done the work. */
+  loseNextReply(): void;
   lockGroup(groupId: string): Promise<void>;
   endSession(sessionId: string): Promise<void>;
   expireSession(sessionId: string): Promise<void>;
   setPhase(sessionId: string, phase: string): Promise<void>;
   roomsOff(): Promise<void>;
   addScenario(code: string, settings: Scenario): Promise<void>;
-  commit(groupId: string, sessionId: string): Promise<void>;
+  commit(groupId: string, sessionId: string, attempt?: number): Promise<void>;
   /** Starts attempt 2 and reveals attempt 1. Returns the seed for each. */
   revealFirstAttempt(sessionId: string): Promise<{ first: number; second: number }>;
   advance(ms: number): void;
@@ -35,10 +39,24 @@ async function polling(): Promise<World> {
   const h: Harness = await makeHarness();
   const fields = async (sessionId: string) =>
     JSON.parse(String((await h.db.read("SELECT attempt_seeds FROM sessions WHERE id = ?", [sessionId]))[0]?.["attempt_seeds"])) as Record<string, number>;
+  let devices = 0;
+  let lose = false;
   return {
-    client: () => new PollingTransport({ versions: VERSIONS, fetchFn: h.fetch, tokens: memoryTokenStore() }),
+    // Each client is its own device on its own address, as phones on a class network would be.
+    client: (options = {}) => {
+      const through = h.fetchFrom(`192.0.2.${String(devices++)}`);
+      const fetchFn: typeof fetch = async (input, init) => {
+        const response = await through(input, init);
+        if (!lose) return response;
+        lose = false;
+        throw new Error("reply lost");
+      };
+      return new PollingTransport({ versions: options.versions ?? VERSIONS, fetchFn, tokens: options.browser ?? memoryTokenStore() });
+    },
+    browser: () => memoryTokenStore(),
+    loseNextReply: () => void (lose = true),
     lockGroup: async (id) => void (await h.db.write("UPDATE groups SET locked = 1 WHERE id = ?", [id])),
-    endSession: (id) => endSession(h.db, id),
+    endSession: (id) => endSession(h.db, id, h.time.now),
     expireSession: async (id) => void (await h.db.write("UPDATE sessions SET expires_at = ?, last_activity_at = 0 WHERE id = ?", [h.time.now, id])),
     setPhase: async (id, phase) =>
       void (await h.db.writeAll([
@@ -51,8 +69,8 @@ async function polling(): Promise<World> {
         { sql: "INSERT INTO scenarios (code, settings, versions, keep, created_at) VALUES (?, ?, '{}', 1, 0)", args: [code, JSON.stringify(settings)] },
         { sql: "INSERT INTO codes (code, kind, target_id) VALUES (?, 'scenario', ?)", args: [code, code] },
       ])),
-    commit: async (groupId, sessionId) =>
-      void (await h.db.write("INSERT INTO decisions (group_id, attempt, session_id, method, value, prediction, created_at) VALUES (?, 1, ?, 'conwip', 5, '[1]', 0)", [groupId, sessionId])),
+    commit: async (groupId, sessionId, attempt = 1) =>
+      void (await h.db.write("INSERT INTO decisions (group_id, attempt, session_id, method, value, prediction, created_at) VALUES (?, ?, ?, 'conwip', ?, '[1]', 0)", [groupId, attempt, sessionId, 4 + attempt])),
     async revealFirstAttempt(id) {
       const seeds = { first: 111, second: 222 };
       await h.db.writeAll([
@@ -69,16 +87,18 @@ async function polling(): Promise<World> {
 
 function fake(): World {
   const time = { now: START_TIME };
-  const world = new LocalFakeWorld({ instructorCode: INSTRUCTOR_CODE, versions: VERSIONS, now: () => time.now });
+  const world = new LocalFakeWorld({ instructorCode: INSTRUCTOR_CODE, now: () => time.now });
   return {
-    client: () => world.client(),
+    client: (options = {}) => world.client({ versions: options.versions ?? VERSIONS, ...(options.browser ? { tokens: options.browser } : {}) }),
+    browser: () => world.browser(),
+    loseNextReply: () => world.injectFault("lost_reply"),
     lockGroup: async (id) => world.lockGroup(id),
     endSession: async (id) => world.endSession(id),
     expireSession: async (id) => world.expireSession(id),
     setPhase: async (id, phase) => world.setPhase(id, phase as "decision"),
     roomsOff: async () => void (world.roomsOn = false),
     addScenario: async (code, settings) => void world.scenarios.set(code, settings),
-    commit: async (groupId) => world.recordCommit(groupId, 1, { method: "conwip", value: 5, prediction: [1] }),
+    commit: async (groupId, _sessionId, attempt = 1) => world.recordCommit(groupId, attempt, { method: "conwip", value: 4 + attempt, prediction: [1] }),
     async revealFirstAttempt(id) {
       world.startAttempt(id, 2);
       const session = world.sessions.get(id);
@@ -243,6 +263,7 @@ describe.each([
     expect(update).toEqual({
       changed: true,
       version,
+      more: false,
       actions: [sent],
       chat: [],
       phase: "guided",
@@ -271,10 +292,75 @@ describe.each([
     expect(await ada.sendAction(action(1))).toEqual(refused("token_expired"));
   });
 
-  it("stops polling at 90 minutes", async () => {
-    const { ada, adaJoined } = await start();
+  it("stops play at 90 minutes, and keeps answering polls", async () => {
+    const { session, ada, adaJoined } = await start();
     world.advance(90 * MINUTE);
-    expect(await ada.poll(sinceStart(adaJoined))).toEqual(refused("session_ended"));
+    expect(await ada.sendAction(action(1))).toEqual(refused("session_ended"));
+    expect(await world.client().join(session.classCode, "Late")).toEqual(refused("session_ended"));
+    expect((await ada.poll(sinceStart(adaJoined))).ok).toBe(true);
+  });
+
+  it("refuses a missing decision field and bad numbers in settings", async () => {
+    const noDecision: Partial<Scenario> = scenario();
+    delete noDecision.decision;
+    expect(await teacher.createSession(INSTRUCTOR_CODE, { settings: noDecision as Scenario })).toEqual(refused("invalid_settings"));
+    expect(await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario({ horizon: 1.5 }) })).toEqual(refused("invalid_settings"));
+    expect(await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario({ lineLength: 5 }) })).toEqual(refused("invalid_settings"));
+  });
+
+  it("two tabs of one browser share a token, so the second tab joins as the same player", async () => {
+    const { session } = await start();
+    const browser = world.browser();
+    const first = value(await world.client({ browser }).join(session.classCode, "Bo"));
+    const secondTab = world.client({ browser });
+    const second = value(await secondTab.join(session.classCode, "Bo"));
+    expect(second).toEqual(first);
+    expect((await secondTab.sendAction(action(1))).ok).toBe(true);
+  });
+
+  it("a join whose reply was lost is retried into the same seat", async () => {
+    const { adaJoined } = await start();
+    const bo = world.client();
+    world.loseNextReply();
+    expect(await bo.join(adaJoined.groupCode, "Bo")).toEqual(refused("server_unreachable"));
+    const retried = value(await bo.join(adaJoined.groupCode, "Bo"));
+    expect(retried.seat).toBe(2);
+    const cy = value(await world.client().join(adaJoined.groupCode, "Cy"));
+    expect(cy.seat).toBe(3);
+  });
+
+  it("an action whose reply was lost is answered the same on retry", async () => {
+    const { ada } = await start();
+    const sent = action(1);
+    world.loseNextReply();
+    expect(await ada.sendAction(sent)).toEqual(refused("server_unreachable"));
+    expect(value(await ada.sendAction(sent)).seq).toBe(1);
+    expect(await ada.sendAction({ ...sent, hash: 1 })).toEqual(refused("sequence_conflict"));
+  });
+
+  it("what comes back is a copy, as over a network, so changing it changes nothing held", async () => {
+    const { session, ada, adaJoined } = await start();
+    adaJoined.scenario.label = "changed by a screen";
+    adaJoined.stations.push(9);
+    const update = value(await ada.poll(sinceStart(adaJoined)));
+    expect(update.changed && update.members[0]?.stations).toEqual([1, 2, 3]);
+    const again = value(await ada.join(session.classCode, "Ada")); // A reload, so the same seat.
+    expect(again.scenario.label).toBe("Test scenario");
+  });
+
+  it("a client on other versions is refused", async () => {
+    const { session } = await start();
+    const old = world.client({ versions: { ...VERSIONS, engine: 0 } });
+    expect(await old.join(session.classCode, "Old")).toEqual(refused("wrong_version"));
+  });
+
+  it("a reveal shows only that attempt's decisions", async () => {
+    const { session, ada, adaJoined } = await start();
+    await world.commit(adaJoined.groupId, session.sessionId, 1);
+    await world.commit(adaJoined.groupId, session.sessionId, 2);
+    await world.revealFirstAttempt(session.sessionId);
+    const update = value(await ada.poll(sinceStart(adaJoined)));
+    expect(update.changed && update.revealed?.decisions).toEqual([{ groupNumber: 1, method: "conwip", value: 5, prediction: [1] }]);
   });
 
   it("reveals only the revealed attempt's seed", async () => {
@@ -346,7 +432,7 @@ describe("polling.ts, what only it can do", () => {
   it("the token goes in the Authorization header and stays out of the URL", async () => {
     const seen: { url: string; auth: string | null }[] = [];
     const store = memoryTokenStore();
-    store.set("secret_token");
+    store.set({ token: "secret_token", code: "ABCDE2" });
     const t = new PollingTransport({
       versions: VERSIONS,
       tokens: store,
@@ -357,6 +443,39 @@ describe("polling.ts, what only it can do", () => {
     });
     await t.poll({ groupId: "g", version: 1, seq: 2, chatId: 3 });
     expect(seen).toEqual([{ url: "/api/poll?groupId=g&version=1&seq=2&chatId=3", auth: "Bearer secret_token" }]);
+  });
+});
+
+describe("localFake.ts faults for tests", () => {
+  it("can fail the next calls with a server failure or a rate limit, doing no work", async () => {
+    const world = new LocalFakeWorld({ instructorCode: INSTRUCTOR_CODE, now: () => START_TIME });
+    const client = world.client({ versions: VERSIONS });
+    world.injectFault("server_failure", "rate_limited");
+    expect(await client.createSession(INSTRUCTOR_CODE, { settings: scenario() })).toEqual(refused("server_unreachable"));
+    expect(await client.createSession(INSTRUCTOR_CODE, { settings: scenario() })).toEqual({ ok: false, code: "rate_limited", retryAfterMs: 1_000 });
+    expect(world.sessions.size).toBe(0);
+    expect((await client.createSession(INSTRUCTOR_CODE, { settings: scenario() })).ok).toBe(true);
+  });
+});
+
+describe("polling.ts sends what the server pins", () => {
+  it("sends its versions and its own player token with a join", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const t = new PollingTransport({
+      versions: VERSIONS,
+      tokens: memoryTokenStore(),
+      fetchFn: async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return Response.json({ code: "group_full" }, { status: 409 });
+      },
+    });
+    await t.join("abcde2", "Ada");
+    await t.join("ABCDE2", "Ada");
+    expect(bodies[0]).toMatchObject({ code: "ABCDE2", versions: VERSIONS });
+    expect(String(bodies[0]?.["playerToken"])).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(bodies[1]?.["playerToken"]).toBe(bodies[0]?.["playerToken"]);
+    await t.join("FGHJK2", "Ada");
+    expect(bodies[2]?.["playerToken"]).not.toBe(bodies[0]?.["playerToken"]);
   });
 });
 
@@ -453,7 +572,7 @@ describe("the poll loop", () => {
     const action1 = { seq: 4 } as Action;
     const chat1 = { id: 8, seat: 1, nickname: "A", text: "x", createdAt: 0 };
     const answers: Result<PollUpdate>[] = [
-      { ok: true, value: { changed: true, version: 6, actions: [action1], chat: [chat1], phase: "guided", attempt: 1, members: [], revealed: null } },
+      { ok: true, value: { changed: true, version: 6, more: false, actions: [action1], chat: [chat1], phase: "guided", attempt: 1, members: [], revealed: null } },
       unchanged,
     ];
     const { env, loop, seen } = loopWith(() => answers.shift() ?? unchanged);
@@ -525,7 +644,7 @@ describe("the poll loop", () => {
   it("stops for good when the session ends", async () => {
     const { env, loop, seen } = loopWith(() => ({
       ok: true,
-      value: { changed: true, version: 2, actions: [], chat: [], phase: "ended", attempt: 1, members: [], revealed: null },
+      value: { changed: true, version: 2, more: false, actions: [], chat: [], phase: "ended", attempt: 1, members: [], revealed: null },
     }));
     loop.start();
     await flush();
@@ -537,7 +656,49 @@ describe("the poll loop", () => {
     expect(seen.polls).toHaveLength(1);
   });
 
-  it.each(["session_ended", "token_expired", "invalid_token", "removed_from_group", "wrong_group"] as const)("stops for good on %s", async (code) => {
+  it("does not stop for good on session_ended, since a poll answers until expiry", async () => {
+    const { env, loop, seen } = loopWith(() => ({ ok: false, code: "session_ended" }));
+    loop.start();
+    await flush();
+    expect(seen.stopped).toEqual([]);
+    expect(env.pending()).toHaveLength(1);
+    loop.stop();
+  });
+
+  it("keeps polling when a screen's update handler throws", async () => {
+    const env = fakeEnvironment();
+    let polls = 0;
+    const errors: unknown[] = [];
+    const loop = createPollLoop({
+      transport: { poll: async () => { polls++; return { ok: true, value: { changed: true, version: polls + 1, more: false, actions: [], chat: [], phase: "guided", attempt: 1, members: [], revealed: null } }; } },
+      since,
+      isActiveTurn: () => false,
+      onUpdate: () => { throw new Error("screen bug"); },
+      onStopped: () => {},
+      onUpdateError: (e) => void errors.push(e),
+      environment: env.environment,
+    });
+    loop.start();
+    await flush();
+    await env.fire();
+    expect(polls).toBe(2);
+    expect(errors).toHaveLength(2);
+    loop.stop();
+  });
+
+  it("asks again at once when more wait", async () => {
+    const answers: Result<PollUpdate>[] = [
+      { ok: true, value: { changed: true, version: 1, more: true, actions: [{ seq: 500 } as Action], chat: [], phase: "guided", attempt: 1, members: [], revealed: null } },
+    ];
+    const { env, loop, seen } = loopWith(() => answers.shift() ?? unchanged);
+    loop.start();
+    await flush();
+    expect(await env.fire()).toBe(0);
+    expect(seen.polls[1]).toMatchObject({ seq: 500, version: 1 });
+    loop.stop();
+  });
+
+  it.each(["token_expired", "invalid_token", "removed_from_group", "wrong_group"] as const)("stops for good on %s", async (code) => {
     const { env, loop, seen } = loopWith(() => ({ ok: false, code }));
     loop.start();
     await flush();

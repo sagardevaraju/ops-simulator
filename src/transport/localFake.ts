@@ -1,36 +1,53 @@
 /**
  * Item 21, the in memory stand in. It has the same interface as polling.ts, and the suite in
- * tests/api/transport.test.ts runs on both. A world holds what the server would, and each
- * client() is one browser with its own token.
+ * tests/api/transport.test.ts runs on both. A world holds what the server would. Each client() is
+ * one tab, and tabs given the same browser() store share a token, as tabs share local storage.
  *
- * Known differences from the server, none reachable by the shared suite: no rate limits, a plain
- * clock in place of the 3 AM expiry and its extension, and a much thinner settings check.
+ * It shares the settings check, the action check, the station deal, the expiry and its extension,
+ * and every limit constant with the server, and it JSON round trips everything in and out.
+ *
+ * Remaining differences from the server:
+ *   1. No address based limits: no failed guess limit and no cap on class code joins per address.
+ *   2. No admin token or cookie. The world's methods stand in for the admin routes.
+ *   3. No nightly clear. Expired sessions stay in memory, unreadable, as rows do when the job fails.
+ *   4. No body size limit, since nothing is sent as bytes.
+ *   5. The session version and the activity throttle are not kept, as nothing reads them yet.
+ *   6. Calls run one at a time, so it cannot show a race between two sends.
  * Routes that later items build answer not_found here too, as they do on the server for now.
  */
-import type { Action, Scenario, Versions } from "../core/types";
+import type { Action, Scenario, Versions } from "../core/types.js";
+import { centralMonth, effectiveExpiry, next3amCentral, type ExpiryFields } from "./expiry.js";
+import type { HeldSeat, TokenStore } from "./polling.js";
+import { memoryTokenStore } from "./polling.js";
 import {
-  actingStation, CODE_ALPHABET, CODE_LENGTH, cleanNickname, dealStations, isCodeFormat, MAX_GROUPS_PER_SESSION, normalizeCode,
-  parseClientAction, phaseAllows, sameVersions, SEATS_PER_GROUP,
-  type ChatMessage, type GroupDecision, type Joined, type LookupResult, type Phase, type PollUpdate, type Result,
-  type ServerErrorCode, type SessionCreated, type Since, type Transport,
-} from "./transport";
+  actingStation, CODE_ALPHABET, CODE_LENGTH, cleanNickname, isCodeFormat, isRoomScenario, MAX_ACTIONS_PER_GROUP,
+  MAX_GROUPS_PER_SESSION, MAX_MEMBER_ROWS_PER_GROUP, newPlayerToken, normalizeCode, parseClientAction, phaseAllows,
+  PLAY_LIMIT_MS, POLL_PAGE_ACTIONS, POLL_PAGE_CHAT, sameAction, sameVersions, scenarioIsValid, SEATS_PER_GROUP,
+  stationsAfterJoin,
+  type ChatMessage, type ErrorCode, type GroupDecision, type Joined, type LookupResult, type Phase, type PollUpdate,
+  type Result, type ServerErrorCode, type SessionCreated, type Since, type Transport,
+} from "./transport.js";
 
-const FAKE_SESSION_MS = 24 * 3_600_000;
-const POLL_LIMIT_MS = 90 * 60_000;
 const MAX_SESSIONS = 2;
+const MAX_GROUP_ROWS = 3 * MAX_GROUPS_PER_SESSION;
 
 type FakeMember = { token: string; seat: number; nickname: string; stations: number[]; left: boolean };
 type FakeGroup = {
-  id: string; code: string; number: number; sessionId: string; version: number;
+  id: string; code: string; number: number; sessionId: string; version: number; flagged: number;
   locked: boolean; actions: Action[]; chat: ChatMessage[]; members: FakeMember[]; committed: Set<number>;
 };
 type FakeSession = {
   id: string; classCode: string; scenario: Scenario; seeds: Record<string, number>; phase: Phase; attempt: number;
-  revealedAttempt: number | null; createdAt: number; expiresAt: number; decisions: { attempt: number; decision: GroupDecision }[];
+  revealedAttempt: number | null; createdAt: number; expiresAt: number; lastActivityAt: number;
+  decisions: { attempt: number; decision: GroupDecision }[];
 };
+
+/** Faults a test can ask for. A lost reply does the work and then answers as if unreachable. */
+export type Fault = "lost_reply" | "server_failure" | "rate_limited";
 
 const refuse = (code: ServerErrorCode): { ok: false; code: ServerErrorCode } => ({ ok: false, code });
 const yes = <T>(value: T): Result<T> => ({ ok: true, value });
+const clone = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T));
 
 function randomCode(): string {
   for (;;) {
@@ -40,7 +57,14 @@ function randomCode(): string {
   }
 }
 
-export type LocalFakeOptions = { instructorCode: string; versions: Versions; now?: () => number };
+function randomSeed(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
+}
+
+const expiryOf = (s: FakeSession): ExpiryFields => ({ phase: s.phase, expires_at: s.expiresAt, last_activity_at: s.lastActivityAt, created_at: s.createdAt });
+
+export type LocalFakeOptions = { instructorCode: string; now?: () => number };
+export type FakeClientOptions = { versions: Versions; tokens?: TokenStore };
 
 export class LocalFakeWorld {
   readonly sessions = new Map<string, FakeSession>();
@@ -48,6 +72,8 @@ export class LocalFakeWorld {
   readonly scenarios = new Map<string, Scenario>();
   roomsOn = true;
   sessionCount = 0;
+  countMonth = "";
+  private readonly faults: Fault[] = [];
 
   constructor(readonly options: LocalFakeOptions) {}
 
@@ -55,8 +81,28 @@ export class LocalFakeWorld {
     return (this.options.now ?? Date.now)();
   }
 
-  client(): Transport {
-    return new LocalFakeClient(this);
+  /** One tab. Pass the same browser() store to two tabs to share a token. */
+  client(options: FakeClientOptions): Transport {
+    return new LocalFakeClient(this, options.versions, options.tokens ?? memoryTokenStore());
+  }
+
+  browser(): TokenStore {
+    return memoryTokenStore();
+  }
+
+  /** The next calls, in order, fail this way. */
+  injectFault(...faults: Fault[]): void {
+    this.faults.push(...faults);
+  }
+
+  /** Runs one call through the fault queue and a JSON round trip, as the network would. */
+  async call<T>(work: () => Result<T>): Promise<Result<T>> {
+    const fault = this.faults.shift();
+    if (fault === "server_failure") return { ok: false, code: "server_unreachable" };
+    if (fault === "rate_limited") return { ok: false, code: "rate_limited", retryAfterMs: 1_000 };
+    const result = clone(work());
+    if (fault === "lost_reply") return { ok: false, code: "server_unreachable" };
+    return result;
   }
 
   // What the admin routes will do once they exist. Tests and demos drive these directly.
@@ -64,6 +110,11 @@ export class LocalFakeWorld {
   lockGroup(groupId: string, locked = true): void {
     const group = this.groups.get(groupId);
     if (group) group.locked = locked;
+  }
+
+  reassign(groupId: string, seat: number, stations: number[]): void {
+    const member = this.groups.get(groupId)?.members.find((m) => m.seat === seat && !m.left);
+    if (member) member.stations = [...stations];
   }
 
   setPhase(sessionId: string, phase: Phase): void {
@@ -74,6 +125,9 @@ export class LocalFakeWorld {
   }
 
   endSession(sessionId: string): void {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    session.expiresAt = effectiveExpiry(expiryOf(session));
     for (const group of this.groupsOf(sessionId)) {
       group.chat = [];
       for (const member of group.members) member.nickname = "";
@@ -83,7 +137,9 @@ export class LocalFakeWorld {
 
   expireSession(sessionId: string): void {
     const session = this.sessions.get(sessionId);
-    if (session) session.expiresAt = this.now();
+    if (!session) return;
+    session.expiresAt = this.now();
+    session.lastActivityAt = 0;
   }
 
   recordCommit(groupId: string, attempt: number, decision: Omit<GroupDecision, "groupNumber">): void {
@@ -113,218 +169,255 @@ export class LocalFakeWorld {
     return [...this.groups.values()].filter((g) => g.sessionId === sessionId);
   }
 
+  activeSession(id: string): FakeSession | null {
+    const session = this.sessions.get(id);
+    return session && this.now() < effectiveExpiry(expiryOf(session)) ? session : null;
+  }
+
   private bumpAll(sessionId: string): void {
     for (const group of this.groupsOf(sessionId)) group.version++;
   }
 }
 
-function randomSeed(): number {
-  return crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
-}
+type Found = { session: FakeSession; group: FakeGroup | null };
 
 class LocalFakeClient implements Transport {
-  private token: string | null = null;
+  constructor(
+    private readonly world: LocalFakeWorld,
+    private readonly versions: Versions,
+    private readonly tokens: TokenStore,
+  ) {}
 
-  constructor(private readonly world: LocalFakeWorld) {}
-
-  private findPlayer(): Result<{ member: FakeMember; group: FakeGroup; session: FakeSession }> {
-    if (!this.token) return refuse("missing_token");
+  private me(): Result<{ member: FakeMember; group: FakeGroup; session: FakeSession }> {
+    const token = this.tokens.get()?.token;
+    if (!token) return refuse("missing_token");
     for (const group of this.world.groups.values()) {
-      const member = group.members.find((m) => m.token === this.token);
+      const member = group.members.find((m) => m.token === token);
       if (!member) continue;
       const session = this.world.sessions.get(group.sessionId);
       if (!session) return refuse("invalid_token");
-      if (this.world.now() >= session.expiresAt) return refuse("token_expired");
+      if (!this.world.activeSession(session.id)) return refuse("token_expired");
       if (member.left) return refuse("removed_from_group");
       return yes({ member, group, session });
     }
     return refuse("invalid_token");
   }
 
-  private activeSession(id: string): FakeSession | null {
-    const session = this.world.sessions.get(id);
-    return session && this.world.now() < session.expiresAt ? session : null;
+  private resolve(code: string): Found | null {
+    const group = [...this.world.groups.values()].find((g) => g.code === code) ?? null;
+    const classSession = [...this.world.sessions.values()].find((s) => s.classCode === code) ?? null;
+    const session = this.world.activeSession(group?.sessionId ?? classSession?.id ?? "");
+    return session ? { session, group } : null;
   }
 
-  async status(): Promise<Result<{ roomsOn: boolean }>> {
-    return refuse("not_found");
+  status(): Promise<Result<{ roomsOn: boolean }>> {
+    return this.world.call(() => refuse("not_found"));
   }
 
-  async lookup(code: string): Promise<Result<LookupResult>> {
+  lookup(code: string): Promise<Result<LookupResult>> {
     const normal = normalizeCode(code);
-    if (!isCodeFormat(normal)) return { ok: false, code: "wrong_format" };
-    const settings = this.world.scenarios.get(normal);
-    if (settings) return yes({ kind: "scenario", settings });
-    for (const session of this.world.sessions.values()) {
-      if (session.classCode === normal && this.activeSession(session.id) && session.phase !== "ended") return yes({ kind: "class" });
-    }
-    for (const group of this.world.groups.values()) {
-      const session = this.activeSession(group.sessionId);
-      if (group.code === normal && session && session.phase !== "ended") return yes({ kind: "group" });
-    }
-    return refuse("code_not_active");
+    if (!isCodeFormat(normal)) return Promise.resolve({ ok: false, code: "wrong_format" });
+    return this.world.call(() => {
+      const settings = this.world.scenarios.get(normal);
+      if (settings) return yes({ kind: "scenario", settings } as LookupResult);
+      const found = this.resolve(normal);
+      if (!found || found.session.phase === "ended") return refuse("code_not_active");
+      return yes({ kind: found.group ? "group" : "class" });
+    });
   }
 
-  async createSession(instructorCode: string, from: { scenarioCode: string } | { settings: Scenario }): Promise<Result<SessionCreated>> {
-    if (!instructorCode) return refuse("missing_token");
-    if (instructorCode !== this.world.options.instructorCode) return refuse("invalid_instructor_code");
-    let scenario: Scenario | undefined;
-    if ("scenarioCode" in from) {
-      scenario = this.world.scenarios.get(normalizeCode(from.scenarioCode));
-      if (!scenario) return refuse("code_not_active");
-    } else {
-      scenario = from.settings;
-    }
-    if (typeof scenario !== "object" || !scenario.versions) return refuse("invalid_settings");
-    if (!this.world.roomsOn) return refuse("rooms_off");
-    if (this.world.sessionCount >= MAX_SESSIONS) return refuse("session_limit_reached");
-    this.world.sessionCount++;
-    const now = this.world.now();
-    const session: FakeSession = {
-      id: crypto.randomUUID(),
-      classCode: randomCode(),
-      scenario,
-      seeds: { "1": randomSeed() },
-      phase: scenario.guidedRounds > 0 ? "guided" : "decision",
-      attempt: 1,
-      revealedAttempt: null,
-      createdAt: now,
-      expiresAt: now + FAKE_SESSION_MS,
-      decisions: [],
-    };
-    this.world.sessions.set(session.id, session);
-    return yes({ sessionId: session.id, classCode: session.classCode, adminLink: `/#admin=${crypto.randomUUID()}`, expiresAt: session.expiresAt });
-  }
-
-  async join(code: string, nickname: string): Promise<Result<Joined>> {
-    const normal = normalizeCode(code);
-    if (!isCodeFormat(normal)) return { ok: false, code: "wrong_format" };
-    const name = cleanNickname(nickname);
-    if (name === null) return refuse("invalid_request");
-    const existing = [...this.world.groups.values()].find((g) => g.code === normal) ?? null;
-    const classSession = [...this.world.sessions.values()].find((s) => s.classCode === normal) ?? null;
-    const session = this.activeSession(existing?.sessionId ?? classSession?.id ?? "");
-    if (!session) return refuse("code_not_active");
-    if (session.phase === "ended") return refuse("session_ended");
-    if (!sameVersions(session.scenario.versions, this.world.options.versions)) return refuse("wrong_version");
-    if (existing?.locked) return refuse("group_locked");
-
-    let group = existing;
-    if (!group) {
-      const count = this.world.groupsOf(session.id).length;
-      if (count >= MAX_GROUPS_PER_SESSION) return refuse("session_full");
-      group = {
-        id: crypto.randomUUID(), code: randomCode(), number: count + 1, sessionId: session.id, version: 1,
-        locked: false, actions: [], chat: [], members: [], committed: new Set(),
+  createSession(instructorCode: string, from: { scenarioCode: string } | { settings: Scenario }): Promise<Result<SessionCreated>> {
+    const input = clone(from);
+    return this.world.call((): Result<SessionCreated> => {
+      if (!instructorCode) return refuse("missing_token");
+      if (instructorCode !== this.world.options.instructorCode) return refuse("invalid_instructor_code");
+      let scenario: unknown;
+      if ("scenarioCode" in input) {
+        scenario = this.world.scenarios.get(normalizeCode(input.scenarioCode));
+        if (!scenario) return refuse("code_not_active");
+      } else {
+        scenario = input.settings;
+      }
+      if (!scenarioIsValid(scenario) || !isRoomScenario(scenario)) return refuse("invalid_settings");
+      if (!this.world.roomsOn) return refuse("rooms_off");
+      const now = this.world.now();
+      const month = centralMonth(now);
+      if (this.world.countMonth !== month) {
+        this.world.countMonth = month;
+        this.world.sessionCount = 0;
+      }
+      if (this.world.sessionCount >= MAX_SESSIONS) return refuse("session_limit_reached");
+      this.world.sessionCount++;
+      const session: FakeSession = {
+        id: crypto.randomUUID(), classCode: randomCode(), scenario, seeds: { "1": randomSeed() },
+        phase: scenario.guidedRounds > 0 ? "guided" : "decision", attempt: 1, revealedAttempt: null,
+        createdAt: now, expiresAt: next3amCentral(now), lastActivityAt: 0, decisions: [],
       };
-      this.world.groups.set(group.id, group);
-    } else {
-      group.version++;
-    }
+      this.world.sessions.set(session.id, session);
+      return yes({ sessionId: session.id, classCode: session.classCode, adminLink: `/#admin=${newPlayerToken()}`, expiresAt: session.expiresAt });
+    });
+  }
+
+  private placed(session: FakeSession, group: FakeGroup, member: FakeMember): Joined {
+    return {
+      groupId: group.id, groupCode: group.code, groupNumber: group.number, seat: member.seat, stations: member.stations,
+      scenario: session.scenario, versions: session.scenario.versions, handPlaySeed: session.scenario.handPlaySeed,
+      phase: session.phase, attempt: session.attempt, version: group.version,
+    };
+  }
+
+  private seatIn(group: FakeGroup, token: string, name: string): Result<FakeMember> {
     const active = group.members.filter((m) => !m.left);
-    if (active.length >= SEATS_PER_GROUP) {
-      group.version--;
-      return refuse("group_full");
-    }
+    if (active.length >= SEATS_PER_GROUP || group.members.length >= MAX_MEMBER_ROWS_PER_GROUP) return refuse("group_full");
     let seat = 1;
     while (active.some((m) => m.seat === seat)) seat++;
-    const hands = dealStations([...active.map((m) => m.seat), seat]);
-    for (const member of active) member.stations = hands.get(member.seat) ?? [];
-    const token = crypto.randomUUID();
-    group.members.push({ token, seat, nickname: name, stations: hands.get(seat) ?? [], left: false });
-    this.token = token;
-    return yes({
-      groupId: group.id,
-      groupCode: group.code,
-      groupNumber: group.number,
-      seat,
-      stations: hands.get(seat) ?? [],
-      scenario: session.scenario,
-      versions: session.scenario.versions,
-      handPlaySeed: session.scenario.handPlaySeed,
-      phase: session.phase,
-      attempt: session.attempt,
-      version: group.version,
+    const hands = stationsAfterJoin(new Map(active.map((m) => [m.seat, m.stations])), seat);
+    for (const m of active) m.stations = hands.get(m.seat) ?? [];
+    const member = { token, seat, nickname: name, stations: hands.get(seat) ?? [], left: false };
+    group.members.push(member);
+    group.version++;
+    return yes(member);
+  }
+
+  join(code: string, nickname: string): Promise<Result<Joined>> {
+    const normal = normalizeCode(code);
+    if (!isCodeFormat(normal)) return Promise.resolve({ ok: false, code: "wrong_format" });
+    const held = this.tokens.get();
+    const token = held?.code === normal ? held.token : newPlayerToken();
+    this.tokens.set({ token, code: normal } satisfies HeldSeat);
+    return this.world.call((): Result<Joined> => {
+      const name = cleanNickname(nickname);
+      if (name === null) return refuse("invalid_request");
+      const found = this.resolve(normal);
+      if (!found) return refuse("code_not_active");
+      const { session } = found;
+      for (const group of this.world.groupsOf(session.id)) {
+        const mine = group.members.find((m) => m.token === token);
+        if (!mine) continue;
+        if (mine.left) return refuse("removed_from_group");
+        if (found.group && found.group.id !== group.id) return refuse("wrong_group");
+        return yes(this.placed(session, group, mine));
+      }
+      if (session.phase === "ended" || this.world.now() >= session.createdAt + PLAY_LIMIT_MS) return refuse("session_ended");
+      if (!this.world.roomsOn) return refuse("rooms_off");
+      if (!sameVersions(session.scenario.versions, this.versions)) return refuse("wrong_version");
+      if (found.group?.locked) return refuse("group_locked");
+
+      let group = found.group;
+      if (!group) {
+        const groups = this.world.groupsOf(session.id);
+        group = groups.find((g) => !g.locked && g.actions.length === 0 && g.members.every((m) => m.left) && g.members.length < MAX_MEMBER_ROWS_PER_GROUP) ?? null;
+        if (!group) {
+          const active = groups.filter((g) => g.members.some((m) => !m.left)).length;
+          if (active >= MAX_GROUPS_PER_SESSION || groups.length >= MAX_GROUP_ROWS) return refuse("session_full");
+          group = {
+            id: crypto.randomUUID(), code: randomCode(), number: groups.length + 1, sessionId: session.id, version: 0, flagged: 0,
+            locked: false, actions: [], chat: [], members: [], committed: new Set(),
+          };
+          this.world.groups.set(group.id, group);
+        }
+      }
+      const seated = this.seatIn(group, token, name);
+      return seated.ok ? yes(this.placed(session, group, seated.value)) : seated;
     });
   }
 
   async leave(): Promise<Result<void>> {
-    const found = this.findPlayer();
-    if (!found.ok) return found;
-    const { member, group, session } = found.value;
-    if (session.phase !== "ended") {
-      member.left = true;
-      member.stations = [];
+    const result = await this.world.call((): Result<void> => {
+      const found = this.me();
+      if (!found.ok) return found.code === "removed_from_group" ? yes(undefined) : found;
+      const { member, group, session } = found.value;
+      if (session.phase !== "ended") {
+        member.left = true;
+        member.stations = [];
+        group.version++;
+      }
+      return yes(undefined);
+    });
+    if (result.ok) this.tokens.set(null);
+    return result;
+  }
+
+  sendAction(raw: Action): Promise<Result<{ seq: number; version: number }>> {
+    const input = clone(raw);
+    return this.world.call((): Result<{ seq: number; version: number }> => {
+      const found = this.me();
+      if (!found.ok) return found;
+      const { member, group, session } = found.value;
+      const action = parseClientAction(input);
+      if (!action) return refuse("invalid_request");
+      if (!sameVersions(session.scenario.versions, this.versions)) return refuse("wrong_version");
+      const original = group.actions.find((a) => a.actionId === action.actionId);
+      if (original) return sameAction(original, action) ? yes({ seq: original.seq, version: group.version }) : refuse("sequence_conflict");
+      const now = this.world.now();
+      if (session.phase === "ended" || now >= session.createdAt + PLAY_LIMIT_MS) return refuse("session_ended");
+      if (action.seat !== member.seat) return refuse("wrong_seat");
+      const station = actingStation(action);
+      if (station !== null && !member.stations.includes(station)) return refuse("wrong_seat");
+      const committed = group.committed.has(session.attempt);
+      if (action.kind === "rewind" && committed) return refuse("rewind_after_commit");
+      if (!phaseAllows(action.kind, session.phase)) return refuse("not_in_this_phase");
+      if (action.kind === "propose" && committed) return refuse("already_committed");
+      if (action.seq > MAX_ACTIONS_PER_GROUP) return refuse("rate_limited");
+      if (action.seq !== group.actions.length + 1) return refuse("sequence_conflict");
+      if (!this.world.roomsOn) return refuse("rooms_off");
+      group.actions.push(action);
+      group.flagged = action.flagged ? action.seat : group.flagged === action.seat ? 0 : group.flagged;
       group.version++;
-    }
-    this.token = null;
-    return yes(undefined);
+      session.lastActivityAt = now;
+      return yes({ seq: action.seq, version: group.version });
+    });
   }
 
-  async sendAction(raw: Action): Promise<Result<{ seq: number; version: number }>> {
-    const found = this.findPlayer();
-    if (!found.ok) return found;
-    const { member, group, session } = found.value;
-    const action = parseClientAction(raw);
-    if (!action) return refuse("invalid_request");
-    if (!sameVersions(session.scenario.versions, this.world.options.versions)) return refuse("wrong_version");
-    const original = group.actions.find((a) => a.actionId === action.actionId);
-    if (original) return yes({ seq: original.seq, version: group.version });
-    if (session.phase === "ended") return refuse("session_ended");
-    if (action.seat !== member.seat) return refuse("wrong_seat");
-    const station = actingStation(action);
-    if (station !== null && !member.stations.includes(station)) return refuse("wrong_seat");
-    const committed = group.committed.has(session.attempt);
-    if (action.kind === "rewind" && committed) return refuse("rewind_after_commit");
-    if (!phaseAllows(action.kind, session.phase)) return refuse("not_in_this_phase");
-    if (action.kind === "propose" && committed) return refuse("already_committed");
-    if (action.seq !== group.actions.length + 1) return refuse("sequence_conflict");
-    group.actions.push(action);
-    group.version++;
-    return yes({ seq: action.seq, version: group.version });
-  }
-
-  async poll(since: Since): Promise<Result<PollUpdate>> {
-    const found = this.findPlayer();
-    if (!found.ok) return found;
-    const { group, session } = found.value;
-    if (group.id !== since.groupId) return refuse("wrong_group");
-    if (session.phase !== "ended" && this.world.now() >= session.createdAt + POLL_LIMIT_MS) return refuse("session_ended");
-    if (group.version === since.version) return yes({ changed: false });
-    const reveal = session.revealedAttempt;
-    return yes({
-      changed: true,
-      version: group.version,
-      actions: group.actions.filter((a) => a.seq > since.seq),
-      chat: group.chat.filter((c) => c.id > since.chatId),
-      phase: session.phase,
-      attempt: session.attempt,
-      members: group.members
-        .filter((m) => !m.left)
-        .sort((a, b) => a.seat - b.seat)
-        .map((m) => ({ seat: m.seat, nickname: m.nickname, stations: m.stations })),
-      revealed:
-        reveal === null
-          ? null
-          : {
-              attempt: reveal,
-              attemptSeed: session.seeds[String(reveal)] ?? 0,
-              decisions: session.decisions.filter((d) => d.attempt === reveal).map((d) => d.decision),
-            },
+  poll(since: Since): Promise<Result<PollUpdate>> {
+    return this.world.call((): Result<PollUpdate> => {
+      const found = this.me();
+      if (!found.ok) return found;
+      const { group, session } = found.value;
+      if (group.id !== since.groupId) return refuse("wrong_group");
+      if (group.version === since.version) return yes({ changed: false });
+      const actions = group.actions.filter((a) => a.seq > since.seq);
+      const chat = group.chat.filter((c) => c.id > since.chatId);
+      const more = actions.length > POLL_PAGE_ACTIONS || chat.length > POLL_PAGE_CHAT;
+      const reveal = session.revealedAttempt;
+      return yes({
+        changed: true,
+        version: more ? since.version : group.version,
+        more,
+        actions: actions.slice(0, POLL_PAGE_ACTIONS),
+        chat: chat.slice(0, POLL_PAGE_CHAT),
+        phase: session.phase,
+        attempt: session.attempt,
+        members: group.members
+          .filter((m) => !m.left)
+          .sort((a, b) => a.seat - b.seat)
+          .map((m) => ({ seat: m.seat, nickname: m.nickname, stations: m.stations })),
+        revealed:
+          reveal === null
+            ? null
+            : {
+                attempt: reveal,
+                attemptSeed: session.seeds[String(reveal)] ?? 0,
+                decisions: session.decisions.filter((d) => d.attempt === reveal).map((d) => d.decision),
+              },
+      });
     });
   }
 
   // Routes later items build.
-  async sendChat(): Promise<Result<{ messageId: number }>> { return refuse("not_found"); }
-  async commit(): Promise<Result<void>> { return refuse("not_found"); }
-  async reveal(): Promise<Result<never>> { return refuse("not_found"); }
-  async adminLogin(): Promise<Result<void>> { return refuse("not_found"); }
-  async adminSummary(): Promise<Result<never>> { return refuse("not_found"); }
-  async adminManage(): Promise<Result<void>> { return refuse("not_found"); }
-  async saveResults(): Promise<Result<{ id: string }>> { return refuse("not_found"); }
-  async readResults(): Promise<Result<never>> { return refuse("not_found"); }
-  async deleteResults(): Promise<Result<void>> { return refuse("not_found"); }
-  async saveScenario(): Promise<Result<{ code: string }>> { return refuse("not_found"); }
-  async deleteScenario(): Promise<Result<void>> { return refuse("not_found"); }
-  async setRooms(): Promise<Result<void>> { return refuse("not_found"); }
+  private notBuilt<T>(): Promise<Result<T>> {
+    return this.world.call((): Result<T> => ({ ok: false, code: "not_found" as ErrorCode }));
+  }
+  sendChat() { return this.notBuilt<{ messageId: number }>(); }
+  commit() { return this.notBuilt<void>(); }
+  reveal() { return this.notBuilt<never>(); }
+  adminLogin() { return this.notBuilt<void>(); }
+  adminSummary() { return this.notBuilt<never>(); }
+  adminManage() { return this.notBuilt<void>(); }
+  saveResults() { return this.notBuilt<{ id: string }>(); }
+  readResults() { return this.notBuilt<never>(); }
+  deleteResults() { return this.notBuilt<void>(); }
+  saveScenario() { return this.notBuilt<{ code: string }>(); }
+  deleteScenario() { return this.notBuilt<void>(); }
+  setRooms() { return this.notBuilt<void>(); }
 }

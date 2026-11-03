@@ -3,9 +3,9 @@
  * the rest in the order docs/data_model.md gives, none by cascade, asserts no orphans remain, and
  * records its counts. saved_results and kept scenarios are never touched.
  */
-import { secretMatches, bearerToken } from "../../src/server/auth";
-import { effectiveExpiry, type Db, type SqlValue, type Stmt } from "../../src/server/db";
-import { failureResponse, liveDeps, Refusal, refusalResponse, reply, type Deps } from "../../src/server/http";
+import { secretMatches, bearerToken } from "../../src/server/auth.js";
+import { effectiveExpiry, type Db, type SqlValue, type Stmt } from "../../src/server/db.js";
+import { failureResponse, liveDeps, Refusal, refusalResponse, reply, type Deps } from "../../src/server/http.js";
 
 const CLEARING_RUN_KEEP_MS = 30 * 24 * 3_600_000;
 
@@ -54,7 +54,7 @@ export type ClearCounts = Record<string, number>;
 
 export async function clearExpired(db: Db, now: number): Promise<{ counts: ClearCounts; orphans: number }> {
   const counts: ClearCounts = { extended: 0, chat_messages: 0, decisions: 0, actions: 0, members: 0, codes: 0, groups: 0, sessions: 0, scenarios: 0 };
-  const due = await db.read("SELECT id, phase, expires_at, last_activity_at FROM sessions WHERE expires_at <= ?", [now]);
+  const due = await db.read("SELECT id, phase, expires_at, last_activity_at, created_at FROM sessions WHERE expires_at <= ?", [now]);
   const remove: string[] = [];
   const extend: Stmt[] = [];
   for (const row of due) {
@@ -62,6 +62,7 @@ export async function clearExpired(db: Db, now: number): Promise<{ counts: Clear
       phase: String(row["phase"]),
       expires_at: Number(row["expires_at"]),
       last_activity_at: Number(row["last_activity_at"]),
+      created_at: Number(row["created_at"]),
     });
     if (effective > now) extend.push({ sql: "UPDATE sessions SET expires_at = ? WHERE id = ?", args: [effective, String(row["id"])] });
     else remove.push(String(row["id"]));

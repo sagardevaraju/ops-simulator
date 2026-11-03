@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "npm run typecheck && vite build",
+    "build": "npm run typecheck && vite build && npm run build:functions",
     "preview": "vite preview",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
@@ -17,7 +17,8 @@
     "test:api": "vitest run --config vitest.api.config.ts",
     "lint": "eslint . && depcruise src api",
     "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.web.json && tsc -p tsconfig.server.json && tsc -p tsconfig.tests.json",
-    "db:apply": "node --experimental-strip-types --no-warnings scripts/apply_schema.ts"
+    "db:apply": "node --experimental-strip-types --no-warnings scripts/apply_schema.ts",
+    "build:functions": "tsc -p tsconfig.functions.json"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

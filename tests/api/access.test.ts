@@ -8,13 +8,15 @@
  * of those to have happened, it writes the same rows directly and says so.
  */
 import { createHash } from "node:crypto";
+import type { Scenario } from "../../src/core/types";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { handleClear } from "../../api/cron/clear";
+import { clearExpired, countOrphans, handleClear } from "../../api/cron/clear";
 import { dispatch } from "../../api/index";
 import { requireAdmin, ADMIN_COOKIE } from "../../src/server/auth";
 import { ERROR_STATUS, Refusal } from "../../src/server/http";
-import { MAX_GROUPS_PER_SESSION, type Joined, type JoinResponse, type PollUpdate, type Revealed } from "../../src/transport/transport";
+import { MAX_CLASS_JOINS_PER_ADDRESS } from "../../src/server/limits";
+import { MAX_ACTIONS_PER_GROUP, MAX_GROUPS_PER_SESSION, POLL_PAGE_ACTIONS, type Joined, type JoinResponse, type PollUpdate, type Revealed } from "../../src/transport/transport";
 import { endSession } from "../../src/server/routes/session";
 import { HOUR, INSTRUCTOR_CODE, makeHarness, MINUTE, scenario, START_TIME, VERSIONS, type ApiReply, type Harness } from "../helpers/api_harness";
 
@@ -50,8 +52,10 @@ async function newSession(settings = scenario()): Promise<Session> {
   return { sessionId: body.sessionId, classCode: body.classCode, adminToken: body.adminLink.split("=")[1] ?? "" };
 }
 
-async function join(code: string, nickname = "Ada"): Promise<JoinResponse> {
-  const reply = await h.post("join", { body: { code, nickname } });
+/** Each player joins from their own address unless a test says otherwise, as phones on a class network would not. */
+let nextAddress = 0;
+async function join(code: string, nickname = "Ada", address = `10.0.${String(Math.floor(nextAddress / 250))}.${String(nextAddress++ % 250)}`): Promise<JoinResponse> {
+  const reply = await h.post("join", { address, body: { code, nickname } });
   expect(reply.status).toBe(200);
   return reply.body as unknown as JoinResponse;
 }
@@ -272,7 +276,7 @@ describe("the action log", () => {
     const { session, ada } = await newGroup();
     const action = endTurn(1);
     await send(ada.playerToken, action);
-    await endSession(h.db, session.sessionId);
+    await endSession(h.db, session.sessionId, h.time.now);
     expect((await send(ada.playerToken, action)).status).toBe(200);
   });
 
@@ -341,17 +345,16 @@ describe("activity and the session version", () => {
     expect((await sessionRow(session.sessionId)).last_activity_at).toBe(START_TIME + 5_000);
   });
 
-  it("the session version moves on a changed summary and not on an unchanged one", async () => {
+  it("the session version moves on every changed summary, with no throttle, and not on an unchanged one", async () => {
     const { session, ada } = await newGroup();
     const summary = { round: 1, wip: 7, shipped: 0 };
     await send(ada.playerToken, endTurn(1, { summary }));
     const after = (await sessionRow(session.sessionId)).version;
-    h.time.now += 5_000;
     await send(ada.playerToken, endTurn(2, { summary }));
     expect((await sessionRow(session.sessionId)).version).toBe(after);
-    h.time.now += 5_000;
     await send(ada.playerToken, endTurn(3, { summary: { ...summary, shipped: 1 } }));
-    expect((await sessionRow(session.sessionId)).version).toBe(after + 1);
+    await send(ada.playerToken, endTurn(4, { summary: { ...summary, shipped: 2 } }));
+    expect((await sessionRow(session.sessionId)).version).toBe(after + 2);
   });
 
   it("a join and a leave always move the session version", async () => {
@@ -471,7 +474,7 @@ describe("joining: capacity and locks", () => {
     expect(di.seat).toBe(2);
   });
 
-  it(`a class code refuses a new group past ${String(MAX_GROUPS_PER_SESSION)}`, async () => {
+  it(`a class code refuses a new group past ${String(MAX_GROUPS_PER_SESSION)} groups with a player in them`, async () => {
     const session = await newSession();
     for (let i = 0; i < MAX_GROUPS_PER_SESSION; i++) await join(session.classCode, `P${String(i)}`);
     expectRefused(await h.post("join", { body: { code: session.classCode, nickname: "Late" } }), "session_full");
@@ -479,9 +482,55 @@ describe("joining: capacity and locks", () => {
     expect(count[0]?.["n"]).toBe(MAX_GROUPS_PER_SESSION);
   });
 
+  it("an abandoned group nobody played in is reused, so groups that were left do not use up the 30", async () => {
+    const session = await newSession();
+    const players: JoinResponse[] = [];
+    for (let i = 0; i < MAX_GROUPS_PER_SESSION; i++) players.push(await join(session.classCode, `P${String(i)}`));
+    await h.post("leave", { token: players[4]?.playerToken });
+    const late = await join(session.classCode, "Late");
+    expect(late.groupId).toBe(players[4]?.groupId);
+    expect(late.groupNumber).toBe(5);
+    expect(late.seat).toBe(1);
+    expect(late.stations).toEqual([1, 2, 3]);
+  });
+
+  it("a group that was played in is never handed to strangers, but stops counting once everyone has left", async () => {
+    const session = await newSession();
+    const players: JoinResponse[] = [];
+    for (let i = 0; i < MAX_GROUPS_PER_SESSION; i++) players.push(await join(session.classCode, `P${String(i)}`));
+    const played = players[2];
+    if (!played) throw new Error("no player");
+    await send(played.playerToken, endTurn(1));
+    await h.post("leave", { token: played.playerToken });
+    const late = await join(session.classCode, "Late");
+    expect(late.groupId).not.toBe(played.groupId);
+    expect(late.groupNumber).toBe(MAX_GROUPS_PER_SESSION + 1);
+  });
+
+  it("two class joins racing for one abandoned group never share it", async () => {
+    const session = await newSession();
+    const left = await join(session.classCode, "Gone");
+    await h.post("leave", { token: left.playerToken });
+    const replies = await Promise.all(["A", "B"].map((name, i) => h.post("join", { address: `10.9.9.${String(i)}`, body: { code: session.classCode, nickname: name } })));
+    const groups = replies.map((r) => r.body["groupId"]);
+    expect(new Set(groups).size).toBe(2);
+    expect(replies.map((r) => r.body["seat"])).toEqual([1, 1]);
+  });
+
+  it("one address may start at most 20 groups in a session, which a class of 40 in pairs needs, and other addresses still can", async () => {
+    const session = await newSession();
+    const campus = "203.0.113.50";
+    for (let i = 0; i < MAX_CLASS_JOINS_PER_ADDRESS; i++) await join(session.classCode, `P${String(i)}`, campus);
+    expectRefused(await h.post("join", { address: campus, body: { code: session.classCode, nickname: "One more" } }), "rate_limited");
+    expect((await h.post("join", { address: "203.0.113.51", body: { code: session.classCode, nickname: "Elsewhere" } })).status).toBe(200);
+    // A group code is not capped, so classmates at the same address still fill their groups.
+    const first = (await h.db.read("SELECT group_code FROM groups WHERE number = 1"))[0];
+    expect((await h.post("join", { address: campus, body: { code: first?.["group_code"], nickname: "Partner" } })).status).toBe(200);
+  });
+
   it("many joining at once still stop at the limits, with no seat or number given twice", async () => {
     const session = await newSession();
-    const attempts = Array.from({ length: MAX_GROUPS_PER_SESSION + 5 }, (_, i) => h.post("join", { body: { code: session.classCode, nickname: `P${String(i)}` } }));
+    const attempts = Array.from({ length: MAX_GROUPS_PER_SESSION + 5 }, (_, i) => h.post("join", { address: `10.7.0.${String(i)}`, body: { code: session.classCode, nickname: `P${String(i)}` } }));
     const statuses = (await Promise.all(attempts)).map((r) => r.status);
     expect(statuses.filter((s) => s === 200)).toHaveLength(MAX_GROUPS_PER_SESSION);
     const numbers = await h.db.read("SELECT DISTINCT number FROM groups");
@@ -605,9 +654,26 @@ describe("creating a session", () => {
 
   it("refuses settings that fail the validator, and spends no session", async () => {
     expectRefused(await create(INSTRUCTOR_CODE, { settings: scenario({ lineLength: 11 }) }), "invalid_settings");
+    const noDecision: Partial<Scenario> = scenario();
+    delete noDecision.decision;
+    expectRefused(await create(INSTRUCTOR_CODE, { settings: noDecision }), "invalid_settings");
     expectRefused(await create(INSTRUCTOR_CODE, { settings: { schema: 1 } }), "invalid_settings");
     expectRefused(await create(INSTRUCTOR_CODE, { settings: scenario({ warmUp: 200 }) }), "invalid_settings");
     expect((await h.db.read("SELECT session_count FROM settings"))[0]?.["session_count"]).toBe(0);
+  });
+
+  it("a room plays by hand, so it needs exactly 3 stations", async () => {
+    const five = scenario({ lineLength: 5, stations: [1, 2, 3, 4, 5].map(() => ({ successPpm: 800_000, k: 1, breakdownStartPpm: 0, breakdownLengthRounds: 0 })) });
+    expectRefused(await create(INSTRUCTOR_CODE, { settings: five }), "invalid_settings");
+  });
+
+  it("a create that fails after its checks spends no session", async () => {
+    h.close();
+    h = await makeHarness({ newCode: () => "SAME22" });
+    expect((await create(INSTRUCTOR_CODE)).status).toBe(200);
+    // Every later class code collides, so this create fails after passing every check.
+    expect((await create(INSTRUCTOR_CODE)).status).toBe(500);
+    expect((await h.db.read("SELECT session_count FROM settings"))[0]?.["session_count"]).toBe(1);
   });
 
   it("needs exactly one of a scenario code or settings", async () => {
@@ -655,19 +721,31 @@ describe("expiry is checked on every read", () => {
   it("just before its expiry, a token still works", async () => {
     const { ada } = await newGroup();
     h.time.now = EXPIRY - 1;
-    // Past 90 minutes the poll stops, so use an action to show the token is good.
-    expect((await send(ada.playerToken, endTurn(1))).status).toBe(200);
+    expect((await poll(ada.playerToken, ada.groupId)).status).toBe(200);
   });
 
   it("a session active in its last hour is treated as extended, even before the nightly job", async () => {
+    h.time.now = EXPIRY - 80 * MINUTE; // Made at 1:40 AM, so it can still play at 2:30.
     const { ada } = await newGroup();
     h.time.now = EXPIRY - 30 * MINUTE;
     await send(ada.playerToken, endTurn(1));
     h.time.now = EXPIRY + HOUR;
-    expect((await send(ada.playerToken, endTurn(2))).status).toBe(200);
+    expect((await poll(ada.playerToken, ada.groupId)).status).toBe(200);
+  });
+
+  it("a session's whole life is bounded from creation, however active it stays", async () => {
+    const { session, ada } = await newGroup();
+    // Activity just before every 3 AM, as one action a night would give, written directly since play is over by then.
+    const nights = [Date.UTC(2026, 10, 3, 9), Date.UTC(2026, 10, 4, 9), Date.UTC(2026, 10, 5, 9), Date.UTC(2026, 10, 6, 9)];
+    for (const night of nights) await h.db.write("UPDATE sessions SET last_activity_at = ? WHERE id = ?", [night - MINUTE, session.sessionId]);
+    h.time.now = Date.UTC(2026, 10, 5, 9) - 1; // Third 3 AM after creation, minus a moment.
+    expect((await poll(ada.playerToken, ada.groupId)).status).toBe(200);
+    h.time.now = Date.UTC(2026, 10, 5, 9);
+    expectRefused(await poll(ada.playerToken, ada.groupId), "token_expired");
   });
 
   it("activity before the last hour earns no extension", async () => {
+    h.time.now = EXPIRY - 2 * HOUR - 10 * MINUTE;
     const { ada } = await newGroup();
     h.time.now = EXPIRY - 2 * HOUR;
     await send(ada.playerToken, endTurn(1));
@@ -695,12 +773,23 @@ describe("expiry is checked on every read", () => {
     expect(kept.body["settings"]).toEqual(scenario());
   });
 
-  it("past 90 minutes a poll is refused, though the token is still good", async () => {
-    const { ada } = await newGroup();
+  it("past 90 minutes play stops: actions and joins are refused alike", async () => {
+    const { session, ada } = await newGroup();
     h.time.now = START_TIME + 90 * MINUTE - 1;
-    expect((await poll(ada.playerToken, ada.groupId)).status).toBe(200);
+    expect((await send(ada.playerToken, endTurn(1))).status).toBe(200);
     h.time.now = START_TIME + 90 * MINUTE;
-    expectRefused(await poll(ada.playerToken, ada.groupId), "session_ended");
+    expectRefused(await send(ada.playerToken, endTurn(2)), "session_ended");
+    expectRefused(await h.post("join", { body: { code: session.classCode, nickname: "Late" } }), "session_ended");
+    expectRefused(await h.post("join", { body: { code: ada.groupCode, nickname: "Late" } }), "session_ended");
+  });
+
+  it("past 90 minutes a poll still answers, so a late reveal reaches everyone", async () => {
+    const { session, ada } = await newGroup();
+    h.time.now = START_TIME + 3 * HOUR;
+    await writeReveal(session.sessionId, 1);
+    const reply = await poll(ada.playerToken, ada.groupId, ada.version);
+    expect(reply.status).toBe(200);
+    expect(reply.body).toMatchObject({ phase: "revealed", revealed: { attempt: 1 } });
   });
 });
 
@@ -743,7 +832,7 @@ describe("end session", () => {
     const bo = await join(ada.groupCode, "Bo");
     await h.db.write("INSERT INTO chat_messages (group_id, member_id, text, created_at) VALUES (?, NULL, 'hello', 0)", [ada.groupId]);
 
-    await endSession(h.db, session.sessionId);
+    await endSession(h.db, session.sessionId, h.time.now);
 
     expect(await h.db.read("SELECT id FROM chat_messages")).toEqual([]);
     const members = await h.db.read("SELECT nickname FROM members");
@@ -754,7 +843,7 @@ describe("end session", () => {
 
   it("the next poll returns the ended phase and not invalid_token, even from a client up to date", async () => {
     const { session, ada } = await newGroup();
-    await endSession(h.db, session.sessionId);
+    await endSession(h.db, session.sessionId, h.time.now);
     const reply = await poll(ada.playerToken, ada.groupId, ada.version);
     expect(reply.status).toBe(200);
     expect(reply.body).toMatchObject({ changed: true, phase: "ended", chat: [] });
@@ -763,14 +852,14 @@ describe("end session", () => {
 
   it("still answers ended past the 90 minute limit", async () => {
     const { session, ada } = await newGroup();
-    await endSession(h.db, session.sessionId);
+    await endSession(h.db, session.sessionId, h.time.now);
     h.time.now += 91 * MINUTE;
     expect((await poll(ada.playerToken, ada.groupId)).body).toMatchObject({ phase: "ended" });
   });
 
   it("refuses actions and joins, and its codes stop looking active", async () => {
     const { session, ada } = await newGroup();
-    await endSession(h.db, session.sessionId);
+    await endSession(h.db, session.sessionId, h.time.now);
     expectRefused(await send(ada.playerToken, endTurn(1)), "session_ended");
     expectRefused(await h.post("join", { body: { code: ada.groupCode, nickname: "Bo" } }), "session_ended");
     expectRefused(await h.post("join", { body: { code: session.classCode, nickname: "Bo" } }), "session_ended");
@@ -796,16 +885,30 @@ describe("rate limits on guessing", () => {
     });
   }
 
-  it("a limited address cannot use a good code either", async () => {
+  it("a correct code is never refused by the failure limit, so one bad guesser cannot block a shared address", async () => {
     const session = await newSession();
-    for (let i = 0; i < 10; i++) await guess("lookup");
-    expectRefused(await h.post("lookup", { address: "203.0.113.9", body: { code: session.classCode } }), "rate_limited");
+    for (let i = 0; i < 11; i++) await guess("lookup");
+    for (let i = 0; i < 11; i++) await guess("join");
+    expect((await h.post("lookup", { address: "203.0.113.9", body: { code: session.classCode } })).status).toBe(200);
+    expect((await h.post("join", { address: "203.0.113.9", body: { code: session.classCode, nickname: "Honest" } })).status).toBe(200);
   });
 
-  it("a whole class joining from one address is not limited, since only failures count", async () => {
+  it("a whole class joining from one address is not limited by failures, since only failures count there", async () => {
     const session = await newSession();
-    for (let i = 0; i < 15; i++) await join(session.classCode, `P${String(i)}`);
-    expect(await h.db.read("SELECT count FROM failed_lookups")).toEqual([]);
+    for (let i = 0; i < 15; i++) await join(session.classCode, `P${String(i)}`, "203.0.113.60");
+    expect(await h.db.read("SELECT count FROM failed_lookups WHERE kind <> 'class_join'")).toEqual([]);
+  });
+
+  it("an expired count stops counting, even in the same window", async () => {
+    const start = h.time.now - (h.time.now % MINUTE);
+    const key = (await (async () => {
+      await guess("join");
+      return String((await h.db.read("SELECT address_hash FROM failed_lookups"))[0]?.["address_hash"]);
+    })());
+    await h.db.write("UPDATE failed_lookups SET count = 10, expires_at = ? WHERE address_hash = ?", [h.time.now, key]);
+    expectRefused(await guess("join"), "code_not_active");
+    const row = (await h.db.read("SELECT count FROM failed_lookups WHERE window_start = ?", [start]))[0];
+    expect(row?.["count"]).toBe(1);
   });
 
   it("stores a keyed hash of the address, never the address", async () => {
@@ -889,6 +992,265 @@ describe("the cron route", () => {
       expectRefused({ status: response.status, body: (await response.json()) as Record<string, unknown>, headers: response.headers }, "cron_secret_required");
     }
     expect(await h.db.read("SELECT id FROM clearing_runs")).toEqual([]);
+  });
+});
+
+describe("joining again: retries and reloads", () => {
+  const TOKEN = "client_made_token_0123456789abcdef";
+  const joinWith = (code: string, token: string, nickname = "Ada") => h.post("join", { body: { code, nickname, playerToken: token } });
+
+  it("a retried join with the same client token gets the same seat and takes no second one", async () => {
+    const session = await newSession();
+    const first = await joinWith(session.classCode, TOKEN);
+    const again = await joinWith(session.classCode, TOKEN);
+    expect(again.body).toEqual(first.body);
+    expect(await h.db.read("SELECT id FROM members")).toHaveLength(1);
+    expect(await h.db.read("SELECT id FROM groups")).toHaveLength(1);
+  });
+
+  it("a reload with the token joins nothing new, by group code too", async () => {
+    const { ada } = await newGroup();
+    const bo = await joinWith(ada.groupCode, TOKEN, "Bo");
+    const reload = await joinWith(ada.groupCode, TOKEN, "Bo");
+    expect(reload.body["seat"]).toBe(bo.body["seat"]);
+    expect(await h.db.read("SELECT id FROM members")).toHaveLength(2);
+  });
+
+  it("a retry still gets its seat after the group locked or play time ran out", async () => {
+    const { ada } = await newGroup();
+    const first = await joinWith(ada.groupCode, TOKEN, "Bo");
+    await h.db.write("UPDATE groups SET locked = 1");
+    h.time.now += 2 * HOUR;
+    const again = await joinWith(ada.groupCode, TOKEN, "Bo");
+    expect(again.status).toBe(200);
+    expect(again.body["seat"]).toBe(first.body["seat"]);
+  });
+
+  it("two sends of one join at once still take one seat", async () => {
+    const session = await newSession();
+    const replies = await Promise.all([joinWith(session.classCode, TOKEN), joinWith(session.classCode, TOKEN)]);
+    expect(replies.map((r) => r.status)).toEqual([200, 200]);
+    expect(replies[0]?.body["groupId"]).toBe(replies[1]?.body["groupId"]);
+    expect(await h.db.read("SELECT id FROM members")).toHaveLength(1);
+  });
+
+  it("a token cannot carry a seat into another group, and a token that left stays out", async () => {
+    const session = await newSession();
+    await joinWith(session.classCode, TOKEN);
+    const other = await join(session.classCode, "Bo");
+    expectRefused(await joinWith(other.groupCode, TOKEN), "wrong_group");
+    await h.post("leave", { token: TOKEN });
+    expectRefused(await joinWith(session.classCode, TOKEN), "removed_from_group");
+  });
+
+  it("a malformed client token is refused", async () => {
+    const session = await newSession();
+    expectRefused(await joinWith(session.classCode, "short"), "invalid_request");
+  });
+});
+
+describe("races between a check and its write", () => {
+  it("an action can't land after its player leaves between the check and the write", async () => {
+    const { ada } = await newGroup();
+    h.beforeNextBatch(async () => void (await h.db.write("UPDATE members SET left_at = 1")));
+    expectRefused(await send(ada.playerToken, endTurn(1)), "removed_from_group");
+    expect(await h.db.read("SELECT seq FROM actions")).toEqual([]);
+  });
+
+  it("an action can't land after End session between the check and the write", async () => {
+    const { session, ada } = await newGroup();
+    h.beforeNextBatch(() => endSession(h.db, session.sessionId, h.time.now));
+    expectRefused(await send(ada.playerToken, endTurn(1)), "session_ended");
+    expect(await h.db.read("SELECT seq FROM actions")).toEqual([]);
+  });
+
+  it("a join can't land after End session between the check and the write", async () => {
+    const { session, ada } = await newGroup();
+    h.beforeNextBatch(() => endSession(h.db, session.sessionId, h.time.now));
+    expectRefused(await h.post("join", { body: { code: ada.groupCode, nickname: "Bo" } }), "session_ended");
+    h.beforeNextBatch(() => endSession(h.db, session.sessionId, h.time.now));
+    await setPhase(session.sessionId, "guided");
+    expectRefused(await h.post("join", { body: { code: session.classCode, nickname: "Cy" } }), "session_ended");
+    expect(await h.db.read("SELECT id FROM members")).toHaveLength(1);
+  });
+
+  it("a join racing the nightly clear fails cleanly and leaves no orphans", async () => {
+    const { session, ada } = await newGroup();
+    h.beforeNextBatch(async () => void (await clearExpired(h.db, Date.UTC(2026, 10, 3, 9))));
+    expectRefused(await h.post("join", { body: { code: ada.groupCode, nickname: "Bo" } }), "code_not_active");
+    expect(await countOrphans(h.db)).toBe(0);
+    expect(await h.db.read("SELECT id FROM sessions WHERE id = ?", [session.sessionId])).toEqual([]);
+  });
+
+  it("a class join racing the nightly clear fails cleanly too", async () => {
+    const session = await newSession();
+    h.beforeNextBatch(async () => void (await clearExpired(h.db, Date.UTC(2026, 10, 3, 9))));
+    expectRefused(await h.post("join", { body: { code: session.classCode, nickname: "Bo" } }), "code_not_active");
+    expect(await countOrphans(h.db)).toBe(0);
+  });
+
+  it("an action can't land after rooms go off between the check and the write", async () => {
+    const { ada } = await newGroup();
+    h.beforeNextBatch(async () => void (await h.db.write("UPDATE settings SET rooms_on = 0")));
+    expectRefused(await send(ada.playerToken, endTurn(1)), "rooms_off");
+  });
+});
+
+describe("rooms off", () => {
+  it("stops joins and actions, and polls still answer so a reveal can be seen", async () => {
+    const { session, ada } = await newGroup();
+    await h.db.write("UPDATE settings SET rooms_on = 0");
+    expectRefused(await h.post("join", { body: { code: ada.groupCode, nickname: "Bo" } }), "rooms_off");
+    expectRefused(await h.post("join", { body: { code: session.classCode, nickname: "Bo" } }), "rooms_off");
+    expectRefused(await send(ada.playerToken, endTurn(1)), "rooms_off");
+    await writeReveal(session.sessionId, 1);
+    expect((await poll(ada.playerToken, ada.groupId)).body).toMatchObject({ phase: "revealed" });
+  });
+});
+
+describe("bounds on one group", () => {
+  it("join and leave churn stops at 12 member rows", async () => {
+    const { ada } = await newGroup();
+    for (let i = 0; i < 11; i++) {
+      const p = await join(ada.groupCode, `P${String(i)}`);
+      await h.post("leave", { token: p.playerToken });
+    }
+    expectRefused(await h.post("join", { body: { code: ada.groupCode, nickname: "One too many" } }), "group_full");
+  });
+
+  it(`actions stop at ${String(MAX_ACTIONS_PER_GROUP)}`, async () => {
+    const { ada } = await newGroup();
+    await h.db.write("UPDATE groups SET last_seq = ? WHERE id = ?", [MAX_ACTIONS_PER_GROUP, ada.groupId]);
+    expectRefused(await send(ada.playerToken, endTurn(MAX_ACTIONS_PER_GROUP + 1)), "rate_limited");
+  });
+
+  it("a later join keeps an admin's reassignment and gives the newcomer only free stations", async () => {
+    const { ada } = await newGroup();
+    await join(ada.groupCode, "Bo");
+    // As admin/manage reassign (item 32) will: Ada keeps only Station 1, Bo keeps Station 3, Station 2 is free.
+    await h.db.writeAll([
+      { sql: "UPDATE members SET stations = '[1]' WHERE seat = 1" },
+      { sql: "UPDATE members SET stations = '[3]' WHERE seat = 2" },
+    ]);
+    const cy = await join(ada.groupCode, "Cy");
+    expect(cy.stations).toEqual([2]);
+    const rows = await h.db.read("SELECT seat, stations FROM members ORDER BY seat");
+    expect(rows.map((r) => r["stations"])).toEqual(["[1]", "[3]", "[2]"]);
+  });
+});
+
+describe("what a leave writes", () => {
+  it("moves the group version and clears the leaver's stations in the row", async () => {
+    const { ada } = await newGroup();
+    const bo = await join(ada.groupCode, "Bo");
+    const before = Number((await h.db.read("SELECT version FROM groups"))[0]?.["version"]);
+    await h.post("leave", { token: bo.playerToken });
+    expect((await h.db.read("SELECT version FROM groups"))[0]?.["version"]).toBe(before + 1);
+    expect((await h.db.read("SELECT stations FROM members WHERE seat = 2"))[0]?.["stations"]).toBe("[]");
+  });
+});
+
+describe("the out of sync flag and hash", () => {
+  const groupRow = async () => (await h.db.read("SELECT flagged, last_hash FROM groups"))[0];
+  const sessionVersion = async () => Number((await h.db.read("SELECT version FROM sessions"))[0]?.["version"]);
+  const same = { round: 1, wip: 7, shipped: 0 };
+
+  it("stores the last hash, and the flag names the seat that raised it", async () => {
+    const { ada } = await newGroup();
+    const bo = await join(ada.groupCode, "Bo");
+    await send(ada.playerToken, endTurn(1, { station: 1, hash: 4242, summary: same }));
+    expect(await groupRow()).toEqual({ flagged: 0, last_hash: 4242 });
+
+    const v = await sessionVersion();
+    await send(bo.playerToken, endTurn(2, { seat: 2, flagged: true, summary: same }));
+    expect((await groupRow())?.["flagged"]).toBe(2);
+    expect(await sessionVersion()).toBe(v + 1); // The flag alone moves the session version.
+
+    await send(ada.playerToken, endTurn(3, { station: 1, summary: same }));
+    expect((await groupRow())?.["flagged"]).toBe(2); // Another seat's clean action does not clear it.
+    await send(bo.playerToken, endTurn(4, { seat: 2, summary: same }));
+    expect((await groupRow())?.["flagged"]).toBe(0);
+  });
+});
+
+describe("a duplicate action id", () => {
+  it("with different content is a conflict, not a silent success", async () => {
+    const { ada } = await newGroup();
+    const action = endTurn(1);
+    await send(ada.playerToken, action);
+    expectRefused(await send(ada.playerToken, { ...action, hash: 99 }), "sequence_conflict");
+    expect((await send(ada.playerToken, action)).status).toBe(200);
+  });
+
+  it("is refused by the database itself, not only by the route", async () => {
+    const { ada } = await newGroup();
+    await send(ada.playerToken, endTurn(1, { actionId: "same" }));
+    await expect(
+      h.db.write("INSERT INTO actions (group_id, seq, action_id, payload, created_at) VALUES (?, 2, 'same', '{}', 0)", [ada.groupId]),
+    ).rejects.toThrow(/UNIQUE/);
+  });
+});
+
+describe("body size", () => {
+  it("is counted in bytes, so a body of few but wide characters is refused", async () => {
+    const session = await newSession();
+    const narrow = await h.post("join", { body: { code: session.classCode, nickname: "Ada", pad: "a".repeat(60_000) } });
+    expect(narrow.status).toBe(200);
+    const wide = await h.post("join", { body: { code: session.classCode, nickname: "Bo", pad: "é".repeat(33_000) } });
+    expectRefused(wide, "invalid_request");
+  });
+
+  it("a declared length past the limit is refused without reading the body", async () => {
+    const request = new Request("http://local.test/api/lookup", { method: "POST", headers: { "content-length": "999999" }, body: JSON.stringify({ code: "ABCDE2" }) });
+    expect(await (await dispatch(request, h.deps)).json()).toEqual({ code: "invalid_request" });
+  });
+});
+
+describe("poll paging", () => {
+  it(`returns at most ${String(POLL_PAGE_ACTIONS)} actions, says more wait, and the next poll gets the rest`, async () => {
+    const { ada } = await newGroup();
+    const rows = Array.from({ length: 600 }, (_, i) => ({
+      sql: "INSERT INTO actions (group_id, seq, action_id, payload, hash, summary, flagged, created_at) VALUES (?, ?, ?, ?, 1, '{\"round\":1,\"wip\":0,\"shipped\":0}', 0, 0)",
+      args: [ada.groupId, i + 1, `a${String(i)}`, JSON.stringify({ kind: "checkRound", seat: 1, round: 1 })],
+    }));
+    await h.db.writeAll([...rows, { sql: "UPDATE groups SET last_seq = 600, version = version + 1 WHERE id = ?", args: [ada.groupId] }]);
+
+    const first = (await poll(ada.playerToken, ada.groupId, ada.version)).body as Extract<PollUpdate, { changed: true }>;
+    expect(first.actions).toHaveLength(POLL_PAGE_ACTIONS);
+    expect(first.more).toBe(true);
+    expect(first.version).toBe(ada.version);
+    const second = (await poll(ada.playerToken, ada.groupId, first.version, POLL_PAGE_ACTIONS)).body as Extract<PollUpdate, { changed: true }>;
+    expect(second.actions.map((a) => a.seq)).toEqual(Array.from({ length: 100 }, (_, i) => POLL_PAGE_ACTIONS + 1 + i));
+    expect(second.more).toBe(false);
+    expect(second.version).toBe(ada.version + 1);
+  });
+});
+
+describe("the admin cookie on poll", () => {
+  const query = (groupId: string) => ({ groupId, version: 0, seq: 0, chatId: 0 });
+
+  it("a stale player token in the same browser does not lock the admin out", async () => {
+    const { session, ada } = await newGroup();
+    const reply = await h.get("poll", { token: "an old token from last week", adminCookie: session.adminToken, query: query(ada.groupId) });
+    expect(reply.status).toBe(200);
+  });
+
+  it("an admin's poll of an expired session is refused", async () => {
+    const { session, ada } = await newGroup();
+    h.time.now = Date.UTC(2026, 10, 3, 9);
+    expectRefused(await h.get("poll", { adminCookie: session.adminToken, query: query(ada.groupId) }), "token_expired");
+  });
+});
+
+describe("end session on a session living on its read extension", () => {
+  it("still answers ended and not token_expired", async () => {
+    h.time.now = Date.UTC(2026, 10, 3, 9) - 80 * MINUTE;
+    const { session, ada } = await newGroup();
+    h.time.now = Date.UTC(2026, 10, 3, 9) - 30 * MINUTE;
+    await send(ada.playerToken, endTurn(1));
+    h.time.now = Date.UTC(2026, 10, 3, 10); // Past the stored expiry, inside the read extension.
+    await endSession(h.db, session.sessionId, h.time.now);
+    expect((await poll(ada.playerToken, ada.groupId)).body).toMatchObject({ phase: "ended" });
   });
 });
 

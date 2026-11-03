@@ -1,8 +1,8 @@
 /** What every route shares: dependencies, refusals with their status, and JSON replies. Server only. */
-import type { ServerErrorCode } from "../transport/transport";
+import type { ServerErrorCode } from "../transport/transport.js";
 import { randomInt } from "node:crypto";
-import { openDb, type Db } from "./db";
-import { generateCode } from "./codes";
+import { openDb, type Db } from "./db.js";
+import { generateCode } from "./codes.js";
 
 export type Deps = {
   db: Db;
@@ -69,15 +69,42 @@ export function failureResponse(): Response {
   return new Response(JSON.stringify({ code: "server_failure" }), { status: 500, headers: JSON_HEADERS });
 }
 
-const MAX_BODY_CHARS = 65_536; // Inferred. A scenario is far smaller, and this bounds a bad request.
+/** Inferred. A scenario is far smaller, and this bounds a bad request. Counted in bytes. */
+export const MAX_BODY_BYTES = 65_536;
+
+/** Reads at most MAX_BODY_BYTES, refusing a larger body without reading the rest. */
+async function readCapped(request: Request): Promise<Uint8Array> {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > MAX_BODY_BYTES) throw new Refusal("invalid_request");
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel();
+      throw new Refusal("invalid_request");
+    }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.byteLength;
+  }
+  return bytes;
+}
 
 /** The JSON object in the body, or invalid_request. */
 export async function readBody(request: Request): Promise<Record<string, unknown>> {
-  const text = await request.text();
-  if (text.length > MAX_BODY_CHARS) throw new Refusal("invalid_request");
+  const bytes = await readCapped(request);
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     throw new Refusal("invalid_request");
   }

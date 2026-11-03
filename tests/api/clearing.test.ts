@@ -20,6 +20,8 @@ afterEach(() => h.close());
 
 /** Monday's session expires at 3 AM Central on Tuesday. */
 const EXPIRY = Date.UTC(2026, 10, 3, 9);
+/** Made at 1:35 AM, late enough to still be playing in the last hour before 3 AM. */
+const LATE_START = EXPIRY - 85 * MINUTE;
 const CHILD_TABLES = ["chat_messages", "decisions", "actions", "members", "groups", "sessions"];
 
 async function count(table: string, where = "1 = 1"): Promise<number> {
@@ -136,6 +138,7 @@ describe("the nightly clear", () => {
   });
 
   it("extends a session with activity in the last hour by one night, and clears it the next night if idle", async () => {
+    h.time.now = LATE_START;
     const { joined, sessionId } = await fullSession();
     h.time.now = EXPIRY - 30 * MINUTE;
     await sendAction(joined);
@@ -153,6 +156,7 @@ describe("the nightly clear", () => {
   });
 
   it("activity before the last hour earns nothing", async () => {
+    h.time.now = LATE_START;
     const { joined } = await fullSession();
     h.time.now = EXPIRY - 61 * MINUTE;
     await sendAction(joined);
@@ -161,6 +165,7 @@ describe("the nightly clear", () => {
   });
 
   it("activity at exactly one hour before counts", async () => {
+    h.time.now = LATE_START;
     const { joined } = await fullSession();
     h.time.now = EXPIRY - HOUR;
     await sendAction(joined);
@@ -169,10 +174,11 @@ describe("the nightly clear", () => {
   });
 
   it("an ended session is cleared even if active in the last hour, and its member rows stayed until now", async () => {
+    h.time.now = LATE_START;
     const { joined, sessionId } = await fullSession();
     h.time.now = EXPIRY - 10 * MINUTE;
     await sendAction(joined);
-    await endSession(h.db, sessionId);
+    await endSession(h.db, sessionId, h.time.now);
     expect(await count("members")).toBe(1);
     h.time.now = EXPIRY;
     expect((await clearExpired(h.db, h.time.now)).counts["sessions"]).toBe(1);
@@ -210,7 +216,7 @@ describe("the nightly clear", () => {
     expect(runs[0]?.["ran_at"]).toBe(EXPIRY);
     expect(runs[0]?.["expires_at"]).toBe(EXPIRY + 30 * 24 * HOUR);
     expect(JSON.parse(String(runs[0]?.["counts"]))).toMatchObject({ sessions: 1, orphans: 0 });
-    expect(await count("failed_lookups")).toBe(0);
+    expect(await count("failed_lookups", "kind <> 'class_join'")).toBe(0);
   });
 
   it("the orphan check notices a code with nothing behind it, and the route reports failure", async () => {
@@ -255,11 +261,13 @@ describe("3 AM Central, worked by hand", () => {
   });
 
   it("an extension repeats only while activity continues", () => {
-    const base = { phase: "guided", expires_at: EXPIRY };
+    const base = { phase: "guided", expires_at: EXPIRY, created_at: START_TIME };
     expect(effectiveExpiry({ ...base, last_activity_at: 0 })).toBe(EXPIRY);
     expect(effectiveExpiry({ ...base, last_activity_at: EXPIRY - HOUR })).toBe(Date.UTC(2026, 10, 4, 9));
     expect(effectiveExpiry({ ...base, last_activity_at: Date.UTC(2026, 10, 4, 8, 30) })).toBe(Date.UTC(2026, 10, 5, 9));
-    expect(effectiveExpiry({ phase: "ended", expires_at: EXPIRY, last_activity_at: EXPIRY - 1 })).toBe(EXPIRY);
+    expect(effectiveExpiry({ phase: "ended", expires_at: EXPIRY, last_activity_at: EXPIRY - 1, created_at: START_TIME })).toBe(EXPIRY);
+    // Never past the third 3 AM after creation, however late the activity.
+    expect(effectiveExpiry({ ...base, last_activity_at: Date.UTC(2026, 10, 5, 8, 30) })).toBe(Date.UTC(2026, 10, 5, 9));
   });
 
   it("the month counter uses the Central calendar", () => {
@@ -269,6 +277,22 @@ describe("3 AM Central, worked by hand", () => {
 
   it("the start time the tests use is what they claim", () => {
     expect(next3amCentral(START_TIME)).toBe(EXPIRY);
+  });
+});
+
+describe("chat rows", () => {
+  it("hold at most 500 characters", async () => {
+    const { joined } = await fullSession();
+    await expect(h.db.write("INSERT INTO chat_messages (group_id, text, created_at) VALUES (?, ?, 0)", [joined.groupId, "x".repeat(501)])).rejects.toThrow(/CHECK/);
+    await h.db.write("INSERT INTO chat_messages (group_id, text, created_at) VALUES (?, ?, 0)", [joined.groupId, "x".repeat(500)]);
+  });
+
+  it("the orphan check notices a chat message whose member is gone", async () => {
+    const { joined } = await fullSession();
+    await h.db.write("PRAGMA foreign_keys = OFF");
+    await h.db.write("INSERT INTO chat_messages (group_id, member_id, text, created_at) VALUES (?, 'gone', 'hi', 0)", [joined.groupId]);
+    await h.db.write("PRAGMA foreign_keys = ON");
+    expect(await countOrphans(h.db)).toBe(1);
   });
 });
 

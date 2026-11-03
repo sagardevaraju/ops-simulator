@@ -1,14 +1,14 @@
 /**
  * The poll route. It never writes. An unchanged poll costs one statement of 3 indexed rows, and
- * the rest reads only when the group's version moved. Attempt seeds are read only after a reveal,
- * and only the revealed attempt's seed leaves this file. Server only.
+ * the rest reads only when the group's version moved. It answers until the session expires, past
+ * the 90 minutes of play, so a late reveal still arrives. Attempt seeds are read only after a
+ * reveal, and only the revealed attempt's seed leaves this file. Server only.
  */
-import type { Action, ActionBody } from "../../core/types";
-import type { ChatMessage, GroupDecision, Phase, PollUpdate, Revealed, Since } from "../../transport/transport";
-import { adminCookie, bearerToken, findAdmin, requirePlayer } from "../auth";
-import { isExpired, type Db, type Row, type Stmt } from "../db";
-import { Refusal, reply, type Deps } from "../http";
-import { POLL_LIMIT_MS } from "../limits";
+import type { Action, ActionBody } from "../../core/types.js";
+import { POLL_PAGE_ACTIONS, POLL_PAGE_CHAT, type ChatMessage, type GroupDecision, type Phase, type PollUpdate, type Revealed, type Since } from "../../transport/transport.js";
+import { adminCookie, bearerToken, findAdmin, requirePlayer } from "../auth.js";
+import { isExpired, type Db, type Row, type Stmt } from "../db.js";
+import { Refusal, reply, type Deps } from "../http.js";
 
 function readSince(url: URL): Since {
   const groupId = url.searchParams.get("groupId");
@@ -22,17 +22,17 @@ function readSince(url: URL): Since {
 }
 
 /** Exported so the test can show these statements use their indexes. */
-export const ACTIONS_SQL = "SELECT seq, action_id, payload, hash, summary, flagged FROM actions WHERE group_id = ? AND seq > ? ORDER BY seq";
+export const ACTIONS_SQL = "SELECT seq, action_id, payload, hash, summary, flagged FROM actions WHERE group_id = ? AND seq > ? ORDER BY seq LIMIT ?";
 export const CHAT_SQL = `SELECT c.id, c.text, c.created_at, m.seat, m.nickname
   FROM chat_messages c LEFT JOIN members m ON m.id = c.member_id
-  WHERE c.group_id = ? AND c.id > ? ORDER BY c.id`;
+  WHERE c.group_id = ? AND c.id > ? ORDER BY c.id LIMIT ?`;
 export const MEMBERS_SQL = "SELECT seat, nickname, stations FROM members WHERE group_id = ? AND left_at IS NULL ORDER BY seat";
 const SEEDS_SQL = "SELECT attempt_seeds FROM sessions WHERE id = ?";
 const DECISIONS_SQL = `SELECT g.number, d.method, d.value, d.prediction
   FROM decisions d JOIN groups g ON g.id = d.group_id
   WHERE d.session_id = ? AND d.attempt = ? ORDER BY g.number`;
 
-function toAction(row: Row): Action {
+export function toAction(row: Row): Action {
   const payload = JSON.parse(String(row["payload"])) as ActionBody & { seat: number; round: number };
   return {
     ...payload,
@@ -82,19 +82,23 @@ type Viewed = {
 async function fullUpdate(db: Db, viewed: Viewed, since: Since): Promise<PollUpdate> {
   const reveal = viewed.revealed_attempt;
   const stmts: Stmt[] = [
-    { sql: ACTIONS_SQL, args: [since.groupId, since.seq] },
-    { sql: CHAT_SQL, args: [since.groupId, since.chatId] },
+    // One row past the page says whether more wait.
+    { sql: ACTIONS_SQL, args: [since.groupId, since.seq, POLL_PAGE_ACTIONS + 1] },
+    { sql: CHAT_SQL, args: [since.groupId, since.chatId, POLL_PAGE_CHAT + 1] },
     { sql: MEMBERS_SQL, args: [since.groupId] },
   ];
   if (reveal !== null) {
     stmts.push({ sql: SEEDS_SQL, args: [viewed.session_id] }, { sql: DECISIONS_SQL, args: [viewed.session_id, reveal] });
   }
-  const [actions, chat, members, seedRows, decisions] = await db.readAll(stmts);
+  const [actions = [], chat = [], members, seedRows, decisions] = await db.readAll(stmts);
+  const more = actions.length > POLL_PAGE_ACTIONS || chat.length > POLL_PAGE_CHAT;
   return {
     changed: true,
-    version: viewed.version,
-    actions: (actions ?? []).map(toAction),
-    chat: (chat ?? []).map(toChat),
+    // With more to come, answer with the version asked about, so the next poll is not a short reply.
+    version: more ? since.version : viewed.version,
+    more,
+    actions: actions.slice(0, POLL_PAGE_ACTIONS).map(toAction),
+    chat: chat.slice(0, POLL_PAGE_CHAT).map(toChat),
     phase: viewed.phase,
     attempt: viewed.attempt,
     members: (members ?? []).map((m) => ({
@@ -106,28 +110,30 @@ async function fullUpdate(db: Db, viewed: Viewed, since: Since): Promise<PollUpd
   };
 }
 
-/** Sessions are limited to 90 minutes of polling. An ended session still answers, so the client learns it ended. */
-function checkPollWindow(viewed: Viewed, now: number): void {
-  if (viewed.phase !== "ended" && now >= viewed.created_at + POLL_LIMIT_MS) throw new Refusal("session_ended");
-}
-
+/**
+ * The admin cookie wins when it is good for this group, so a stale player token left in the same
+ * browser cannot lock the admin out. Otherwise the player token decides.
+ */
 export async function poll(request: Request, deps: Deps): Promise<Response> {
   const since = readSince(new URL(request.url));
   const now = deps.now();
   const cookie = adminCookie(request);
-  let viewed: Viewed;
-  if (!bearerToken(request) && cookie) {
+  let viewed: Viewed | null = null;
+  if (cookie) {
     const admin = await findAdmin(deps.db, cookie, since.groupId);
-    if (!admin) throw new Refusal("invalid_admin_token");
-    if (isExpired(admin, now)) throw new Refusal("token_expired");
-    if (admin.group_id === null) throw new Refusal("wrong_group");
-    viewed = { ...admin, version: Number(admin.version) };
-  } else {
+    const usable = admin && !isExpired(admin, now) && admin.group_id !== null;
+    if (usable) viewed = { ...admin, version: Number(admin.version) };
+    else if (!bearerToken(request)) {
+      if (!admin) throw new Refusal("invalid_admin_token");
+      if (isExpired(admin, now)) throw new Refusal("token_expired");
+      throw new Refusal("wrong_group");
+    }
+  }
+  if (!viewed) {
     const player = await requirePlayer(request, deps);
     if (player.group_id !== since.groupId) throw new Refusal("wrong_group");
     viewed = player;
   }
-  checkPollWindow(viewed, now);
   if (viewed.version === since.version) return reply({ changed: false } satisfies PollUpdate);
   return reply(await fullUpdate(deps.db, viewed, since));
 }
