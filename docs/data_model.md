@@ -47,6 +47,7 @@ One versioned JSON object, used by share links, `scenarios.settings` and `sessio
 | `handPlaySeed`, `decisionSeed` | 0 to 4,294,967,295 | `decisionSeed` is for solo play. A session ignores it and draws its own attempt seeds |
 | `stations` | `[{ successPpm, k, breakdownStartPpm, breakdownLengthRounds }]` | Per station. See `docs/plant_spec.md` |
 | `breakdownWindows` | `[{ station, fromRound, rounds }]` | Admin windows |
+| `capacityForm` | `plan` or `success` | `plan` by default. `success` scales the stations, for E2b and the robustness row. Assumed under Sagar's instruction of 2026-10-31 |
 | `capacityError` | `{ lowPpm, highPpm }` or null, signed, at least minus 999,999 | The planner's error range under the plan form, assumed under Sagar's instruction of 2026-10-31 |
 | `planCapacityPpm` | 0 to 1,000,000 | Ignored when `capacityError` is set, since each attempt derives its own plan figure. Assumed under Sagar's instruction of 2026-10-31 |
 | `orders` | `{ pattern: "none" \| "steady" \| "random", ratePpm, loadAtPlanPpm }` | With `capacityError`, `ratePpm` is set per attempt from `loadAtPlanPpm` and that attempt's plan figure. Assumed under Sagar's instruction of 2026-10-31 |
@@ -54,7 +55,7 @@ One versioned JSON object, used by share links, `scenarios.settings` and `sessio
 | `horizon`, `warmUp` | Up to 100,000 rounds, warm up below horizon. Measures game rounds `warmUp` + 1 to `horizon`, which is the gate's rounds `warmup` to `horizon` - 1 | The built in course robustness check skips the validator. See `docs/module_contract.md`, contradiction 3 |
 | `replications` | 1 to 10,000 | Inferred, gate sets the value |
 | `guidedRounds` | 0 to 20, default 2 | Upper limit inferred |
-| `decision` | `{ menu, objective: { floorWipLimit, outputShareMin, backlogGrowthMax }, predicted, baselines, timeBudget }` or null | `customerWaitTarget` is dropped, since wait depends on the run length in most cells. Assumed under Sagar's instruction of 2026-10-31. Time budget by Nov 15 |
+| `decision` | `{ menu, objective: { floorWipLimit, outputShareMin, backlogGrowthMax }, settleGrowthMax, predicted, baselines, timeBudget }` or null | `customerWaitTarget` is dropped, since wait depends on the run length in most cells. Assumed under Sagar's instruction of 2026-10-31. Time budget by Nov 15 |
 
 The shared validator checks shape and limits. Warnings at or above 100% utilization and the tight cap dry run are browser only. Up to 100 cards, as in item 11.
 
