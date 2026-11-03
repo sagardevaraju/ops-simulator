@@ -1,0 +1,32 @@
+// Takes the design showcase screenshots in docs/design_screens with Playwright.
+// Start the dev server first: npm run dev. Then: node spike/screenshot_showcase.mjs [base url]
+/* global console, process, document, URL */
+import { chromium } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+
+const base = process.argv[2] ?? "http://localhost:5173";
+const outDir = new URL("../docs/design_screens/", import.meta.url);
+await mkdir(outDir, { recursive: true });
+
+const browser = await chromium.launch();
+try {
+  for (const width of [1440, 390]) {
+    for (const theme of ["light", "dark"]) {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1, colorScheme: theme });
+      const page = await context.newPage();
+      page.on("pageerror", (err) => console.error("page error:", err.message));
+      page.on("console", (msg) => { if (msg.type() === "error") console.error("console:", msg.text()); });
+      await page.goto(`${base}/spike/style_showcase.html?theme=${theme}`, { waitUntil: "networkidle" });
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForSelector("#chart-wip canvas", { state: "attached" });
+      await page.waitForTimeout(400);
+      const file = fileURLToPath(new URL(`showcase-${width}-${theme}.png`, outDir));
+      await page.screenshot({ path: file, fullPage: true, scale: "css" });
+      console.log(`wrote ${file}`);
+      await context.close();
+    }
+  }
+} finally {
+  await browser.close();
+}

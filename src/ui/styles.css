@@ -177,8 +177,8 @@
   --card-stock-move: #1d3558;
   --steel: #6e7b86;
   --steel-light: #9aa6af;
-  --steel-dark: #2b343c;
-  --floor-paint: #273540;
+  --steel-dark: #414d58;
+  --floor-paint: #1f2b35;
   --hazard-dark: #15191d;
 }
 
@@ -222,8 +222,8 @@
     --card-stock-move: #1d3558;
     --steel: #6e7b86;
     --steel-light: #9aa6af;
-    --steel-dark: #2b343c;
-    --floor-paint: #273540;
+    --steel-dark: #414d58;
+    --floor-paint: #1f2b35;
     --hazard-dark: #15191d;
   }
 }
@@ -619,15 +619,18 @@ kbd {
 
 .andon {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.5em;
   font-family: var(--font-display);
   font-weight: 600;
   font-size: var(--text-sm);
 }
 
+/* The lamp sits on the first line, so a wrapped sentence keeps it at the top */
 .andon::before {
   content: "";
+  flex: none;
+  margin-top: 0.4em;
   width: 0.75em;
   height: 0.75em;
   border-radius: 50%;
@@ -808,17 +811,26 @@ kbd {
 .seg label {
   position: relative;
   display: inline-flex;
+  flex: 1 1 auto;
   align-items: center;
+  justify-content: center;
+  text-align: center;
   gap: 0.4em;
   min-height: calc(var(--control-h) - 8px);
-  padding: 0 var(--s-3);
+  padding: 0.3rem var(--s-3);
   border-radius: calc(var(--r-2) - 2px);
   font-family: var(--font-display);
   font-weight: 600;
   font-size: var(--text-sm);
+  line-height: 1.15;
   color: var(--muted);
   cursor: pointer;
   transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+/* Inside a form field the control fills the row, so two long choices share it evenly */
+.field .seg {
+  display: flex;
 }
 
 .seg label:hover {
@@ -1147,12 +1159,19 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 
 .lever .lever-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: var(--s-3);
+  gap: var(--s-1) var(--s-3);
+}
+
+.lever .lever-head label {
+  flex: none;
 }
 
 .lever output {
+  margin-left: auto;
+  text-align: right;
   font-weight: 800;
   font-size: var(--text-xl);
   font-stretch: 95%;
@@ -1516,6 +1535,29 @@ progress::-moz-progress-bar {
   font-size: var(--text-sm);
   color: var(--muted);
   letter-spacing: 0;
+}
+
+@media (max-width: 520px) {
+  .verdict {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* A phone cannot show every column, so say so once instead of cutting a number silently */
+.scroll-hint {
+  display: none;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+@media (max-width: 720px) {
+  .scroll-hint {
+    display: block;
+  }
+
+  .table-scroll {
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
 }
 
 /* ---------- Factory floor drawing ---------- */
