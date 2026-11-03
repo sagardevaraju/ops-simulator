@@ -25,6 +25,16 @@ describe("numbers are written with a true minus sign", () => {
   });
 });
 
+describe("an interval narrower than the digits shown says so", () => {
+  it("never prints the same number twice as a range", () => {
+    const id = "e1_slack|push_plan|load_at_plan=0.5|error=0|stations=3|hand_off=literal";
+    const base = fake(id, {});
+    const result = { ...base, metrics: { ...base.metrics, throughput: { mean: 0.4, se: 0.0001, n: 10, lo: 0.39985, hi: 0.40015 } } };
+    const out = outputFigure(findCell(id)!.cell, result);
+    expect(out.kind === "value" && out.interval).toBe("interval under \u00b10.0005");
+  });
+});
+
 describe("the planner's error is on the design system's base", () => {
   it("is minus the record's e, so the record's plus 15% reads as a plan 15% low", () => {
     const { cell } = findCell("e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=literal")!;

@@ -215,7 +215,7 @@ function chartsFor(layout: Layout, done: Done, handles: ChartHandle[], key: HTML
   const growth = seriesOf((_cell, r) => ({ y: r.growth.floor.mean, lo: r.growth.floor.lo, hi: r.growth.floor.hi }));
 
   const growthTop = Math.max(0, ...done.results.map((r) => Math.abs(r.growth.floor.hi ?? 0)));
-  const growthDigits = growthTop >= 0.005 ? 3 : 4;
+  const growthDigits = growthTop >= 0.05 ? 3 : 4;
   const digits = Math.max(...done.results.map((r) => r.metrics.throughput?.mean ?? 1).map((m) => (Math.abs(m) < 0.1 ? 4 : 3)));
   const base = { xs, xLabel: axis.label, xTick: axis.tick, xWord: axis.word };
   const specs = [

@@ -50,7 +50,11 @@ function intervalText(interval: Interval, digits: number, sign = false): string 
   if (interval.lo === null || interval.hi === null) return null;
   const f = sign ? signed : plain;
   if (interval.lo === interval.hi) return null;
-  return `${f(interval.lo, digits)} to ${f(interval.hi, digits)}`;
+  const lo = f(interval.lo, digits);
+  const hi = f(interval.hi, digits);
+  // An interval narrower than the last digit shown would read "0.400 to 0.400", so say how narrow it is.
+  if (lo === hi) return `interval under \u00b1${(0.5 * 10 ** -digits).toFixed(digits + 1)}`;
+  return `${lo} to ${hi}`;
 }
 
 /** A push setting whose release rate sits below the floor's capacity and below its orders ships its rate, A9. */

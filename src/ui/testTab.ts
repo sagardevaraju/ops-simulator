@@ -327,7 +327,12 @@ export function testTabScreen(): Screen {
             "li",
             {},
             statusOf(states.get(check.id)!),
-            h("button", { class: "glance-link", type: "button", onclick: () => plates.get(check.id)?.scrollIntoView({ block: "start" }) }, check.title),
+            h(
+              "span",
+              {},
+              h("button", { class: "glance-link", type: "button", onclick: () => plates.get(check.id)?.scrollIntoView({ block: "start" }) }, check.title),
+              check.checkedBySagar === false ? h("span", { class: "glance-mark" }, "not yet checked by Sagar") : null,
+            ),
           ),
         ),
       ),

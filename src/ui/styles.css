@@ -2704,7 +2704,7 @@ table.results-wide .flag {
   display: grid;
   grid-template-columns: 7.5rem 1fr;
   gap: var(--s-3);
-  align-items: baseline;
+  align-items: start;
 }
 
 .glance .status {
@@ -2724,6 +2724,15 @@ table.results-wide .flag {
   cursor: pointer;
   text-decoration: underline dotted var(--border-strong);
   text-underline-offset: 0.2em;
+}
+
+.glance-mark {
+  margin-left: var(--s-2);
+  font-size: var(--text-xs);
+  color: var(--amber);
+  font-family: var(--font-display);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .glance-link:hover {
