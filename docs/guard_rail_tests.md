@@ -1,6 +1,6 @@
 # Guard Rail Tests
 
-**Status: DRAFT, awaiting Sagar's approval**
+**Status: ASSUMED under Sagar's instruction of 2026-10-31, not read by him, guard rail files sha256 dab929fc78cd57f4**
 
 These are two new recorded tests for the lesson "buy a cap for its guard rail, not its WIP saving", around output 0.75 and when orders exceed capacity. The gate report's rule says a claim chosen after looking at data needs its own test recorded first, and this lesson was found after looking at the data. No cell here has run, and no result is known. Nobody has estimated one.
 
