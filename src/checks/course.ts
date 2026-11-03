@@ -4,8 +4,11 @@
  * inference that reproduces both optimal values the tab lists. The table is from
  * "The course's robustness test, worked by hand" in the design.
  */
-import { runBatch, type CellResult } from "../experiments/runner";
+import { runBatch, type CellResult, type Interval } from "../experiments/runner";
 import { COURSE, namedSetting } from "../experiments/settings";
+import { SE_LIMIT } from "./common";
+import chainFile from "./fixtures/course_chains.json";
+import firstRun from "./fixtures/course_first_run.json";
 import choice from "./fixtures/cross_check_choice.json";
 import { fmt, type CaseResult, type Check } from "./types";
 
@@ -53,58 +56,107 @@ export const courseEquations: Check = {
   },
 };
 
-const TOL = choice.courseSimulationTolerance;
+/** The first run's tolerances, kept for the record shown beside the chains. */
+const FIRST_RUN = choice.courseSimulationTolerance;
+const chains = chainFile as { cells: { cards: number; throughputPerCourseUnit: number }[] };
+/** Replications for the comparison with the chains, as in the first run. */
+const REPLICATIONS = FIRST_RUN.replications;
 
 function courseCells() {
   const setting = namedSetting("E2a.course")!;
   return setting.cells.filter((cell) => cell.handOff === "none" && (cell.label === "conwip" || cell.label === "push_random"));
 }
 
-function within(name: string, want: number, got: number | null, relative: number): CaseResult {
-  const pass = got !== null && Math.abs(got - want) <= relative * Math.abs(want);
-  return { name, expected: `${fmt(want, 3)} within ${relative * 100}%`, actual: fmt(got, 3), pass };
+/**
+ * Open line, one station, the engine's None order: a busy station finishes with chance s, then an
+ * arrival with chance a joins and starts. Its end of round count is a birth and death chain with
+ * mean L = rho (1 - a) / (1 - rho), rho = a / s, and departures are Bernoulli at a again, so five
+ * stations hold 5L. The course's 5r / (1 - r) is the continuous form with SCV 1.
+ */
+export function pushChainWip(share: number, s: number, stations: number): number {
+  const a = share * s;
+  return (stations * share * (1 - a)) / (1 - share);
 }
 
-/** Course units: one unit is 20 rounds, so throughput x 20 and cycle time / 20. WIP is in jobs. */
+/** Within SE_LIMIT standard errors of an exact figure. */
+function nearExact(name: string, want: number, got: Interval): CaseResult {
+  const pass = got.mean !== null && got.se !== null && Math.abs(got.mean - want) <= SE_LIMIT * got.se;
+  const z = got.mean !== null && got.se ? (got.mean - want) / got.se : Number.NaN;
+  return { name, expected: `${fmt(want, 4)} within ${SE_LIMIT} standard errors`, actual: `${fmt(got.mean, 4)}, ${fmt(z, 2)} standard errors`, pass };
+}
+
+function approximation(name: string, want: number, got: number | null): CaseResult {
+  return { name: `approximation, ${name}`, expected: fmt(want, 3), actual: `${fmt(got, 3)}, ${got === null ? "" : fmt(((got - want) / want) * 100, 1)}%`, pass: true, counted: false };
+}
+
+const scale = (x: Interval, by: number): Interval => ({
+  mean: x.mean === null ? null : x.mean * by,
+  se: x.se === null ? null : x.se * by,
+  n: x.n,
+  lo: x.lo === null ? null : x.lo * by,
+  hi: x.hi === null ? null : x.hi * by,
+});
+
+/**
+ * Course units: one unit is 20 rounds, so throughput x 20 and cycle time / 20. WIP is in jobs. Each
+ * figure is compared with its exact chain in standard errors, and the course's equations are shown
+ * beside it, labelled as approximations and not counted.
+ */
 export function courseSimulationCases(results: readonly CellResult[]): CaseResult[] {
   const cells = courseCells();
+  const s = COURSE.successPpm / 1e6;
   const out: CaseResult[] = [];
   for (const result of results) {
     const cell = cells.find((c) => c.id === result.cellId)!;
-    const th = (result.metrics.throughput.mean ?? Number.NaN) * COURSE.roundsPerUnit;
-    const wip = result.metrics.floorWip.mean;
-    const ct = result.metrics.floorCycleTime.mean === null ? null : result.metrics.floorCycleTime.mean / COURSE.roundsPerUnit;
+    const th = scale(result.metrics.throughput, COURSE.roundsPerUnit);
+    const wip = result.metrics.floorWip;
+    const ct = scale(result.metrics.floorCycleTime, 1 / COURSE.roundsPerUnit);
     if (cell.label === "conwip") {
       const w = cell.params.cards as number;
-      out.push(within(`CONWIP ${w}: throughput`, conwipThroughput(w), th, TOL.throughputRelative));
-      out.push(within(`CONWIP ${w}: WIP`, w, wip, TOL.wipRelative));
-      out.push(within(`CONWIP ${w}: cycle time, W + 4`, w + 4, ct, TOL.cycleTimeRelative));
+      const exact = chains.cells.find((c) => c.cards === w)!.throughputPerCourseUnit;
+      out.push(nearExact(`CONWIP ${w}: throughput, exact closed chain`, exact, th));
+      out.push({ name: `CONWIP ${w}: WIP equals the cap`, expected: String(w), actual: fmt(wip.mean, 6), pass: wip.mean === w });
+      out.push(nearExact(`CONWIP ${w}: cycle time, W over the exact throughput`, w / exact, ct));
+      out.push(approximation(`CONWIP ${w}: throughput, W / (W + 4)`, conwipThroughput(w), th.mean));
+      out.push(approximation(`CONWIP ${w}: cycle time, W + 4`, w + 4, ct.mean));
     } else {
       const r = ((cell.params.releaseRatePpm as number) / 1e6) * COURSE.roundsPerUnit;
-      out.push(within(`push ${fmt(r, 4)}: throughput`, r, th, TOL.throughputRelative));
-      out.push(within(`push ${fmt(r, 4)}: WIP, 5r / (1 - r)`, pushWip(r), wip, TOL.wipRelative));
-      out.push(within(`push ${fmt(r, 4)}: cycle time, 5 / (1 - r)${Math.abs(r - 0.776) < 1e-9 ? ", the course's 22.32" : ""}`, 5 / (1 - r), ct, TOL.cycleTimeRelative));
+      const exactWip = pushChainWip(r, s, COURSE.stations);
+      out.push(nearExact(`push ${fmt(r, 4)}: throughput, the release rate`, r, th));
+      out.push(nearExact(`push ${fmt(r, 4)}: WIP, exact chain`, exactWip, wip));
+      out.push(nearExact(`push ${fmt(r, 4)}: cycle time, exact chain by Little's Law`, exactWip / r, ct));
+      out.push(approximation(`push ${fmt(r, 4)}: WIP, 5r / (1 - r)`, pushWip(r), wip.mean));
+      out.push(approximation(`push ${fmt(r, 4)}: cycle time, 5 / (1 - r)${Math.abs(r - 0.776) < 1e-9 ? ", the course's 22.32" : ""}`, 5 / (1 - r), ct.mean));
     }
   }
   return out;
 }
 
+/**
+ * Runs through runBatch, which calls the engine directly. These cells have 200,000 rounds, above the
+ * validator's limit for scenarios people type, so they never go through a scenario or a share link.
+ * The longer run is off, since the comparison is with stationary chains at this run length.
+ */
 export function runCourseSimulation(): CellResult[] {
   const setting = namedSetting("E2a.course")!;
-  return runBatch({ cells: courseCells(), seed: setting.seed, replications: TOL.replications });
+  return runBatch({ cells: courseCells(), seed: setting.seed, replications: REPLICATIONS, longRun: false });
 }
+
+/** The first run's result, as it ran, shown beside the current check. */
+export const COURSE_FIRST_RUN = firstRun as { note: string; commit: string; passed: number; cases: CaseResult[] };
 
 export const courseSimulation: Check = {
   id: "course-simulation",
   group: "Course figures",
-  title: "The engine agrees with the course's equations on the five station line",
-  evidence: "simulation against the course equations",
+  title: "The engine agrees with exact chains on the course's five station line",
+  evidence: "simulation against exact chains derived by hand",
   tier: "slow",
   checkedBySagar: null,
   note:
-    `${TOL.setting}, ${TOL.replications} replications. Tolerances were set before any run: throughput ${TOL.throughputRelative * 100}%, WIP and cycle time ${TOL.wipRelative * 100}%. ${TOL.note} ` +
-    "Recorded outcome of the first run: 29 of 30 cases pass, and push WIP at 0.8536 fails, 27.67 against 29.15, 5.1% low. " +
-    "The engine side checks out: an exact chain for one station under the engine's own round order, derived separately, gives 27.91 there, and the engine is within 1% of that chain at all five rates. " +
-    "The course's continuous equation sits 3% to 4.7% above that chain by construction, so a 5% tolerance left almost no room for noise. The tolerance stays as recorded, so this case shows as failed.",
+    `${FIRST_RUN.setting}, ${REPLICATIONS} replications. Each figure is compared with an exact chain for the engine's own round order, within ${SE_LIMIT} standard errors: ` +
+    "push WIP from L = rho (1 - a) / (1 - rho) per station over five, and CONWIP throughput from the closed chain in fixtures/course_chains.json, which sits 0.72% to 0.90% above W / (W + 4). " +
+    "The course's equations are shown beside them as approximations and are not counted. " +
+    `First run, kept as it ran: against the course's equations with 1% and 5% tolerances, ${COURSE_FIRST_RUN.passed} of ${COURSE_FIRST_RUN.cases.length} cases passed, and push WIP at 0.8536 failed, 27.67 against 29.15. ` +
+    "On that run the engine's push WIP was within 0.4 standard errors of the exact chain at every rate.",
   run: () => courseSimulationCases(runCourseSimulation()),
 };

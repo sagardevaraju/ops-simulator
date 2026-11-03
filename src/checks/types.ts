@@ -8,14 +8,17 @@ export type Evidence =
   | "limiting case, worked by hand"
   | "course law"
   | "course equation, arithmetic only"
-  | "simulation against the course equations"
+  | "simulation against exact chains derived by hand"
   | "trace from the Python references, not yet checked by Sagar"
   | "independent Python model"
   | "plant spec check values"
   | "hash lists written by hand, not yet checked by Sagar"
   | "conservation";
 
-export type CaseResult = { name: string; expected: string; actual: string; pass: boolean };
+/** counted false marks a case shown for comparison only, such as a labelled approximation. */
+export type CaseResult = { name: string; expected: string; actual: string; pass: boolean; counted?: false };
+
+export const counted = (cases: readonly CaseResult[]): CaseResult[] => cases.filter((c) => c.counted !== false);
 
 export type CheckResult = {
   id: string;
@@ -59,7 +62,7 @@ export function runCheck(check: Check, now: () => number = () => performance.now
     group: check.group,
     title: check.title,
     evidence: check.evidence,
-    pass: cases.length > 0 && cases.every((c) => c.pass),
+    pass: counted(cases).length > 0 && counted(cases).every((c) => c.pass),
     cases,
     checkedBySagar: check.checkedBySagar,
     note: check.note,

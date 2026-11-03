@@ -1,0 +1,48 @@
+{
+ "checkedBySagar": false,
+ "source": "src/checks/fixtures/generate_course_chains.py, an exact chain derived by hand",
+ "successChance": 0.05,
+ "stations": 5,
+ "cells": [
+  {
+   "cards": 13,
+   "states": 2380,
+   "throughputPerRound": 0.038579164703097295,
+   "throughputPerCourseUnit": 0.7715832940619458,
+   "courseEquation": 0.7647058823529411,
+   "residual": 1.0419182877585698e-16
+  },
+  {
+   "cards": 14,
+   "states": 3060,
+   "throughputPerRound": 0.03922541809999895,
+   "throughputPerCourseUnit": 0.784508361999979,
+   "courseEquation": 0.7777777777777778,
+   "residual": 5.359753439682091e-16
+  },
+  {
+   "cards": 16,
+   "states": 4845,
+   "throughputPerRound": 0.040321161790951965,
+   "throughputPerCourseUnit": 0.8064232358190393,
+   "courseEquation": 0.8,
+   "residual": 1.1822682589868183e-15
+  },
+  {
+   "cards": 18,
+   "states": 7315,
+   "throughputPerRound": 0.0412148953992342,
+   "throughputPerCourseUnit": 0.824297907984684,
+   "courseEquation": 0.8181818181818182,
+   "residual": 1.2305694657710475e-15
+  },
+  {
+   "cards": 19,
+   "states": 8855,
+   "throughputPerRound": 0.0416026741487621,
+   "throughputPerCourseUnit": 0.832053482975242,
+   "courseEquation": 0.8260869565217391,
+   "residual": 7.274251188384151e-15
+  }
+ ]
+}

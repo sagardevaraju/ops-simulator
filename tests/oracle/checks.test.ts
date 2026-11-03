@@ -1,9 +1,9 @@
 /** The visible checks of item 14, run as tests, so the tab and Vitest read the same logic. */
 import { describe, expect, it, vi } from "vitest";
 import { CHECKS, runChecks } from "../../src/checks";
-import { courseSimulationCases, runCourseSimulation } from "../../src/checks/course";
+import { COURSE_FIRST_RUN, courseSimulationCases, runCourseSimulation } from "../../src/checks/course";
 import { compare, crossCheckCases, runCrossCheckBatches } from "../../src/checks/crossCheck";
-import { runCheck } from "../../src/checks/types";
+import { counted, runCheck } from "../../src/checks/types";
 import choice from "../../src/checks/fixtures/cross_check_choice.json";
 import { toTestTabData } from "../../src/ui/testTab";
 
@@ -45,12 +45,24 @@ describe("best case as a bound, a slow check", () => {
 });
 
 describe("the course simulation check, five stations, 200,000 rounds", () => {
-  it("gives its recorded outcome: every case within the tolerances set before any run, except push WIP at 0.8536", () => {
-    // Not a pass. The tolerance was fixed before the first run and stays, so this case stays failed.
-    // See the check's note: the engine matches an exact discrete chain there, and the course equation does not.
-    const cases = courseSimulationCases(runCourseSimulation());
-    expect(cases).toHaveLength(30);
-    expect(failing(cases).map((c) => [c.name, c.actual])).toEqual([["push 0.8536: WIP, 5r / (1 - r)", "27.665"]]);
+  const cases = courseSimulationCases(runCourseSimulation());
+  it("agrees with the exact chains within 3.5 standard errors, every counted case", () => {
+    expect(counted(cases)).toHaveLength(30);
+    expect(failing(counted(cases))).toEqual([]);
+  });
+  it("shows the course equations beside them, labelled and not counted", () => {
+    const shown = cases.filter((c) => c.counted === false);
+    expect(shown).toHaveLength(20);
+    expect(shown.every((c) => c.name.startsWith("approximation, "))).toBe(true);
+  });
+  it("would catch an engine 1% off on CONWIP throughput, which the first run's 1% tolerance against W / (W + 4) could not", () => {
+    const results = runCourseSimulation().map((r) => ({ ...r, metrics: { ...r.metrics, throughput: { ...r.metrics.throughput, mean: r.metrics.throughput.mean! * 0.99 } } }));
+    const caught = failing(counted(courseSimulationCases(results))).map((c) => c.name);
+    expect(caught.filter((n) => n.startsWith("CONWIP")).length).toBe(5);
+  });
+  it("keeps the first run as it ran: 29 of 30 against the course equations, push WIP at 0.8536 failed", () => {
+    expect(COURSE_FIRST_RUN.passed).toBe(29);
+    expect(COURSE_FIRST_RUN.cases.filter((c) => !c.pass).map((c) => [c.name, c.actual])).toEqual([["push 0.8536: WIP, 5r / (1 - r)", "27.665"]]);
   });
 });
 
