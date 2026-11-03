@@ -82,7 +82,9 @@ export function pushChainWip(share: number, s: number, stations: number): number
 function nearExact(name: string, want: number, got: Interval): CaseResult {
   const pass = got.mean !== null && got.se !== null && Math.abs(got.mean - want) <= SE_LIMIT * got.se;
   const z = got.mean !== null && got.se ? (got.mean - want) / got.se : Number.NaN;
-  return { name, expected: `${fmt(want, 4)} within ${SE_LIMIT} standard errors`, actual: `${fmt(got.mean, 4)}, ${fmt(z, 2)} standard errors`, pass };
+  // The smallest error in the engine this figure would catch: SE_LIMIT standard errors, as a share of the exact value.
+  const catches = got.se === null ? Number.NaN : ((SE_LIMIT * got.se) / Math.abs(want)) * 100;
+  return { name, expected: `${fmt(want, 4)} within ${SE_LIMIT} standard errors, so it catches an error of ${fmt(catches, 1)}% or more`, actual: `${fmt(got.mean, 4)}, ${fmt(z, 2)} standard errors`, pass };
 }
 
 function approximation(name: string, want: number, got: number | null): CaseResult {
@@ -156,6 +158,8 @@ export const courseSimulation: Check = {
     `${FIRST_RUN.setting}, ${REPLICATIONS} replications. Each figure is compared with an exact chain for the engine's own round order, within ${SE_LIMIT} standard errors: ` +
     "push WIP from L = rho (1 - a) / (1 - rho) per station over five, and CONWIP throughput from the closed chain in fixtures/course_chains.json, which sits 0.72% to 0.90% above W / (W + 4). " +
     "The course's equations are shown beside them as approximations and are not counted. " +
+    "What each figure can catch, at 3.5 standard errors on the first run: CONWIP throughput an error of about 0.7%, push throughput about 1%, " +
+    "push WIP about 3.7% at 0.62, 4.2% at 0.70, 5.7% at 0.78, 7.8% at 0.85 and 15% at 0.93, and cycle times about the same as WIP. Each case states its own figure. " +
     `First run, kept as it ran: against the course's equations with 1% and 5% tolerances, ${COURSE_FIRST_RUN.passed} of ${COURSE_FIRST_RUN.cases.length} cases passed, and push WIP at 0.8536 failed, 27.67 against 29.15. ` +
     "On that run the engine's push WIP was within 0.4 standard errors of the exact chain at every rate.",
   run: () => courseSimulationCases(runCourseSimulation()),

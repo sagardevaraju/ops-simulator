@@ -278,9 +278,35 @@ function methodProblems(raw: Bag, methods: readonly CatalogEntry[]): string[] {
   return out;
 }
 
+/** True when no object or list nests deeper than the limit. Iterative, so a deep value cannot overflow the stack. */
+function depthWithin(value: unknown, limit: number): boolean {
+  const stack: [unknown, number][] = [[value, 1]];
+  while (stack.length > 0) {
+    const [item, depth] = stack.pop()!;
+    if (typeof item !== "object" || item === null) continue;
+    if (depth > limit) return false;
+    for (const child of Object.values(item)) stack.push([child, depth + 1]);
+  }
+  return true;
+}
+
+/** Orders over a whole run, at the attempt's largest rate, may not pass LIMITS.ordersPerRun. */
+function ordersPerRunProblems(raw: Bag): string[] {
+  const orders = raw.orders;
+  if (!isBag(orders) || orders.pattern !== "steady" || !isWhole(raw.horizon, 1, LIMITS.horizon)) return [];
+  let rate = isWhole(orders.ratePpm, 0, LIMITS.steadyRatePpm) ? orders.ratePpm : 0;
+  if (raw.capacityError !== null && isWhole(orders.loadAtPlanPpm, 0, LIMITS.ratePpm)) {
+    const plan = largestPlanPpm(raw);
+    if (plan !== null && Number.isSafeInteger(orders.loadAtPlanPpm * plan)) rate = Math.max(rate, Math.floor((orders.loadAtPlanPpm * plan) / PPM));
+  }
+  const total = rate * raw.horizon;
+  return total > LIMITS.ordersPerRun * PPM ? [`orders over the run could reach ${Math.round(total / 100_000) / 10}, above ${LIMITS.ordersPerRun}`] : [];
+}
+
 /** Shape and limits. Refuses impossible values, and never runs the engine. */
 export function validateScenario(raw: unknown, options: ValidateOptions = {}): ValidationResult {
   if (!isBag(raw)) return { ok: false, errors: ["a scenario must be an object"] };
+  if (!depthWithin(raw, LIMITS.depth)) return { ok: false, errors: [`a scenario may nest at most ${LIMITS.depth} levels deep`] };
   const errors = [...unknownKeys(raw, SCENARIO_FIELDS, "scenario"), ...versionProblems(raw, options.versions ?? CURRENT_VERSIONS)];
 
   if (typeof raw.label !== "string" || raw.label.length > LIMITS.labelLength) errors.push(`label must be text up to ${LIMITS.labelLength}`);
@@ -304,6 +330,7 @@ export function validateScenario(raw: unknown, options: ValidateOptions = {}): V
   if (!isWhole(raw.replications, 1, LIMITS.replications)) errors.push(`replications must be 1 to ${LIMITS.replications}`);
   if (!isWhole(raw.guidedRounds, 0, LIMITS.guidedRounds)) errors.push(`guidedRounds must be 0 to ${LIMITS.guidedRounds}`);
 
+  errors.push(...ordersPerRunProblems(raw));
   errors.push(...methodProblems(raw, options.methods ?? METHOD_CATALOG));
   return errors.length > 0 ? { ok: false, errors } : { ok: true, warnings: [] };
 }

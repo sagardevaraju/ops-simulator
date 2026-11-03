@@ -1,8 +1,8 @@
 /**
  * Share and replay links, item 11. The whole scenario or action log travels in the link fragment,
- * so nothing reaches a server. JSON, then CompressionStream, then a 4 byte length and base64url.
- * The length lets a reader refuse anything after the compressed stream, which a raw deflate stream
- * cannot show by itself.
+ * so nothing reaches a server. JSON, then CompressionStream, then a 4 byte length, a 4 byte FNV 1a
+ * checksum of the compressed bytes, and base64url. The length refuses anything after the compressed
+ * stream, and the checksum refuses a link with an edited character.
  */
 import { validateScenario, type ValidateOptions } from "../core/validator";
 import type { Action, Scenario } from "../core/types";
@@ -58,23 +58,36 @@ async function readAll(stream: ReadableStream<Uint8Array>, limit: number): Promi
   return out;
 }
 
+/** 32 bit FNV 1a over bytes. Not a security measure, only a guard against an edited or damaged link. */
+function fnv1a(bytes: Uint8Array): number {
+  let hash = 0x811c9dc5;
+  for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  return hash;
+}
+
+const HEADER = 8;
+
 async function pack(value: unknown): Promise<string> {
   const input = new TextEncoder().encode(JSON.stringify(value));
   const stream = new Blob([input]).stream().pipeThrough(new CompressionStream("deflate-raw"));
   const body = (await readAll(stream, Number.MAX_SAFE_INTEGER))!;
-  const out = new Uint8Array(4 + body.length);
-  new DataView(out.buffer).setUint32(0, body.length);
-  out.set(body, 4);
+  const out = new Uint8Array(HEADER + body.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, body.length);
+  view.setUint32(4, fnv1a(body));
+  out.set(body, HEADER);
   return toBase64Url(out);
 }
 
 async function unpack(text: string): Promise<LinkResult<unknown>> {
   const bytes = fromBase64Url(text);
-  if (!bytes || bytes.length <= 4) return { ok: false, errors: ["the link is not readable"] };
-  const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
-  if (length !== bytes.length - 4) return { ok: false, errors: ["the link is not readable"] };
+  if (!bytes || bytes.length <= HEADER) return { ok: false, errors: ["the link is not readable"] };
+  const view = new DataView(bytes.buffer, bytes.byteOffset);
+  const body = bytes.subarray(HEADER);
+  if (view.getUint32(0) !== body.length) return { ok: false, errors: ["the link is not readable"] };
+  if (view.getUint32(4) !== fnv1a(body)) return { ok: false, errors: ["the link was changed or damaged"] };
   try {
-    const stream = new Blob([bytes.subarray(4)]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    const stream = new Blob([body]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
     const json = await readAll(stream, MAX_JSON_BYTES);
     if (!json) return { ok: false, errors: ["the link holds too much data"] };
     return { ok: true, value: JSON.parse(new TextDecoder().decode(json)) };

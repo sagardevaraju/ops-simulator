@@ -40,6 +40,10 @@ export const LIMITS = {
   planErrorHighPpm: 1_000_000,
   /** Room play is hand play, so a room has three stations. */
   roomStations: 3,
+  /** Orders over one run, rate x horizon: about 16 MB of waiting orders at most. Inferred, and the engine should refuse the same. */
+  ordersPerRun: 2_000_000,
+  /** Nesting depth of the whole scenario. The deepest real field, decision, sits at 3. Inferred. */
+  depth: 8,
   /** Inferred, so a pasted link cannot carry an endless list. */
   breakdownWindows: 100,
   paramListLength: 12,

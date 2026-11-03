@@ -50,6 +50,9 @@ describe("the course simulation check, five stations, 200,000 rounds", () => {
     expect(counted(cases)).toHaveLength(30);
     expect(failing(counted(cases))).toEqual([]);
   });
+  it("each counted case states the size of error it can catch", () => {
+    for (const c of counted(cases).filter((c) => c.expected.includes("standard errors"))) expect(c.expected, c.name).toMatch(/catches an error of [0-9.]+% or more/);
+  });
   it("shows the course equations beside them, labelled and not counted", () => {
     const shown = cases.filter((c) => c.counted === false);
     expect(shown).toHaveLength(20);

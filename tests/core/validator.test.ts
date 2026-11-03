@@ -171,6 +171,12 @@ describe("the shared check refuses what the engine refuses, with no method list 
     // k 20 at minus 999,999 is accepted, and the engine runs it: the plan figure is 50,000,000,000, exact.
     expect(engineRuns(PROBES[10]![1])).toBe(true);
   });
+  it("bounds orders over a run, so a steady rate cannot exhaust memory. By hand: 9,007,199,254 ppm for 5,000 rounds is about 45 million orders", () => {
+    expect(errorsOf(cap({ orders: { pattern: "steady", ratePpm: 9_007_199_254 } }))).toEqual(["orders over the run could reach 45035996.3, above 2000000"]);
+    const atLimit = cap({ orders: { pattern: "steady", ratePpm: 20_000_000 }, horizon: 100_000, warmUp: 1_000 });
+    expect(errorsOf(atLimit)).toEqual([]);
+    expect(errorsOf({ ...atLimit, orders: { pattern: "steady", ratePpm: 20_000_001 } })).toEqual(["orders over the run could reach 2000000.1, above 2000000"]);
+  });
   it("accepts steady orders above 2,000,000 a round, since the engine runs them", () => {
     expect(engineRuns(cap({ orders: { pattern: "steady", ratePpm: 2_000_001 } }))).toBe(true);
     expect(errorsOf(cap({ orders: { pattern: "steady", ratePpm: 2_000_001 } }))).toEqual([]);
@@ -295,6 +301,22 @@ describe("share links", () => {
     expect(await decodeScenario(pushTwo)).toEqual({ ok: false, errors: ["params.onArrival must be 0 to 1"] });
     const unknown = await encodeReplay({ scenario: baseScenario({ method: "nosuch", params: {} }), log: [] });
     expect(await decodeReplay(unknown)).toEqual({ ok: false, errors: ["method nosuch is not in the method list"] });
+  });
+  it("refuse a link with one edited character, by its checksum", async () => {
+    const link = await encodeScenario(cap({ label: "a label long enough to edit in the middle" }));
+    const at = Math.floor(link.length / 2);
+    const swap = link[at] === "A" ? "B" : "A";
+    expect(await decodeScenario(link.slice(0, at) + swap + link.slice(at + 1))).toEqual({ ok: false, errors: ["the link was changed or damaged"] });
+  });
+  it("refuse a deeply nested decision cleanly, in a link and on the server path", async () => {
+    let deep: unknown = 0;
+    for (let i = 0; i < 100_000; i++) deep = [deep];
+    const nested = { ...cap(), decision: { ...decision, menu: deep } };
+    expect(() => validateScenario(nested)).not.toThrow();
+    expect(validateScenario(nested)).toEqual({ ok: false, errors: ["a scenario may nest at most 8 levels deep"] });
+    expect(scenarioIsValid(nested)).toBe(false);
+    const shallow = { ...cap(), decision: { ...decision, menu: [[[1]]] } };
+    expect(errorsOf(shallow)).toEqual([]);
   });
   it("refuse a link that expands past the limit", async () => {
     const link = await encodeReplay({ scenario: cap(), log: new Array(3_000_000).fill(0) as never[] });
