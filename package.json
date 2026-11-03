@@ -16,7 +16,7 @@
     "test:e2e": "playwright test",
     "test:api": "vitest run --config vitest.api.config.ts",
     "lint": "eslint . && depcruise src api",
-    "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.web.json && tsc -p tsconfig.server.json && tsc -p tsconfig.tests.json"
+    "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.web.json && tsc -p tsconfig.server.json && tsc -p tsconfig.tests.json && tsc -p tsconfig.spike.json"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -32,6 +32,7 @@
     "vitest": "^5.0.5"
   },
   "dependencies": {
-    "three": "0.187.0"
+    "three": "0.187.0",
+    "uplot": "^1.6.32"
   }
 }
