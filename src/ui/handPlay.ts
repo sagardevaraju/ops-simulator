@@ -1,307 +1,436 @@
 /**
- * Hand play, item 30: the player runs CONWIP on three stations, round by round, in the literal
- * order. Every outcome comes from the engine through src/board/session.ts, and Check round compares
- * the board with a clean copy played by the rules (src/board/checkRound.ts). This screen only shows
- * what the engine decided.
+ * Hand play, item 30, as a game: the player runs CONWIP on three stations by clicking the line
+ * itself. Every outcome comes from the engine through src/board/session.ts, Check round compares
+ * the board with a clean copy (src/board/checkRound.ts), and the 3D board (src/board/three) only
+ * draws what the engine decided. Where WebGL is missing, the flat board takes over.
  */
-import "../board/board.css";
-import { checkRound, type CheckResult } from "../board/checkRound";
-import { checkWords, COPY, outcomeWords } from "../board/copy";
-import { createFloor } from "../board/floor";
+import "../board/game.css";
+import { checkRound } from "../board/checkRound";
+import { checkWords, outcomeWords, STATION_NAMES } from "../board/copy";
 import { HandSession, type Outcome, type StepKind } from "../board/session";
+import { Stage, targetKey, webglAvailable, type BoardView, type Target } from "../board/three/stage";
 import { h, svg } from "./dom";
+import { handPlayFlatScreen } from "./handPlayFlat";
 import type { Screen } from "./screen";
 
-type Step = { kind: StepKind; label: string; hint: string; disabled: boolean; pressed: boolean; needed: boolean };
+const ROUNDS = 8;
+const THEME_KEY = "ops-sim-theme";
 
-const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+type Step = { kind: StepKind; label: string; needed: boolean; done: boolean };
 
-function crateIcon(card: boolean): SVGElement {
-  const icon = svg("svg", { width: 22, height: 20, viewBox: "0 0 36 32", "aria-hidden": "true" }, svg("use", { href: "#hp-crate" }));
-  if (card) icon.append(svg("use", { href: "#hp-tag", x: 16, y: 13, width: 9, height: 15 }));
-  return icon;
+function icon(d: string): SVGElement {
+  return svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d }));
+}
+
+const ICONS = {
+  check: "M9 4h6m-6 0a2 2 0 0 0-2 2H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-1a2 2 0 0 0-2-2m-6 0a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M8.5 13.5l2.5 2.5 4.5-5",
+  rewind: "M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5",
+  pause: "M8.5 5.5v13m7-13v13",
+};
+
+function arrow(): SVGElement {
+  return svg("svg", { class: "token-arrow", viewBox: "0 0 16 16", "aria-hidden": "true" }, svg("path", { d: "M13 8H3m4-4L3 8l4 4" }));
+}
+
+/** The board as the engine has it, in the shape the 3D stage draws. */
+function viewOf(session: HandSession): BoardView {
+  const s = session.state;
+  const zones: BoardView["zones"] = {};
+  for (const [zone, ids] of Object.entries(s.zones)) zones[zone] = ids.map((id) => ({ id, card: !!s.jobs[id]?.card }));
+  const status: BoardView["status"] = {};
+  for (const k of [1, 2, 3]) status[k] = session.isDown(k) ? "down" : (s.zones[`machine.${k}`]?.length ?? 0) > 0 ? "working" : "idle";
+  return { zones, freeCards: session.freeCards, totalCards: session.totalCards, shipped: s.shipped, active: session.round > ROUNDS ? null : session.active, status };
+}
+
+function savedTheme(): "system" | "light" | "dark" {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    return t === "light" || t === "dark" ? t : "system";
+  } catch {
+    return "system";
+  }
+}
+
+function applyTheme(theme: "system" | "light" | "dark"): void {
+  const root = document.documentElement;
+  if (theme === "system") delete root.dataset.theme;
+  else root.dataset.theme = theme;
+  try {
+    if (theme === "system") localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // Storage can be blocked. The choice then lasts for this page only.
+  }
+  window.dispatchEvent(new Event("themechange"));
 }
 
 export function handPlayScreen(): Screen {
-  let session = new HandSession();
-  const floor = createFloor();
-  let check: CheckResult | null = null;
-  let message = "";
-  let busy = false;
-  let alive = true;
-  let breakStation = 2;
-  let breakRounds = 1;
-
-  // ---------- Static frame ----------
-
-  const statRound = h("dd", { "data-stat": "round" });
-  const statShipped = h("dd", { "data-stat": "shipped" });
-  const statFloor = h("dd", { "data-stat": "floor" });
-  const statCards = h("dd", { "data-stat": "cards" });
-  const checkButton = h("button", { class: "btn", type: "button", onclick: () => runCheck() }, COPY.check);
-  const rewindButton = h("button", { class: "btn", type: "button", onclick: () => doRewind() }, COPY.rewind);
-  const restartButton = h("button", { class: "btn btn-quiet", type: "button", onclick: () => restart() }, COPY.restart);
-
-  const turnPlate = h("section", { class: "plate stack", "aria-labelledby": "hp-turn-h" });
-  const messageLine = h("p", { class: "hp-message", role: "status", "aria-live": "polite" });
-  const checkResult = h("div", { "aria-live": "polite" });
-  const tally = h("div", { class: "stack-tight" });
-  const breakButton = h("button", { class: "btn", type: "button", onclick: () => doBreak() }, COPY.breakButton);
-
-  function seg(name: string, label: string, options: number[], current: number, words: (n: number) => string, set: (n: number) => void): HTMLElement {
-    return h(
-      "fieldset",
-      {},
-      h("legend", {}, label),
-      h(
-        "div",
-        { class: "seg seg-sm", role: "radiogroup", "aria-label": label },
-        options.map((n) => h("label", {}, h("input", { type: "radio", name, value: n, checked: n === current, onchange: () => set(n) }), words(n))),
-      ),
-    );
+  if (!webglAvailable()) return handPlayFlatScreen();
+  try {
+    return gameScreen();
+  } catch (error) {
+    console.warn("3D board could not start, using the flat board", error);
+    return handPlayFlatScreen();
   }
+}
 
-  const root = h(
+function gameScreen(): Screen {
+  const query = new URLSearchParams(location.search);
+  const lite = query.get("quality") === "full" ? false : navigator.webdriver || query.get("quality") === "lite";
+  const still = query.has("still");
+  const slow = Math.max(1, Number(query.get("slow") ?? 1) || 1);
+  let session = new HandSession();
+  let said = "";
+  let check: ReturnType<typeof checkRound> | null = null;
+  let toastTimer = 0;
+  let paused = false;
+  let started = query.has("skipintro");
+
+  // ---------- Frame ----------
+
+  const stageEl = h("div", { class: "game-stage" });
+  const labels = h("div", { class: "world-labels", "aria-hidden": "true" });
+  const floorWord = (anchor: string, text: string) => h("span", { class: "floor-word", "data-anchor": anchor }, text);
+  const plates = [1, 2, 3].map((k) => floorWord(`plate.${k}`, `Station ${k}`));
+  const counts = [1, 2, 3].map((k) => h("span", { class: "floor-num", "data-anchor": `badge.${k}`, "data-count": String(k) }, h("b", {}, "0"), h("small", {}, "Waiting")));
+  const freeCount = h("span", { class: "floor-num floor-num-up", "data-anchor": "cards", "data-count": "free" }, h("b", {}, "0", h("em", {}, " of 7")), h("small", {}, "Free cards"));
+  const shippedCount = h("span", { class: "floor-num floor-num-up", "data-anchor": "shipped", "data-count": "shipped" }, h("b", {}, "0"), h("small", {}, "Shipped"));
+  labels.append(floorWord("raw", "Raw stock"), ...plates, ...counts, freeCount, shippedCount);
+  const leaderLine = svg("line");
+  const leader = svg("svg", { class: "leader", "aria-hidden": "true" }, leaderLine);
+
+  const coachChip = h("span", { class: "coach-chip" });
+  const coachEyebrowText = h("span", {});
+  const coachSaid = h("p", { class: "coach-said" });
+  const coachLine = h("p", { class: "coach-line" });
+  const coachRule = h("p", { class: "coach-rule", hidden: true });
+  const coachSteps = h("ol", { class: "coach-steps", "aria-label": "This turn's steps" });
+  const coach = h("aside", { class: "coach", "aria-live": "polite", "data-coach": "" }, h("span", { class: "coach-eyebrow" }, coachChip, coachEyebrowText), coachSaid, coachLine, coachRule, coachSteps);
+
+  const toast = h("div", { class: "plate-hud toast", role: "status" });
+
+  const roundLabel = h("span", { class: "hud-round-label" });
+  const pips = h("span", { class: "round-pips", "aria-hidden": "true" });
+  const inUse = h("span", { class: "hud-num" });
+  const checkBtn = h("button", { class: "plate-hud tool", type: "button", "data-tool": "check", onclick: () => runCheck() }, icon(ICONS.check), h("span", {}, "Check round"));
+  const rewindBtn = h("button", { class: "plate-hud tool", type: "button", "data-tool": "rewind", onclick: () => rewind() }, icon(ICONS.rewind), h("span", {}, "Rewind"));
+  const pauseBtn = h("button", { class: "plate-hud tool tool-icon", type: "button", "aria-label": "Pause", "data-tool": "pause", onclick: () => setPaused(true) }, icon(ICONS.pause));
+
+  const tokens = [1, 2, 3].map((k) => h("span", { class: "token", "data-token": String(k) }, String(k)));
+  const endTurnBtn = h("button", { class: "end-turn", type: "button", "data-action": "end", onclick: () => act(() => session.endTurn()) }, "End turn", h("kbd", {}, "Space"));
+  const actions = h("div", { class: "action-list", role: "group", "aria-label": "Actions this turn" });
+
+  // ---------- Overlays ----------
+
+  const intro = h(
     "div",
-    { class: "stack-loose hand-play" },
-    h(
-      "header",
-      { class: "stack-tight page-head" },
-      h("span", { class: "nameplate" }, COPY.nameplate),
-      h("h1", { tabindex: "-1" }, COPY.title),
-      h("p", { class: "lede" }, COPY.lede),
-      h("p", { class: "muted" }, COPY.howTurns),
-    ),
-    h(
-      "section",
-      { class: "plate hp-floor-plate", "aria-label": COPY.boardTitle },
-      h(
-        "div",
-        { class: "hp-bar" },
-        h(
-          "dl",
-          { class: "hp-stats" },
-          h("div", {}, h("dt", {}, COPY.statRound), statRound),
-          h("div", {}, h("dt", {}, COPY.statShipped), statShipped),
-          h("div", {}, h("dt", {}, COPY.statFloor), statFloor),
-          h("div", {}, h("dt", {}, COPY.statCards), statCards),
-        ),
-        h("div", { class: "btn-group" }, checkButton, rewindButton, restartButton),
-      ),
-      h("div", { class: "floor-scroll" }, floor.root),
-      h(
-        "div",
-        { class: "hp-key" },
-        h("span", {}, crateIcon(true), "a job with its card"),
-        h("span", {}, crateIcon(false), "a job with no card"),
-        h("span", { class: "andon andon-run" }, "working"),
-        h("span", { class: "andon andon-amber" }, "waiting for work"),
-        h("span", { class: "andon andon-down" }, "broken down"),
-      ),
-    ),
+    { class: "overlay", "data-overlay": "intro", hidden: started },
     h(
       "div",
-      { class: "hp-grid" },
-      turnPlate,
+      { class: "overlay-card", role: "dialog", "aria-modal": "true", "aria-labelledby": "intro-h" },
+      h("span", { class: "hud-eyebrow" }, "Level 1"),
+      h("h2", { id: "intro-h" }, "Learn the line"),
+      h("p", {}, "This line runs on CONWIP: every job on the floor carries one of ", h("b", {}, "7 cards"), ", so a new job comes in only when a job ships and frees up its card."),
+      h("p", {}, "Stations take turns from the end of the line back to the start: 3, then 2, then 1. Click a station's machine and piles to work its turn."),
+      h(
+        "ul",
+        { class: "intro-key" },
+        h("li", {}, h("i", { style: "background: var(--crate)" }), "A job"),
+        h("li", {}, h("i", { style: "background: var(--card-stock)" }), "Its card"),
+        h("li", {}, h("i", { style: "background: var(--signal)" }), "Whose turn it is"),
+      ),
+      h("p", {}, h("b", {}, "Your goal:"), " keep jobs flowing for 8 rounds."),
+      h("div", { class: "overlay-actions" }, h("button", { class: "game-btn is-primary", type: "button", "data-start": "", onclick: () => begin() }, "Start the shift")),
+    ),
+  );
+  const themeButtons = (["light", "dark", "system"] as const).map((t) =>
+    h("button", { type: "button", "aria-pressed": String(savedTheme() === t), onclick: () => setTheme(t) }, t === "light" ? "Day" : t === "dark" ? "Night" : "System"),
+  );
+  const pause = h(
+    "div",
+    { class: "overlay", "data-overlay": "pause", hidden: true },
+    h(
+      "div",
+      { class: "overlay-card", role: "dialog", "aria-modal": "true", "aria-labelledby": "pause-h" },
+      h("h2", { id: "pause-h" }, "Paused"),
+      h("p", {}, "Your line waits right where you left it."),
+      h("span", { class: "hud-eyebrow" }, "Lighting"),
+      h("div", { class: "theme-seg", role: "group", "aria-label": "Lighting" }, themeButtons),
       h(
         "div",
-        { class: "hp-side" },
-        h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-check-h" }, h("h2", { id: "hp-check-h" }, COPY.checkHeading), h("p", { class: "small muted" }, COPY.checkIntro), checkResult),
-        h(
-          "section",
-          { class: "plate-sunken stack-tight", "aria-labelledby": "hp-break-h" },
-          h("h2", { id: "hp-break-h" }, COPY.breakHeading),
-          h("p", { class: "small muted" }, COPY.breakIntro),
-          h(
-            "div",
-            { class: "hp-break-row" },
-            seg("hp-break-station", COPY.breakStation, [1, 2, 3], breakStation, (n) => `Station ${n}`, (n) => (breakStation = n)),
-            seg("hp-break-rounds", COPY.breakRounds, [1, 2], breakRounds, (n) => (n === 1 ? "1 round" : `${n} rounds`), (n) => (breakRounds = n)),
-            breakButton,
-          ),
-        ),
-        h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-tally-h" }, h("h2", { id: "hp-tally-h" }, COPY.tallyHeading), tally),
+        { class: "overlay-actions" },
+        h("button", { class: "game-btn is-primary", type: "button", onclick: () => setPaused(false) }, "Back to the line"),
+        h("button", { class: "game-btn", type: "button", onclick: () => restart() }, "Start the level over"),
+        h("a", { class: "game-btn", href: "#/" }, "Leave to the start"),
+      ),
+    ),
+  );
+  const endBody = h("div", { class: "end-body" });
+  const ending = h(
+    "div",
+    { class: "overlay", "data-overlay": "end", hidden: true },
+    h(
+      "div",
+      { class: "overlay-card", role: "dialog", "aria-modal": "true", "aria-labelledby": "end-h" },
+      h("span", { class: "hud-eyebrow" }, "Level 1 complete"),
+      h("h2", { id: "end-h" }, "The line is flowing"),
+      endBody,
+      h(
+        "div",
+        { class: "overlay-actions" },
+        h("button", { class: "game-btn is-primary", type: "button", onclick: () => restart() }, "Play it again"),
+        h("button", { class: "game-btn", type: "button", onclick: () => (ending.hidden = true) }, "Look at the line"),
+        h("a", { class: "game-btn", href: "#/" }, "Back to the start"),
       ),
     ),
   );
 
-  // ---------- Drawing ----------
+  const root = h(
+    "div",
+    { class: "game", "data-game": "" },
+    h("h1", { class: "visually-hidden", tabindex: "-1" }, "Hand play, level 1: learn the line"),
+    h(
+      "header",
+      { class: "hud-top" },
+      h(
+        "div",
+        { class: "plate-hud hud-level" },
+        h("span", { class: "level-num", "aria-hidden": "true" }, "1"),
+        h("div", { class: "hud-level-text" }, h("span", { class: "hud-title" }, "Learn the line"), h("span", { class: "hud-goal" }, "Goal: keep jobs flowing for 8 rounds")),
+      ),
+      h("div", { class: "plate-hud hud-round", role: "group", "aria-label": "Round" }, roundLabel, pips),
+      h("div", { class: "hud-right" }, h("div", { class: "plate-hud hud-stat" }, h("span", { class: "hud-eyebrow" }, "Cards in use"), inUse), h("div", { class: "hud-tools" }, checkBtn, rewindBtn, pauseBtn)),
+    ),
+    stageEl,
+    h(
+      "footer",
+      { class: "hud-bottom" },
+      h(
+        "div",
+        { class: "plate-hud dock" },
+        h("div", { class: "turn-order", role: "group", "aria-label": "Turn order" }, h("span", { class: "hud-eyebrow" }, "Turns run", h("br"), "right to left"), tokens[0], arrow(), tokens[1], arrow(), tokens[2]),
+        h("span", { class: "dock-rule", "aria-hidden": "true" }),
+        endTurnBtn,
+      ),
+    ),
+    actions,
+    toast,
+    intro,
+    pause,
+    ending,
+  );
+  stageEl.append(labels, leader, coach);
+
+  const stage = new Stage(stageEl, {
+    lite,
+    still,
+    slow,
+    onPick: (t) => pick(t),
+    onHover: () => {},
+    // The free card count follows the post, so it ticks up as each card lands back home.
+    onCardsShown: (free) => freeCount.querySelector("b")?.replaceChildren(String(free), h("em", {}, ` of ${session.totalCards}`)),
+  });
+  stage.setMargins({ top: 108, bottom: 104, left: 28, right: 28 });
+
+  // ---------- The engine's steps for the active station ----------
 
   function steps(): Step[] {
     const k = session.active;
-    const pressed = session.pressed;
-    const machineFull = (session.state.zones[`machine.${k}`]?.length ?? 0) > 0;
-    const transfer = session.hasTransfer();
-    const releases = k === 1 ? session.ruleReleaseCount() : 0;
-    // "needed" comes from the engine: each is asked what the rule would do from this board.
+    const p = session.pressed;
     const list: Step[] = [
-      {
-        kind: "finish",
-        label: COPY.stepFinish,
-        hint: session.tried(k) ? COPY.finishTried : machineFull ? COPY.stepFinishHint : COPY.finishEmpty,
-        disabled: false,
-        pressed: pressed.has("finish"),
-        needed: session.canFinish(),
-      },
-      {
-        kind: "start",
-        label: COPY.stepStart,
-        hint: session.startWouldMove() ? COPY.stepStartHint : machineFull ? (session.canFinish() ? COPY.startAfterFinish : COPY.startBusy) : COPY.startNothing,
-        disabled: false,
-        pressed: pressed.has("start"),
-        needed: session.startWouldMove(),
-      },
-      k === 3
-        ? { kind: "transfer", label: COPY.stepShip, hint: transfer ? COPY.stepShipHint : COPY.shipNothing, disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer }
-        : { kind: "transfer", label: COPY.stepPass, hint: transfer ? COPY.passSomething : COPY.stepPassHint, disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer },
+      { kind: "finish", label: "Finish", needed: session.canFinish(), done: p.has("finish") },
+      { kind: "start", label: "Start next", needed: session.startWouldMove(), done: p.has("start") },
     ];
-    if (k === 1) list.push({ kind: "release", label: COPY.stepRelease, hint: releases > 0 ? COPY.stepReleaseHint(session.freeCards) : COPY.releaseNone, disabled: false, pressed: pressed.has("release"), needed: releases > 0 });
+    if (k === 3) list.push({ kind: "transfer", label: "Ship", needed: session.hasTransfer(), done: p.has("transfer") });
+    if (k === 1) list.push({ kind: "release", label: "Bring in", needed: session.ruleReleaseCount() > 0, done: p.has("release") && session.ruleReleaseCount() === 0 });
     return list;
   }
 
-  function drawTurn(): void {
+  function instruction(step: Step | undefined): string {
     const k = session.active;
-    const list = steps();
-    // The next step in the literal order is the first one the rules still call for. Every step stays
-    // pressable, as at the table, so a player can still go wrong and find it with Check round.
-    const next = list.findIndex((s) => s.needed);
-    const items = list.map((s, i) =>
-      h(
-        "li",
-        { class: `hp-step${i === next ? " is-next" : ""}${s.pressed ? " is-pressed" : ""}` },
-        h("span", { class: "hp-step-num", "aria-hidden": "true" }, String(i + 1)),
-        h(
-          "button",
-          { class: i === next ? "btn btn-primary" : "btn", type: "button", disabled: s.disabled || busy, "data-step": s.kind, onclick: () => act(() => stepAction(s.kind)) },
-          s.label,
-        ),
-        h("span", { class: "hp-step-hint" }, s.hint),
-      ),
-    );
-    const done = h("button", { class: next < 0 ? "btn btn-primary btn-lg" : "btn btn-lg", type: "button", "data-step": "done", disabled: busy, onclick: () => act(() => session.endTurn()) }, COPY.done(k));
-    turnPlate.replaceChildren(
-      h("div", { class: "hp-turn-head" }, h("h2", { id: "hp-turn-h" }, COPY.turnHeading(k)), h("span", { class: "nameplate" }, COPY.turnSub(session.round))),
-      h("ol", { class: "hp-steps", "aria-label": `Steps for Station ${k}, in order` }, items),
-      messageLine,
-      h(
-        "div",
-        { class: "hp-turn-foot" },
-        done,
-        h(
-          "div",
-          { class: "btn-group" },
-          h("button", { class: "btn btn-quiet", type: "button", disabled: busy, onclick: () => autoPlay("turn") }, COPY.playTurn),
-          h("button", { class: "btn", type: "button", disabled: busy, "data-auto": "round", onclick: () => autoPlay("round") }, busy ? COPY.playing : COPY.playRound),
-        ),
-      ),
-    );
+    if (!step) return k > 1 ? `That's everything for Station ${k}. Press End turn to hand over to Station ${k - 1}.` : "That's everything for Station 1. Press End turn to finish the round.";
+    if (step.kind === "finish") return `Click the ${STATION_NAMES[k]} to finish its job.`;
+    if (step.kind === "start") return `Click the rack waiting for Station ${k} to start the next job.`;
+    if (step.kind === "transfer") return "Click the truck to ship the finished job.";
+    const free = session.ruleReleaseCount();
+    return `Click the card post to bring in a job. ${free === 1 ? "1 card is free." : `${free} cards are free.`}`;
   }
 
-  function drawCheck(): void {
-    if (!check) {
-      checkResult.replaceChildren();
-      return;
-    }
-    const words = checkWords(check);
-    const lamp = words.tone === "good" ? "andon-run" : words.tone === "todo" ? "andon-amber" : "andon-down";
-    checkResult.replaceChildren(
-      h(
-        "div",
-        { class: `hp-check-result is-${words.tone}`, "data-check": words.tone },
-        h("h3", {}, h("span", { class: `andon ${lamp}`, "aria-hidden": "true" }), words.heading),
-        h("p", {}, words.body),
-        words.rule ? h("p", { class: "hp-rule" }, h("strong", {}, "The rule: "), words.rule) : null,
-        check.kind === "mistake" ? h("p", { class: "hp-rule" }, `It's ringed on the board. Rewind to fix it, or play on and see what happens.`) : null,
-      ),
-    );
+  function actionable(): string[] {
+    if (session.round > ROUNDS) return [];
+    const k = session.active;
+    const keys = [`machine.${k}`, `pile.${k}`];
+    if (k === 3) keys.push("ship.3");
+    if (k === 1) keys.push("release.1");
+    return keys;
   }
 
-  function drawTally(): void {
-    const rounds = session.rounds;
-    if (rounds.length === 0) {
-      tally.replaceChildren(h("p", { class: "small muted" }, COPY.tallyEmpty));
-      return;
-    }
-    const shown = rounds.slice(-14);
-    const top = Math.max(8, ...shown.map((r) => r.shipped));
-    const bars = h(
-      "ol",
-      { class: "hp-tally", "aria-label": "Jobs shipped by the end of each round" },
-      shown.map((r) => h("li", { "aria-label": `Round ${r.round}: ${r.shipped} shipped` }, h("span", { class: "val" }, String(r.shipped)), h("span", { class: "bar", style: `height: ${(r.shipped / top) * 82}%` }))),
-    );
-    const axis = h("ol", { class: "hp-tally-axis", "aria-hidden": "true" }, shown.map((r) => h("li", {}, String(r.round))));
-    tally.replaceChildren(...[bars, axis, h("p", { class: "small muted" }, "Round"), observation()].filter((n): n is HTMLElement => n !== null));
-  }
-
-  /** A plain observation about the player's own game so far, never a claim beyond it. */
-  function observation(): HTMLElement | null {
-    const rounds = session.rounds;
-    if (rounds.length < 5) return null;
-    const perRound = rounds.map((r, i) => r.shipped - (i === 0 ? 0 : rounds[i - 1]!.shipped));
-    const last = perRound.slice(-4);
-    const steady = last.every((n) => n === last[0]);
-    const most = Math.max(...rounds.map((r) => r.wip));
-    const lines: string[] = [];
-    if (steady) lines.push(`For the last 4 rounds your line shipped ${last[0] === 1 ? "1 job" : `${last[0]} jobs`} every round.`);
-    lines.push(`The floor has never held more than ${most} jobs at the end of a round.`);
-    if (most <= session.totalCards) lines.push(`That's the cards at work. With ${session.totalCards} cards and a card on every job, the floor can't hold more.`);
-    return h("p", { class: "hp-observe" }, lines.join(" "));
-  }
+  // ---------- Drawing ----------
 
   function draw(animate = true): void {
     const s = session.state;
-    statRound.textContent = String(session.round);
-    statShipped.replaceChildren(String(s.shipped), h("span", { class: "unit" }, s.shipped === 1 ? " job" : " jobs"));
-    statFloor.replaceChildren(String(s.nextJobId - 1 - s.shipped), h("span", { class: "unit" }, " jobs"));
-    statCards.replaceChildren(String(session.freeCards), h("span", { class: "unit" }, ` of ${session.totalCards}`));
-    rewindButton.disabled = busy || !session.canRewind();
-    rewindButton.textContent = session.canRewind() ? COPY.rewind : COPY.rewindNothing;
-    checkButton.disabled = busy;
-    restartButton.disabled = busy;
-    breakButton.disabled = busy;
-    const focus = check && (check.kind === "mistake" || check.kind === "stillToDo") ? { zone: check.first.zone, tone: check.kind === "mistake" ? ("wrong" as const) : ("todo" as const) } : null;
-    floor.render({
-      state: s,
-      active: session.active,
-      down: (k) => session.isDown(k),
-      downLeft: (k) => session.downLeft(k),
-      pending: (k) => session.pendingDown(k),
-      totalCards: session.totalCards,
-      focus,
-      animate,
+    const over = session.round > ROUNDS;
+    stage.show(viewOf(session), animate);
+    stage.setActionable(actionable());
+    stage.setFocus(check && (check.kind === "mistake" || check.kind === "stillToDo") ? { zone: check.first.zone, tone: check.kind === "mistake" ? "wrong" : "todo" } : null);
+
+    const shownRound = Math.min(session.round, ROUNDS);
+    roundLabel.replaceChildren("Round ", h("b", {}, String(shownRound)), ` of ${ROUNDS}`);
+    pips.replaceChildren(...Array.from({ length: ROUNDS }, (_, i) => h("i", { class: i + 1 < session.round ? "is-done" : i + 1 === session.round ? "is-now" : "" })));
+    inUse.replaceChildren(String(session.totalCards - session.freeCards), h("small", {}, ` of ${session.totalCards}`));
+    for (const [i, el] of counts.entries()) {
+      const n = s.zones[`inbound.${i + 1}`]?.length ?? 0;
+      el.querySelector("b")!.textContent = String(n);
+    }
+    shippedCount.querySelector("b")!.textContent = String(s.shipped);
+    plates.forEach((el, i) => el.classList.toggle("is-active", !over && session.active === i + 1));
+    tokens.forEach((el, i) => {
+      el.classList.toggle("is-now", !over && session.active === i + 1);
+      el.classList.toggle("is-done", !over && session.active < i + 1);
     });
+
+    const list = steps();
+    const next = list.find((st) => st.needed);
+    endTurnBtn.classList.toggle("is-ready", !over && !next);
+    endTurnBtn.disabled = over || paused;
+    checkBtn.disabled = over || (session.turnEnds.length === 0 && session.pressed.size === 0);
+    rewindBtn.disabled = !session.canRewind();
+
+    // The coach: one thing to do next, or Check round's finding.
+    coach.classList.remove("is-check");
+    coach.style.removeProperty("--tone");
+    coachRule.hidden = true;
+    if (check) {
+      const words = checkWords(check);
+      coach.classList.add("is-check");
+      coach.style.setProperty("--tone", words.tone === "good" ? "var(--lamp-run)" : words.tone === "todo" ? "var(--lamp-amber)" : "var(--lamp-down)");
+      coachChip.textContent = words.tone === "good" ? "All good" : words.tone === "todo" ? "Still to do" : "Off track";
+      coachEyebrowText.textContent = "Check round";
+      coachSaid.textContent = "";
+      coachLine.textContent = `${words.heading}. ${words.body}`;
+      if (words.rule) {
+        coachRule.hidden = false;
+        coachRule.replaceChildren(h("b", {}, "The rule: "), words.rule);
+      }
+      coachSteps.hidden = words.tone !== "todo";
+    } else {
+      coachChip.textContent = `Station ${session.active}`;
+      coachEyebrowText.textContent = session.turn === 0 && session.pressed.size === 0 ? "Goes first" : "Your turn";
+      coachSaid.textContent = said;
+      coachLine.textContent = instruction(next);
+      coachSteps.hidden = false;
+    }
+    coachSteps.replaceChildren(
+      ...list.map((st, i) => h("li", { class: st === next ? "is-now" : st.done ? "is-done" : "" }, h("i", {}, st.done && st !== next ? "✓" : String(i + 1)), st.label)),
+    );
+
+    // Keyboard and screen reader actions mirror the clickable line.
+    const k = session.active;
+    const buttons: [string, string, () => Outcome][] = over
+      ? []
+      : [
+          ["finish", `Finish the job at Station ${k}`, () => session.finish()],
+          ["start", `Start the next job at Station ${k}`, () => session.start()],
+          ...(k === 3 ? ([["transfer", "Ship finished jobs", () => session.transfer()]] as [string, string, () => Outcome][]) : []),
+          ...(k === 1 ? ([["release", "Bring in a job", () => session.releaseOne()]] as [string, string, () => Outcome][]) : []),
+        ];
+    actions.replaceChildren(...buttons.map(([kind, label, run]) => h("button", { class: "game-btn", type: "button", "data-action": kind, onclick: () => act(run) }, label)));
+
     root.dataset.round = String(session.round);
     root.dataset.active = String(session.active);
-    messageLine.textContent = message;
-    drawTurn();
-    drawCheck();
-    drawTally();
+    root.dataset.shipped = String(s.shipped);
+    root.dataset.free = String(session.freeCards);
+    placeLabels();
+    if (over && ending.hidden && !ending.dataset.shown) showEnding();
+  }
+
+  function placeLabels(): void {
+    const anchors = stage.anchors();
+    root.style.setProperty("--u", `${stage.unit().toFixed(2)}px`);
+    for (const el of labels.querySelectorAll<HTMLElement>("[data-anchor]")) {
+      const a = anchors[el.dataset.anchor!];
+      if (a) el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y)}px)`;
+    }
+    // The coach stands beside the machine it is about, on whichever side keeps the machine and the
+    // top HUD clear, with a leader line to its target.
+    const k = check && check.kind !== "allRight" ? check.station : session.active;
+    const next = steps().find((st) => st.needed);
+    const targetAnchor = check ? `top.${k}` : next?.kind === "transfer" ? "top.ship" : next?.kind === "release" ? "top.release" : `top.${k}`;
+    const target = anchors[targetAnchor];
+    if (!target) return;
+    const w = coach.offsetWidth;
+    const hgt = coach.offsetHeight;
+    const box = stage.machineBox(k);
+    const safeTop = (root.querySelector(".hud-top")?.getBoundingClientRect().bottom ?? 90) + 40;
+    const maxX = innerWidth - w - 24;
+    const y = Math.max(safeTop, Math.min(box.top, target.y) - hgt - 24);
+    const overlaps = (x: number) => x < box.right + 16 && x + w > box.left - 16 && y < box.bottom && y + hgt > box.top - 8;
+    const candidates = [box.left - w - 40, box.right + 40, target.x - w - 64].map((x) => Math.max(24, Math.min(maxX, x)));
+    const x = candidates.find((c) => !overlaps(c)) ?? candidates[0]!;
+    coach.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    const fromX = x + w / 2 < target.x ? x + w - 2 : x + 2;
+    leaderLine.setAttribute("x1", String(Math.round(fromX)));
+    leaderLine.setAttribute("y1", String(Math.round(y + hgt - 2)));
+    leaderLine.setAttribute("x2", String(Math.round(target.x)));
+    leaderLine.setAttribute("y2", String(Math.round(target.y)));
+  }
+
+  function showEnding(): void {
+    ending.dataset.shown = "true";
+    const rounds = session.rounds.slice(0, ROUNDS);
+    const top = Math.max(1, ...rounds.map((r) => r.shipped));
+    const perRound = rounds.map((r, i) => r.shipped - (i === 0 ? 0 : rounds[i - 1]!.shipped));
+    const last = perRound.slice(-4);
+    const steady = last.length === 4 && last.every((n) => n === last[0]);
+    const most = Math.max(...rounds.map((r) => r.wip));
+    const shipped = rounds[rounds.length - 1]?.shipped ?? 0;
+    const lines: (string | Node)[] = [`Your line shipped `, h("b", {}, shipped === 1 ? "1 job" : `${shipped} jobs`), ` in ${ROUNDS} rounds.`];
+    if (steady) lines.push(` For the last four rounds it shipped ${last[0] === 1 ? "one job" : `${last[0]} jobs`} every round.`);
+    const cap = most <= session.totalCards ? `The floor never held more than ${most} jobs at the end of a round. That's the cards at work: with ${session.totalCards} cards and a card on every job, it can't hold more.` : `The floor reached ${most} jobs, more than the ${session.totalCards} cards, because some jobs came in without a card. Check round shows where.`;
+    endBody.replaceChildren(
+      h("p", {}, ...lines),
+      h("ol", { class: "end-tally", "aria-label": "Shipped by the end of each round" }, rounds.map((r) => h("li", { "aria-label": `Round ${r.round}: ${r.shipped} shipped` }, h("b", {}, String(r.shipped)), h("span", { style: `height: ${(r.shipped / top) * 78}%` })))),
+      h("ol", { class: "end-axis", "aria-hidden": "true" }, rounds.map((r) => h("li", {}, `Round ${r.round}`))),
+      h("p", {}, cap),
+    );
+    ending.hidden = false;
+    ending.querySelector<HTMLElement>(".game-btn")?.focus();
   }
 
   // ---------- Actions ----------
 
-  function stepAction(kind: StepKind): Outcome {
-    if (kind === "finish") return session.finish();
-    if (kind === "start") return session.start();
-    if (kind === "transfer") return session.transfer();
-    return session.releaseOne();
-  }
-
   function act(run: () => Outcome, animate = true): void {
-    if (busy) return;
-    perform(run, animate);
-  }
-
-  function perform(run: () => Outcome, animate = true): void {
+    if (paused || !started || session.round > ROUNDS) return;
+    const round = session.round;
+    let outcome: Outcome;
     try {
-      message = outcomeWords(run());
+      outcome = run();
     } catch (error) {
-      message = "That move didn't go through. The board is as it was before you pressed it.";
+      said = "That move didn't go through. The line is as it was.";
       console.warn(error);
+      draw(false);
+      return;
     }
     check = null;
+    said = outcome.kind === "turnOver" || outcome.kind === "roundOver" ? "" : outcomeWords(outcome);
     draw(animate);
+    if (outcome.kind === "roundOver" && session.round > round && session.round <= ROUNDS) showToast(round, session.state.shipped);
+  }
+
+  function pick(target: Target): void {
+    if (paused || !started || session.round > ROUNDS) return;
+    const k = session.active;
+    const mine = actionable().includes(targetKey(target));
+    if (!mine) {
+      check = null;
+      said = `It's Station ${k}'s turn. Stations go 3, then 2, then 1.`;
+      draw(false);
+      return;
+    }
+    if (target.kind === "machine") act(() => session.finish());
+    else if (target.kind === "pile") act(() => session.start());
+    else if (target.kind === "ship") act(() => session.transfer());
+    else act(() => session.releaseOne());
   }
 
   function runCheck(): void {
@@ -309,47 +438,75 @@ export function handPlayScreen(): Screen {
     draw(false);
   }
 
-  function doRewind(): void {
-    if (busy || !session.canRewind()) return;
-    perform(() => session.rewind(), false);
+  function rewind(): void {
+    if (!session.canRewind()) return;
+    const outcome = session.rewind();
+    check = null;
+    said = outcomeWords(outcome);
+    delete ending.dataset.shown;
+    ending.hidden = true;
+    draw(false);
   }
 
   function restart(): void {
-    if (busy) return;
     session = new HandSession();
-    message = "Fresh start. Round 1, Station 3 goes first.";
     check = null;
+    said = "";
+    delete ending.dataset.shown;
+    ending.hidden = true;
+    setPaused(false);
     draw(false);
   }
 
-  function doBreak(): void {
-    act(() => session.breakdown(breakStation, breakRounds), false);
+  function begin(): void {
+    started = true;
+    intro.hidden = true;
+    draw(false);
+    endTurnBtn.focus({ preventScroll: true });
   }
 
-  async function autoPlay(scope: "turn" | "round"): Promise<void> {
-    if (busy) return;
-    busy = true;
-    check = null;
-    const round = session.round;
-    const station = session.active;
-    const pause = reduced() ? 160 : 460;
+  function setPaused(on: boolean): void {
+    paused = on;
+    pause.hidden = !on;
+    if (on) pause.querySelector<HTMLElement>(".game-btn")?.focus();
     draw(false);
-    try {
-      for (let guard = 0; guard < 60 && alive; guard++) {
-        const outcome = session.autoStep();
-        message = outcomeWords(outcome);
-        draw(true);
-        const over = scope === "turn" ? session.active !== station || session.round !== round : session.round !== round;
-        if (over) break;
-        await sleep(pause);
-      }
-    } catch (error) {
-      message = "The line stopped partway. Everything up to here still stands.";
-      console.warn(error);
+  }
+
+  function setTheme(theme: "system" | "light" | "dark"): void {
+    applyTheme(theme);
+    themeButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(["light", "dark", "system"][i] === theme)));
+  }
+
+  function showToast(round: number, shipped: number): void {
+    toast.replaceChildren(`Round ${round} done. `, h("b", {}, shipped === 1 ? "1 job" : `${shipped} jobs`), " shipped so far.");
+    toast.classList.add("is-on");
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove("is-on"), 2200);
+  }
+
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      if (started && ending.hidden) setPaused(!paused);
+      return;
     }
-    busy = false;
-    if (alive) draw(false);
-  }
+    if (event.code === "Space" && started && !paused && ending.hidden) {
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === "BUTTON" || tag === "A") return;
+      event.preventDefault();
+      act(() => session.endTurn());
+    }
+  };
+  const onTheme = () => {
+    stage.retheme();
+    draw(false);
+  };
+  const onFit = () => placeLabels();
+  window.addEventListener("keydown", onKey);
+  window.addEventListener("themechange", onTheme);
+  const media = matchMedia("(prefers-color-scheme: dark)");
+  media.addEventListener("change", onTheme);
+  stageEl.addEventListener("stagefit", onFit);
+  window.addEventListener("resize", onFit);
 
   draw(false);
   return {
@@ -357,8 +514,12 @@ export function handPlayScreen(): Screen {
     nav: null,
     root,
     destroy() {
-      alive = false;
-      floor.destroy();
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("themechange", onTheme);
+      media.removeEventListener("change", onTheme);
+      window.removeEventListener("resize", onFit);
+      window.clearTimeout(toastTimer);
+      stage.destroy();
     },
   };
 }

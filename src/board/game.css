@@ -1,41 +1,54 @@
 /*
-  The game screen. Tokens come from src/ui/styles.css. The stage fills the window and the HUD floats
-  over it as dark slate signage plates in both themes, the way nameplates read on a real floor.
+  The hand play game screen. Tokens come from src/ui/styles.css. The stage fills the window and the
+  HUD floats over it as dark slate signage plates in both themes. Words on the floor scale with the
+  board through --u, the CSS pixels in one world unit, set by script whenever the board is fitted.
 */
-
-.game-body {
-  margin: 0;
-  overflow: hidden;
-  background: var(--bg);
-}
 
 .game {
   --plate: #151c23;
   --plate-edge: rgba(255, 255, 255, 0.09);
   --plate-ink: #eef1ea;
-  --plate-muted: #b3bcc4;
+  --plate-muted: #c3ccd3;
   --plate-sunk: rgba(255, 255, 255, 0.07);
   --plate-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 12px 28px -14px rgba(0, 0, 0, 0.6);
+  --floor-ink: #1b2228;
+  --floor-glow: rgba(214, 209, 197, 0.95);
+  --u: 24px;
   position: fixed;
   inset: 0;
+  z-index: 50;
   display: grid;
   grid-template-rows: auto 1fr auto;
+  overflow: hidden;
   font-family: var(--font-display);
   color: var(--plate-ink);
   background: radial-gradient(130% 100% at 50% 35%, color-mix(in srgb, var(--bg) 80%, #fff) 0%, var(--bg) 55%, color-mix(in srgb, var(--bg) 82%, #000) 100%);
 }
 
-.stage {
+:root[data-theme="dark"] .game {
+  --floor-ink: #eef1ea;
+  --floor-glow: rgba(18, 26, 33, 0.95);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .game {
+    --floor-ink: #eef1ea;
+    --floor-glow: rgba(18, 26, 33, 0.95);
+  }
+}
+
+.game-stage {
   position: absolute;
   inset: 0;
 }
 
-.stage canvas {
+.game-stage canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
+  touch-action: none;
 }
 
 /* ---------- HUD plates ---------- */
@@ -51,7 +64,7 @@
 .hud-top,
 .hud-bottom {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   pointer-events: none;
 }
 
@@ -72,22 +85,8 @@
 .hud-eyebrow {
   font-size: 0.8125rem;
   font-weight: 700;
-  letter-spacing: 0.01em;
   line-height: 1.15;
-  color: #c3ccd3;
-}
-
-.hud-goal {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: #c3ccd3;
-}
-
-.hud-num small {
-  font-size: 0.9375rem;
-  font-weight: 700;
-  font-stretch: 100%;
-  color: #c3ccd3;
+  color: var(--plate-muted);
 }
 
 .hud-level {
@@ -114,14 +113,19 @@
 .hud-level-text {
   display: grid;
   gap: 1px;
-  line-height: 1.1;
+  line-height: 1.15;
 }
 
 .hud-title {
   font-size: 1.1875rem;
   font-weight: 800;
   font-stretch: 88%;
-  letter-spacing: -0.005em;
+}
+
+.hud-goal {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--plate-muted);
 }
 
 .hud-round {
@@ -158,7 +162,7 @@
 }
 
 .round-pips i.is-done {
-  background: var(--plate-ink);
+  background: var(--plate-muted);
 }
 
 .round-pips i.is-now {
@@ -185,6 +189,13 @@
   font-weight: 800;
   font-stretch: 80%;
   font-variant-numeric: tabular-nums;
+}
+
+.hud-num small {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  font-stretch: 100%;
+  color: var(--plate-muted);
 }
 
 .hud-tools {
@@ -233,8 +244,7 @@
   cursor: not-allowed;
 }
 
-.tool:focus-visible,
-.end-turn:focus-visible {
+.game :focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
@@ -286,9 +296,13 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--signal) 28%, transparent);
 }
 
+.token.is-done {
+  color: color-mix(in srgb, var(--plate-ink) 45%, transparent);
+}
+
 .token-arrow {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: var(--plate-muted);
   stroke-width: 2;
@@ -302,7 +316,7 @@
   background: var(--plate-edge);
 }
 
-/* Secondary until the station's steps are done, then it takes the signal. */
+/* Secondary until the station has nothing left the rules call for, then it takes the signal. */
 .end-turn {
   display: inline-flex;
   align-items: center;
@@ -317,11 +331,7 @@
   font: 800 1.0625rem/1 var(--font-display);
   font-stretch: 88%;
   cursor: pointer;
-}
-
-.end-turn:disabled {
-  color: color-mix(in srgb, var(--plate-ink) 40%, transparent);
-  cursor: not-allowed;
+  transition: background var(--dur-1) var(--ease-out);
 }
 
 .end-turn.is-ready {
@@ -330,7 +340,12 @@
   border-color: var(--signal-edge);
 }
 
-kbd {
+.end-turn:disabled {
+  color: color-mix(in srgb, var(--plate-ink) 40%, transparent);
+  cursor: not-allowed;
+}
+
+.game kbd {
   background: transparent;
   box-shadow: none;
   font: 700 0.75rem/1 var(--font-display);
@@ -342,7 +357,7 @@ kbd {
   opacity: 0.8;
 }
 
-/* ---------- Labels anchored to the world ---------- */
+/* ---------- Words on the floor, scaled with the board ---------- */
 
 .world-labels {
   position: absolute;
@@ -358,95 +373,57 @@ kbd {
   will-change: transform;
 }
 
-.plate {
-  display: grid;
-  justify-items: center;
-  padding: 5px 12px 6px;
-  border-radius: 4px;
-  background: var(--plate);
-  color: var(--plate-ink);
-  line-height: 1.1;
-  box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.55);
-  translate: -50% 0;
-}
-
-.plate {
-  font-size: 0.9375rem;
-  font-weight: 800;
-  font-stretch: 90%;
-}
-
-.plate small {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--plate-muted);
-}
-
-.plate small em {
-  font-style: normal;
-  font-weight: 800;
-  color: var(--plate-ink);
-}
-
-.plate.is-active {
-  background: var(--signal);
-  color: var(--signal-ink);
-}
-
-.plate.is-active small {
-  color: color-mix(in srgb, var(--signal-ink) 72%, transparent);
-}
-
-.plate-raw {
-  translate: -50% -100%;
-}
-
-/* Counts are painted on the floor in front of what they count: one big numeral, a small word, no chip. */
-.floor-num,
-.floor-word {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
+.floor-word,
+.floor-num {
   white-space: nowrap;
   color: var(--floor-ink);
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-weight: 800;
   text-shadow: 0 0 8px var(--floor-glow), 0 0 2px var(--floor-glow);
   translate: -50% 0;
 }
 
+.floor-word {
+  font-size: clamp(12px, calc(var(--u) * 0.58), 20px);
+  font-stretch: 90%;
+  padding: 0.12em 0.55em 0.18em;
+  border-radius: 3px;
+}
+
+.floor-word.is-active {
+  background: var(--signal);
+  color: var(--signal-ink);
+  text-shadow: none;
+}
+
+/* A count: one big numeral over a small word, centred on the front of what it counts. */
+.floor-num {
+  display: grid;
+  justify-items: center;
+  line-height: 1;
+}
+
 .floor-num b {
-  font-size: 2rem;
+  font-size: clamp(22px, calc(var(--u) * 1.2), 42px);
   font-weight: 800;
   font-stretch: 78%;
-  line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+.floor-num em {
+  font-style: normal;
+  font-size: 0.5em;
+  font-stretch: 100%;
+  font-weight: 700;
 }
 
 .floor-num-up {
   translate: -50% -100%;
 }
 
-.floor-word {
-  font-size: 0.875rem;
-  font-weight: 800;
-}
-
-.game {
-  --floor-ink: #1b2228;
-  --floor-glow: rgba(214, 209, 197, 0.95);
-}
-
-:root[data-theme="dark"] .game {
-  --floor-ink: #eef1ea;
-  --floor-glow: rgba(18, 26, 33, 0.95);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .game {
-    --floor-ink: #eef1ea;
-    --floor-glow: rgba(18, 26, 33, 0.95);
-  }
+.floor-num small {
+  margin-top: 0.15em;
+  font-size: clamp(11px, calc(var(--u) * 0.44), 15px);
+  font-weight: 700;
 }
 
 /* ---------- Coach ---------- */
@@ -468,24 +445,19 @@ kbd {
   stroke-linecap: round;
 }
 
-.leader circle {
-  fill: var(--floor-glow);
-  stroke: var(--floor-ink);
-  stroke-width: 2;
-}
-
 .coach {
   position: absolute;
   left: 0;
   top: 0;
   z-index: 3;
-  width: 336px;
-  padding: 14px 16px 14px;
+  width: 352px;
+  padding: 14px 16px;
   border-radius: 6px;
   background: var(--plate);
   color: var(--plate-ink);
   border: 1px solid var(--plate-edge);
   box-shadow: 0 22px 44px -20px rgba(0, 0, 0, 0.7);
+  transition: transform var(--dur-2) var(--ease-out);
 }
 
 .coach-eyebrow {
@@ -505,30 +477,45 @@ kbd {
   font-weight: 800;
 }
 
+.coach-said {
+  margin: 8px 0 0;
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--plate-muted);
+}
+
+.coach-said:empty {
+  display: none;
+}
+
 .coach-line {
-  margin: 8px 0 14px;
+  margin: 6px 0 12px;
   font-family: var(--font-body);
   font-size: 1.125rem;
   font-weight: 600;
   line-height: 1.35;
 }
 
-/* A tracker, not buttons: numbers and a line, nothing to press. */
 .coach-steps {
   display: flex;
   align-items: center;
-  gap: 0;
   margin: 0;
   padding: 10px 0 0;
   border-top: 1px solid var(--plate-edge);
   list-style: none;
 }
 
+.coach-steps[hidden],
+.coach-rule[hidden] {
+  display: none;
+}
+
 .coach-steps li {
-  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 7px;
+  white-space: nowrap;
   font-size: 0.8125rem;
   font-weight: 700;
   color: var(--plate-muted);
@@ -565,53 +552,270 @@ kbd {
 }
 
 .coach-steps li.is-done i {
+  background: color-mix(in srgb, var(--plate-ink) 18%, transparent);
+  color: var(--plate-ink);
+  box-shadow: none;
+}
+
+.coach.is-check {
+  border-left: 5px solid var(--tone);
+}
+
+.coach.is-check .coach-chip {
+  border-color: var(--tone);
+  color: var(--tone);
+}
+
+.coach-rule {
+  margin: 0 0 4px;
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--plate-muted);
+}
+
+.coach-rule b {
+  color: var(--plate-ink);
+}
+
+/* ---------- Round toast ---------- */
+
+.toast {
+  position: absolute;
+  bottom: 112px;
+  left: 50%;
+  z-index: 4;
+  translate: -50% 0;
+  padding: 10px 18px;
+  font-size: 1rem;
+  font-weight: 700;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
+  pointer-events: none;
+}
+
+.toast.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+.toast b {
+  font-weight: 800;
+}
+
+/* ---------- Overlays: intro, pause, level end ---------- */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, #0b1015 45%, transparent);
+  backdrop-filter: blur(3px);
+}
+
+.overlay[hidden] {
+  display: none;
+}
+
+.overlay-card {
+  width: min(560px, 100%);
+  padding: 28px 30px 26px;
+  border-radius: 8px;
+  background: var(--plate);
+  color: var(--plate-ink);
+  border: 1px solid var(--plate-edge);
+  box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.8);
+  display: grid;
+  gap: 14px;
+}
+
+.overlay-card h2 {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 800;
+  font-stretch: 88%;
+  color: var(--plate-ink);
+}
+
+.overlay-card p {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--plate-muted);
+}
+
+.overlay-card p b {
+  color: var(--plate-ink);
+}
+
+.overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.game-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 20px;
+  border-radius: 4px;
+  border: 1px solid var(--plate-edge);
+  border-bottom: 3px solid rgba(0, 0, 0, 0.45);
+  background: var(--plate-sunk);
+  color: var(--plate-ink);
+  font: 800 1rem/1 var(--font-display);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.game-btn.is-primary {
+  background: var(--signal);
+  color: var(--signal-ink);
+  border-color: var(--signal-edge);
+}
+
+.intro-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--plate-muted);
+}
+
+.intro-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.intro-key i {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.theme-seg {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--plate-sunk);
+  width: max-content;
+}
+
+.theme-seg button {
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--plate-muted);
+  font: 700 0.875rem/1 var(--font-display);
+  cursor: pointer;
+}
+
+.theme-seg button[aria-pressed="true"] {
   background: var(--plate-ink);
   color: var(--plate);
 }
 
+/* The tally on the level end card: shipped by the end of each round. */
+.end-tally {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 112px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--plate-edge);
+}
+
+.end-tally li {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
+  height: 100%;
+}
+
+.end-tally b {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.end-tally span {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--card-stock);
+}
+
+.end-axis {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--plate-muted);
+}
+
+.end-axis li {
+  flex: 1;
+  text-align: center;
+}
+
+/* ---------- Actions for keyboards and screen readers ---------- */
+
+.action-list {
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--plate);
+  border: 1px solid var(--plate-edge);
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.action-list:focus-within {
+  clip-path: none;
+  width: auto;
+  height: auto;
+  overflow: visible;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .tool {
+  .tool,
+  .coach,
+  .toast,
+  .end-turn {
     transition: none;
   }
-}
-
-
-/* Station names are painted on the floor in front of each machine. The active one sits on a signal bar. */
-.floor-station {
-  font-size: 1rem;
-  font-stretch: 90%;
-  padding: 2px 10px 3px;
-  border-radius: 3px;
-}
-
-.floor-station.is-active {
-  background: var(--signal);
-  color: var(--signal-ink);
-  text-shadow: none;
-}
-
-/* Signs on objects: white on the card post's blue header, ink on the truck's side. */
-.sign {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  white-space: nowrap;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  translate: -50% -50%;
-}
-
-.sign b {
-  font-size: 1.25rem;
-  font-weight: 800;
-  font-stretch: 80%;
-  line-height: 1;
-}
-
-.sign-cards {
-  color: #fff;
-}
-
-.sign-truck {
-  color: #1b2228;
 }
