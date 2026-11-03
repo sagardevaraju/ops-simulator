@@ -9,6 +9,8 @@ import { isGrowing, meanSe } from "../core/stats";
 import type { Metrics, RunSettings } from "../core/types";
 import { getMethod } from "../methods";
 import type { ExperimentCell } from "./settings";
+import { companionCell, isNear, isOver, needsCompanion, PPM, queueLoads, shareOf, type QueueLoads } from "./settle";
+import { LEVEL_SHARE } from "./settle";
 
 export type Interval = { mean: number | null; se: number | null; n: number; lo: number | null; hi: number | null };
 
@@ -33,10 +35,9 @@ const METRIC_NAMES = [
 export type MetricName = (typeof METRIC_NAMES)[number];
 
 /**
- * A level's state. growing: the queue keeps growing, so report its growth rate. settled: the upper end
- * of its growth interval is below the settle bound, with enough replications, a load below 100%, and,
- * near capacity, a ten times longer run that agrees. notSettled: neither, so its level depends on the
- * run length and is never shown as a stable figure.
+ * A level's state. growing: the queue keeps growing, so report its growth rate. settled: shown as a
+ * figure, under every condition in src/experiments/settle.ts and summarizeCell. notSettled: neither,
+ * so its level depends on the run length and is never shown as a figure.
  */
 export type LevelState = "growing" | "settled" | "notSettled";
 /** Rates and counts are reported as they are. Every level metric has a LevelState. */
@@ -47,18 +48,23 @@ export type CellResult = {
   seed: number;
   attempt: number;
   replications: number;
-  metrics: Record<MetricName, Interval>;
-  /** The state of every metric, so a screen never shows an unsettled level as a figure. */
+  /** What a screen may show: rates, counts and settled levels. An unsettled level is null here. */
+  metrics: Record<MetricName, Interval | null>;
+  /** Every figure as measured, for checks against a record only. Never for a screen or the deck. */
+  rawMetrics: Record<MetricName, Interval>;
+  /** The state of every metric. */
   metricStates: Record<MetricName, MetricState>;
-  /** From the plan: the order or release rate over the lowest capacity. Null when no rate applies. */
+  /** The plant load from the plan, as in Metrics.load: the order or release rate over the lowest capacity. */
   load: number | null;
+  /** Each queue's load against what serves it, in parts per million. */
+  queueLoads: QueueLoads | null;
   /** Growth per round, from a least squares line over every measured round of each replication. */
   growth: { floor: Interval; backlog: Interval };
   levels: { floor: LevelState; backlog: LevelState; orders: LevelState };
-  /** Why a level is not settled, in words, for the screen and the deck. */
+  /** Why a level is not settled, in words. These never quote an unsettled level. */
   reasons: string[];
-  /** The longer run near capacity, or null when none ran. */
-  longRun: { horizon: number; replications: number; floorWip: Interval; backlog: Interval; customerWait: Interval } | null;
+  /** The longer run near capacity, or null when none ran. factor is below 10 when the plant's round limit capped it. */
+  longRun: { horizon: number; factor: number; replications: number } | null;
   /**
    * The gate's own flags, first and last measured round and the across replication test of
    * probe/gate_model.py, kept so the cross check compares like with like. Screens use levels.
@@ -80,7 +86,7 @@ export type BatchRequest = {
   firstReplication?: number;
   /** Jobs a round. The decision game's decision.settleGrowthMax, RT1's 0.005, by default. */
   settleGrowthMax?: number;
-  /** The longer run for cells near capacity. On by default. */
+  /** The longer run for queues near capacity. On by default. Off, such a queue is never settled. */
   longRun?: boolean;
 };
 
@@ -90,9 +96,9 @@ export type BatchProgress = { doneRuns: number; totalRuns: number; cellsDone: nu
 export const SETTLE_GROWTH_MAX = 0.005;
 /** Fewer replications than this never settle. At load 1.00, 5 replications called a growing floor steady in 1 of 40 seeds, 10 in none. */
 export const MIN_SETTLED_REPLICATIONS = 10;
-/** Load or utilization at or above this counts as near capacity, inferred. */
-export const NEAR_CAPACITY = 0.9;
 export const LONG_RUN = { factor: 10, replications: 20, maxHorizon: 1_000_000 };
+/** Replications of the companion run that measures a cap's own throughput. */
+export const COMPANION_REPLICATIONS = 10;
 
 /** Two sided 97.5% points of Student's t for 1 to 30 degrees of freedom, from standard tables. */
 const T_975 = [
@@ -208,62 +214,73 @@ function combine(a: LevelState, b: LevelState): LevelState {
   return a === "settled" && b === "settled" ? "settled" : "notSettled";
 }
 
-/** True when the cell should get the longer run: load, or measured utilization, near capacity. */
-export function nearCapacity(load: number | null, utilization: number | null): boolean {
-  return (load !== null && load >= NEAR_CAPACITY) || (utilization !== null && utilization >= NEAR_CAPACITY);
-}
-
 export function longRunCell(cell: ExperimentCell): ExperimentCell {
   const horizon = Math.min(cell.horizon * LONG_RUN.factor, LONG_RUN.maxHorizon);
   const warmUp = Math.floor((cell.warmUp * horizon) / cell.horizon);
   return { ...cell, horizon, warmUp };
 }
 
-function agrees(a: Interval, b: Interval): boolean {
-  if (a.mean === null && b.mean === null) return true;
-  if (a.mean === null || b.mean === null || a.se === null || b.se === null) return false;
-  return Math.abs(a.mean - b.mean) <= Z_975 * Math.sqrt(a.se * a.se + b.se * b.se);
+/**
+ * Equivalence, not merely no difference: the whole 95% interval of the difference between the two runs
+ * must lie within LEVEL_SHARE of the longer run's level. A noisy pair therefore fails, as it should.
+ */
+export function equivalent(base: Interval, long: Interval): boolean {
+  if (base.mean === null && long.mean === null) return true;
+  if (base.mean === null || long.mean === null || base.se === null || long.se === null) return false;
+  const half = Z_975 * Math.sqrt(base.se * base.se + long.se * long.se);
+  return Math.abs(base.mean - long.mean) + half <= shareOf(long.mean);
 }
 
-export function summarizeCell(
-  cell: ExperimentCell,
-  seed: number,
-  attempt: number,
-  runs: readonly ReplicationRun[],
-  options: { settleGrowthMax?: number; longRuns?: readonly ReplicationRun[] | null; longHorizon?: number } = {},
-): CellResult {
-  const bound = options.settleGrowthMax ?? SETTLE_GROWTH_MAX;
-  const metrics = {} as Record<MetricName, Interval>;
-  for (const name of METRIC_NAMES) metrics[name] = interval(runs.map((run) => run.metrics[name]));
-  const load = runs[0]?.metrics.load ?? null;
-  const utilization = metrics.utilization.mean;
-  const hasOrders = cell.orders.pattern !== "none";
-  const loadAtOrAbove100 = load !== null && load >= 1;
-  const growth = { floor: interval(runs.map((r) => r.floorSlope)), backlog: interval(runs.map((r) => r.backlogSlope)) };
-  const reasons: string[] = [];
+type Queue = "floor" | "backlog";
+const LEVEL_OF: Record<Queue, MetricName> = { floor: "floorWip", backlog: "backlog" };
+const LABEL: Record<Queue, string> = { floor: "floor", backlog: "outside backlog" };
 
+export type SummaryOptions = {
+  settleGrowthMax?: number;
+  /** The longer run's replications, or null when none ran. */
+  longRuns?: readonly ReplicationRun[] | null;
+  longHorizon?: number;
+  /** False when the caller turned the longer run off. */
+  longRunAllowed?: boolean;
+  /** CONWIP with orders: the cap's own throughput with work always available, parts per million. */
+  capThroughputPpm?: number | null;
+};
+
+export function summarizeCell(cell: ExperimentCell, seed: number, attempt: number, runs: readonly ReplicationRun[], options: SummaryOptions = {}): CellResult {
+  const bound = options.settleGrowthMax ?? SETTLE_GROWTH_MAX;
+  const raw = {} as Record<MetricName, Interval>;
+  for (const name of METRIC_NAMES) raw[name] = interval(runs.map((run) => run.metrics[name]));
+  const load = runs[0]?.metrics.load ?? null;
+  const output = toPpm(raw.throughput.mean);
+  const loads = queueLoads(cell, output, options.capThroughputPpm ?? null);
+  const window = cell.horizon - cell.warmUp;
+  const growth = { floor: interval(runs.map((r) => r.floorSlope)), backlog: interval(runs.map((r) => r.backlogSlope)) };
   const longRuns = options.longRuns ?? null;
-  const long = longRuns
-    ? {
-        horizon: options.longHorizon ?? 0,
-        replications: longRuns.length,
-        floorWip: interval(longRuns.map((r) => r.metrics.floorWip)),
-        backlog: interval(longRuns.map((r) => r.metrics.backlog)),
-        customerWait: interval(longRuns.map((r) => r.metrics.customerWait)),
-      }
+  const longRaw = longRuns
+    ? { floorWip: interval(longRuns.map((r) => r.metrics.floorWip)), backlog: interval(longRuns.map((r) => r.metrics.backlog)), customerWait: interval(longRuns.map((r) => r.metrics.customerWait)) }
     : null;
   const longGrowth = longRuns ? { floor: interval(longRuns.map((r) => r.floorSlope)), backlog: interval(longRuns.map((r) => r.backlogSlope)) } : null;
+  const longWindow = options.longHorizon ? options.longHorizon - Math.floor((cell.warmUp * options.longHorizon) / cell.horizon) : 0;
+  const reasons: string[] = [];
 
-  const state = (which: "floor" | "backlog"): LevelState => {
-    if (which === "backlog" && !hasOrders) return "settled"; // no order stream, so no outside queue at all
-    const g = growth[which];
-    const label = which === "floor" ? "floor" : "outside backlog";
-    if (isGrowing({ mean: g.mean ?? Number.NaN, se: g.se ?? Number.NaN, n: g.n })) {
+  const state = (queue: Queue): LevelState => {
+    const label = LABEL[queue];
+    const queueLoad = loads === null ? null : queue === "floor" ? loads.floorPpm : loads.backlogPpm;
+    if (queue === "backlog" && loads !== null && loads.backlogPpm === null) return "settled"; // no outside queue at all
+    if (loads === null) {
+      reasons.push(`The ${label}'s load could not be judged.`);
+      return "notSettled";
+    }
+    const g = growth[queue];
+    const level = raw[LEVEL_OF[queue]].mean;
+    const share = shareOf(level);
+    const rising = g.lo !== null && g.lo > 0;
+    if (rising && (isOver(queueLoad) || (g.mean ?? 0) * window > share)) {
       reasons.push(`The ${label} keeps growing, by ${g.mean!.toFixed(4)} jobs a round.`);
       return "growing";
     }
-    if (loadAtOrAbove100) {
-      reasons.push(`Load is at or above 100%, so the ${label} cannot settle.`);
+    if (isOver(queueLoad)) {
+      reasons.push(`The ${label} is fed at or above the rate that serves it, so it cannot settle.`);
       return "notSettled";
     }
     if (runs.length < MIN_SETTLED_REPLICATIONS) {
@@ -275,11 +292,19 @@ export function summarizeCell(
       reasons.push(`The ${label}'s growth could be as high as ${upper.toFixed(4)} jobs a round, above ${bound}.`);
       return "notSettled";
     }
-    if (long && longGrowth) {
-      const level = which === "floor" ? "floorWip" : "backlog";
-      const longUpper = longGrowth[which].hi ?? Number.POSITIVE_INFINITY;
-      if (longUpper > bound || !agrees(metrics[level], long[level])) {
-        reasons.push(`Near capacity, a run of ${long.horizon} rounds moves the ${label} from ${metrics[level].mean?.toFixed(2)} to ${long[level].mean?.toFixed(2)}, so it has not settled.`);
+    if (upper * window > share) {
+      reasons.push(`Over the ${window} measured rounds, drift could change the ${label} by more than ${LEVEL_SHARE * 100}%.`);
+      return "notSettled";
+    }
+    if (isNear(queueLoad)) {
+      if (options.longRunAllowed === false || !longRaw || !longGrowth) {
+        reasons.push(`The ${label} is near capacity, and no longer run checked it.`);
+        return "notSettled";
+      }
+      const longUpper = longGrowth[queue].hi ?? Number.POSITIVE_INFINITY;
+      const longLevel = queue === "floor" ? longRaw.floorWip : longRaw.backlog;
+      if (longUpper * longWindow > shareOf(longLevel.mean) || !equivalent(raw[LEVEL_OF[queue]], longLevel)) {
+        reasons.push(`The ${label} is near capacity, and a run of ${options.longHorizon} rounds did not show the same level within ${LEVEL_SHARE * 100}%.`);
         return "notSettled";
       }
     }
@@ -288,12 +313,17 @@ export function summarizeCell(
   const floor = state("floor");
   const backlog = state("backlog");
   let orders = combine(floor, backlog);
-  if (orders === "settled" && long && hasOrders && !agrees(metrics.customerWait, long.customerWait)) {
-    reasons.push(`Near capacity, a run of ${long.horizon} rounds moves customer wait from ${metrics.customerWait.mean?.toFixed(2)} to ${long.customerWait.mean?.toFixed(2)}.`);
+  const nearAny = loads !== null && (isNear(loads.floorPpm) || isNear(loads.backlogPpm));
+  if (orders === "settled" && nearAny && cell.orders.pattern !== "none" && (!longRaw || !equivalent(raw.customerWait, longRaw.customerWait))) {
+    reasons.push(`Near capacity, a run of ${options.longHorizon} rounds did not show the same customer wait within ${LEVEL_SHARE * 100}%.`);
     orders = "notSettled";
+  }
+  if (longRuns && options.longHorizon !== undefined && options.longHorizon < cell.horizon * LONG_RUN.factor) {
+    reasons.push(`The longer run was capped at ${options.longHorizon} rounds, ${(options.longHorizon / cell.horizon).toFixed(1)} times this run, by the plant's round limit.`);
   }
 
   const metricStates = {} as Record<MetricName, MetricState>;
+  const metrics = {} as Record<MetricName, Interval | null>;
   for (const name of METRIC_NAMES) {
     if (RATES.includes(name)) metricStates[name] = "rate";
     else if (name === "jobsMeasured") metricStates[name] = "count";
@@ -301,6 +331,8 @@ export function summarizeCell(
     else if (BACKLOG_LEVELS.includes(name)) metricStates[name] = backlog;
     else if (ORDER_LEVELS.includes(name)) metricStates[name] = orders;
     else throw new Error(`no state rule for ${name}`);
+    const st = metricStates[name];
+    metrics[name] = st === "rate" || st === "count" || st === "settled" ? raw[name] : null;
   }
 
   return {
@@ -309,15 +341,17 @@ export function summarizeCell(
     attempt,
     replications: runs.length,
     metrics,
+    rawMetrics: raw,
     metricStates,
     load,
+    queueLoads: loads,
     growth,
     levels: { floor, backlog, orders },
     reasons,
-    longRun: long,
+    longRun: longRuns && options.longHorizon !== undefined ? { horizon: options.longHorizon, factor: options.longHorizon / cell.horizon, replications: longRuns.length } : null,
     flags: {
-      loadAtOrAbove100,
-      utilizationAtOrAbove100: utilization !== null && utilization >= 1,
+      loadAtOrAbove100: load !== null && load >= 1,
+      utilizationAtOrAbove100: raw.utilization.mean !== null && raw.utilization.mean >= 1,
       backlogGrowing: isGrowing(meanSe(runs.map((run) => run.metrics.backlogGrowth))),
       floorGrowing: isGrowing(meanSe(runs.map((run) => run.metrics.floorGrowth))),
     },
@@ -326,9 +360,13 @@ export function summarizeCell(
 
 /** What a screen may show for a metric: the interval when it is a rate, a count or a settled level, otherwise null. */
 export function shownValue(result: CellResult, name: MetricName): Interval | null {
-  const state = result.metricStates[name];
-  return state === "rate" || state === "count" || state === "settled" ? result.metrics[name] : null;
+  return result.metrics[name];
 }
+
+type Phase = "base" | "companion" | "long";
+
+/** A measured rate as whole parts per million, 0 when there is none. */
+const toPpm = (rate: number | null) => (rate !== null && Number.isFinite(rate) ? Math.round(rate * PPM) : 0);
 
 /** A batch that can pause between replications. Both the worker and the fallback drive this one loop. */
 export function createBatch(request: BatchRequest) {
@@ -337,17 +375,61 @@ export function createBatch(request: BatchRequest) {
   const results: CellResult[] = [];
   let totalRuns = request.cells.length * request.replications;
   let cellAt = 0;
+  let phase: Phase = "base";
   let runs: ReplicationRun[] = [];
-  let longRuns: ReplicationRun[] | null = null;
-  let longCell: ExperimentCell | null = null;
+  let companion: ReplicationRun[] = [];
+  let longRuns: ReplicationRun[] = [];
+  let capThroughputPpm: number | null = null;
   let doneRuns = 0;
+  const longCount = Math.min(request.replications, LONG_RUN.replications);
+  const companionCount = Math.min(request.replications, COMPANION_REPLICATIONS);
 
-  const finishCell = (cell: ExperimentCell) => {
-    results.push(summarizeCell(cell, request.seed, attempt, runs, { settleGrowthMax: request.settleGrowthMax, longRuns, longHorizon: longCell?.horizon }));
+  const finishCell = (cell: ExperimentCell, withLong: boolean) => {
+    const long = withLong ? longRunCell(cell) : null;
+    results.push(
+      summarizeCell(cell, request.seed, attempt, runs, {
+        settleGrowthMax: request.settleGrowthMax,
+        longRuns: withLong ? longRuns : null,
+        longHorizon: long?.horizon,
+        longRunAllowed: request.longRun !== false,
+        capThroughputPpm,
+      }),
+    );
     runs = [];
-    longRuns = null;
-    longCell = null;
+    companion = [];
+    longRuns = [];
+    capThroughputPpm = null;
+    phase = "base";
     cellAt++;
+  };
+
+  /** After the base runs and any companion: is a longer run wanted? */
+  const wantsLong = (cell: ExperimentCell): boolean => {
+    if (request.longRun === false || runs.length < MIN_SETTLED_REPLICATIONS) return false;
+    const output = toPpm(meanSe(runs.map((r) => r.metrics.throughput)).mean);
+    const loads = queueLoads(cell, output, capThroughputPpm);
+    if (!loads) return false;
+    const near = (l: number | null) => isNear(l) && !isOver(l);
+    return near(loads.floorPpm) || near(loads.backlogPpm);
+  };
+
+  const advance = (cell: ExperimentCell) => {
+    if (phase === "base" && runs.length === request.replications) {
+      if (needsCompanion(cell)) {
+        phase = "companion";
+        totalRuns += companionCount;
+        return;
+      }
+    } else if (phase === "companion" && companion.length === companionCount) {
+      capThroughputPpm = toPpm(meanSe(companion.map((r) => r.metrics.throughput)).mean);
+    } else if (phase === "long") {
+      if (longRuns.length === longCount) finishCell(cell, true);
+      return;
+    } else return;
+    if (wantsLong(cell)) {
+      phase = "long";
+      totalRuns += longCount;
+    } else finishCell(cell, false);
   };
 
   return {
@@ -356,24 +438,11 @@ export function createBatch(request: BatchRequest) {
       const stopAt = now() + budgetMs;
       while (cellAt < request.cells.length) {
         const cell = request.cells[cellAt]!;
-        if (longRuns && longCell) {
-          longRuns.push(runReplicationWithGrowth(longCell, request.seed, attempt, first + longRuns.length));
-          doneRuns++;
-          if (longRuns.length === Math.min(request.replications, LONG_RUN.replications)) finishCell(cell);
-        } else {
-          runs.push(runReplicationWithGrowth(cell, request.seed, attempt, first + runs.length));
-          doneRuns++;
-          if (runs.length === request.replications) {
-            const utilization = meanSe(runs.map((run) => run.metrics.utilization)).mean;
-            const load = runs[0]!.metrics.load;
-            const wantLong = request.longRun !== false && runs.length >= MIN_SETTLED_REPLICATIONS && !(load !== null && load >= 1) && nearCapacity(load, utilization);
-            if (wantLong) {
-              longCell = longRunCell(cell);
-              longRuns = [];
-              totalRuns += Math.min(request.replications, LONG_RUN.replications);
-            } else finishCell(cell);
-          }
-        }
+        if (phase === "base") runs.push(runReplicationWithGrowth(cell, request.seed, attempt, first + runs.length));
+        else if (phase === "companion") companion.push(runReplicationWithGrowth(companionCell(cell), request.seed, attempt, first + companion.length));
+        else longRuns.push(runReplicationWithGrowth(longRunCell(cell), request.seed, attempt, first + longRuns.length));
+        doneRuns++;
+        advance(cell);
         if (now() >= stopAt) break;
       }
       return cellAt >= request.cells.length;

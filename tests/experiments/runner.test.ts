@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { plainStation } from "../../src/core/scenario";
 import { isGrowing, meanSe } from "../../src/core/stats";
 import type { Metrics } from "../../src/core/types";
-import { BatchCancelled, createBatch, runReplicationWithGrowth, MIN_SETTLED_REPLICATIONS, runBatch, runChunked, runExperiment, shownValue, summarizeCell, tCritical95, type FromWorker, type MetricName, type ReplicationRun, type ToWorker, type WorkerLike } from "../../src/experiments/runner";
+import { BatchCancelled, createBatch, equivalent, runReplicationWithGrowth, MIN_SETTLED_REPLICATIONS, runBatch, runChunked, runExperiment, shownValue, summarizeCell, tCritical95, type FromWorker, type MetricName, type ReplicationRun, type ToWorker, type WorkerLike } from "../../src/experiments/runner";
 import { findCell } from "../../src/experiments/settings";
 import type { ExperimentCell } from "../../src/experiments/settings";
 import { attachWorker } from "../../src/experiments/worker";
@@ -42,7 +42,7 @@ describe("intervals", () => {
   });
   it("mean, standard error and interval, by hand: 2, 4, 6 gives 4, se 1.1547, half width 4.303 x 1.1547", () => {
     const runs = [2, 4, 6].map((throughput) => rep({ throughput }));
-    const { mean, se, lo, hi, n } = summarizeCell(cell(), 1, 0, runs).metrics.throughput;
+    const { mean, se, lo, hi, n } = summarizeCell(cell(), 1, 0, runs).rawMetrics.throughput;
     expect([mean, n]).toEqual([4, 3]);
     expect(se).toBeCloseTo(1.154701, 6);
     expect(lo).toBeCloseTo(4 - 4.303 * 1.154701, 5);
@@ -50,8 +50,8 @@ describe("intervals", () => {
   });
   it("one replication has a mean and no interval, and nulls are left out", () => {
     const one = summarizeCell(cell(), 1, 0, [rep({ throughput: 2, customerWait: null })]);
-    expect(one.metrics.throughput).toEqual({ mean: 2, se: null, n: 1, lo: null, hi: null });
-    expect(one.metrics.customerWait.mean).toBeNull();
+    expect(one.rawMetrics.throughput).toEqual({ mean: 2, se: null, n: 1, lo: null, hi: null });
+    expect(one.rawMetrics.customerWait.mean).toBeNull();
   });
 });
 
@@ -79,7 +79,7 @@ describe("the growth test is across replications, as in probe/gate_model.py", ()
     expect(result!.flags.loadAtOrAbove100).toBe(true);
     expect(result!.levels.floor).toBe("growing");
     expect(result!.growth.floor.mean).toBeCloseTo(0.3, 1);
-    expect(result!.metrics.floorGrowth.mean).toBeCloseTo(0.3, 1);
+    expect(result!.metrics.floorGrowth!.mean).toBeCloseTo(0.3, 1);
     expect(shownValue(result!, "floorWip")).toBeNull();
     expect(shownValue(result!, "throughput")).not.toBeNull();
   });
@@ -105,13 +105,14 @@ describe("three level states, the review's cells", () => {
       expect(result.levels.floor, `seed ${seed}`).not.toBe("settled");
     }
   });
-  it("a load at or above 100% is never settled, even when no growth shows in the window", () => {
-    const flat = Array.from({ length: 20 }, (_, i) => rep({ load: 1, floorWip: 5 + (i % 3) }, 0.0001 * ((i % 3) - 1)));
-    const result = summarizeCell(cell(), 1, 0, flat);
+  it("a floor fed at or above capacity is never settled, even when no growth shows in the window", () => {
+    const flat = Array.from({ length: 20 }, (_, i) => rep({ floorWip: 5 + (i % 3) }, 0.00001 * ((i % 3) - 1)));
+    const pushAt = (releaseRatePpm: number) => cell({ method: "push", params: { onArrival: 0, releaseRatePpm } });
+    const result = summarizeCell(pushAt(800_000), 1, 0, flat);
+    expect(result.queueLoads?.floorPpm).toBe(1_000_000);
     expect(result.levels.floor).toBe("notSettled");
-    expect(result.reasons).toContain("Load is at or above 100%, so the floor cannot settle.");
-    const below = summarizeCell(cell(), 1, 0, flat.map((r) => ({ ...r, metrics: { ...r.metrics, load: 0.99 } })));
-    expect(below.levels.floor).toBe("settled");
+    expect(result.reasons).toContain("The floor is fed at or above the rate that serves it, so it cannot settle.");
+    expect(summarizeCell(pushAt(700_000), 1, 0, flat).levels.floor).toBe("settled");
   });
   it(`fewer than ${MIN_SETTLED_REPLICATIONS} replications never settle, even far below capacity`, () => {
     const calm = cell({ method: "push", params: { onArrival: 1, releaseRatePpm: 0 }, orders: { pattern: "steady", ratePpm: 300_000 } });
@@ -125,7 +126,7 @@ describe("three level states, the review's cells", () => {
     expect(result!.levels.backlog).not.toBe("settled");
     expect(result!.metricStates.customerWait).not.toBe("settled");
     expect(shownValue(result!, "customerWait")).toBeNull();
-    expect(result!.reasons.join(" ")).toMatch(/50000 rounds/);
+    expect(result!.reasons.length).toBeGreaterThan(0);
   });
   it("E1's release on arrival at load 0.9 does settle, checked by the longer run", () => {
     const { cell: calm } = findCell("e1_slack|arrival|load_at_plan=0.9|error=0|stations=3|hand_off=literal")!;
@@ -145,6 +146,86 @@ describe("three level states, the review's cells", () => {
   });
 });
 
+/** The re-check's cells. Its rule: load on each queue against what serves it. */
+describe("the settle rule judges each queue by what serves it", () => {
+  const pushCell = (releaseRatePpm: number, orders: { pattern: "steady" | "random"; ratePpm: number }, horizon: number) =>
+    cell({ method: "push", params: { onArrival: 0, releaseRatePpm }, handOff: "none", orders, horizon, warmUp: horizon / 5 });
+  it("release 0.4791 against steady orders 0.48 is not settled: the backlog drifts 0.0009 a round, under the old 0.001 floor", () => {
+    for (const [horizon, reps] of [[5_000, 20], [20_000, 10]] as const) {
+      const [result] = runBatch({ cells: [pushCell(479_100, { pattern: "steady", ratePpm: 480_000 }, horizon)], seed: 20261110, replications: reps });
+      expect(result!.queueLoads!.backlogPpm).toBeGreaterThanOrEqual(1_000_000);
+      expect(result!.levels.backlog, `${horizon}`).not.toBe("settled");
+      expect(result!.metrics.customerWait).toBeNull();
+    }
+  });
+  it("release equal to random orders at 0.48 is not settled at 100,000 rounds, where the old rule read wait 201 as settled", () => {
+    const [result] = runBatch({ cells: [pushCell(480_000, { pattern: "random", ratePpm: 480_000 }, 100_000)], seed: 20261110, replications: 20 });
+    expect(result!.queueLoads!.backlogPpm).toBe(1_000_000);
+    expect(result!.levels.backlog).not.toBe("settled");
+    expect(result!.metrics.customerWait).toBeNull();
+  });
+  it("CONWIP with orders near the cap's own throughput needs the longer run, though plant load is only 0.65", () => {
+    // Cap 4, literal, 0.8 a station: about 0.533 a round with work always available, so orders of 0.52 load its backlog to about 0.975.
+    const near = cell({ params: { cards: 4 }, orders: { pattern: "steady", ratePpm: 520_000 } });
+    const [result] = runBatch({ cells: [near], seed: 5, replications: 20 });
+    expect(result!.load).toBeCloseTo(0.65, 10);
+    expect(result!.queueLoads!.backlogServerPpm! / 1e6).toBeCloseTo(0.535, 1);
+    expect(result!.queueLoads!.backlogPpm).toBeGreaterThanOrEqual(900_000);
+    expect(result!.longRun).not.toBeNull();
+    expect(result!.levels.backlog).not.toBe("settled");
+  });
+  it("drift scales with the level and the window: 0.0009 a round on a backlog near 3 jobs is not settled", () => {
+    const runs = Array.from({ length: 20 }, (_, i) => rep({ backlog: 2.7, floorWip: 3 }, 0, 0.0009 + 0.00001 * ((i % 3) - 1)));
+    const slow = cell({ method: "push", params: { onArrival: 0, releaseRatePpm: 600_000 }, orders: { pattern: "steady", ratePpm: 480_000 } });
+    expect(summarizeCell(slow, 1, 0, runs).levels.backlog).toBe("growing");
+  });
+  it("a load of exactly 0.9 is near capacity, compared in whole ppm and not as 0.72 / 0.8", () => {
+    const { cell: e1 } = findCell("e1_slack|arrival|load_at_plan=0.9|error=0|stations=3|hand_off=literal")!;
+    expect(0.72 / 0.8 < 0.9).toBe(true);
+    const [result] = runBatch({ cells: [e1], seed: 20261031, replications: 20 });
+    expect(result!.queueLoads!.floorPpm).toBe(900_000);
+    expect(result!.longRun).not.toBeNull();
+  });
+  it("with the longer run turned off, a queue near capacity is never settled", () => {
+    const { cell: e1 } = findCell("e1_slack|arrival|load_at_plan=0.9|error=0|stations=3|hand_off=literal")!;
+    const [result] = runBatch({ cells: [e1], seed: 20261031, replications: 20, longRun: false });
+    expect(result!.levels.floor).toBe("notSettled");
+    expect(result!.reasons).toContain("The floor is near capacity, and no longer run checked it.");
+  });
+  it("says so when the plant's round limit caps the longer run below ten times", () => {
+    const runs = Array.from({ length: 20 }, () => rep({ floorWip: 3 }));
+    const result = summarizeCell(cell({ horizon: 200_000, warmUp: 20_000 }), 1, 0, runs, { longRuns: runs, longHorizon: 1_000_000 });
+    expect(result.longRun?.factor).toBe(5);
+    expect(result.reasons.join(" ")).toMatch(/capped at 1000000 rounds, 5.0 times this run/);
+  });
+  it("agreement is an equivalence test: a pair too noisy to show a difference under 5% does not pass", () => {
+    const i = (mean: number, se: number) => ({ mean, se, n: 20, lo: mean - 2 * se, hi: mean + 2 * se });
+    expect(equivalent(i(10, 0.5), i(10.2, 0.5))).toBe(false);
+    expect(equivalent(i(10, 0.05), i(10.2, 0.05))).toBe(true);
+    expect(equivalent(i(10, 0.05), i(10.6, 0.05))).toBe(false);
+  });
+  it("settled levels are not biased low near capacity: at u 0.95 every settled floor is within 5% of 3 rho (1 - a) / (1 - rho)", () => {
+    // Release on arrival, random orders, none: the floor is three Geo/Geo/1 stations at 0.8, so the exact value is known.
+    const u = 0.95;
+    const a = u * 0.8;
+    const exact = (3 * u * (1 - a)) / (1 - u);
+    for (let seed = 1; seed <= 6; seed++) {
+      const arrival = cell({ method: "push", params: { onArrival: 1, releaseRatePpm: 0 }, handOff: "none", orders: { pattern: "random", ratePpm: Math.round(a * 1e6) } });
+      const [result] = runBatch({ cells: [arrival], seed: 7000 + seed, replications: 20 });
+      if (result!.levels.floor === "settled") expect(Math.abs(result!.metrics.floorWip!.mean! - exact) / exact, `seed ${seed}`).toBeLessThan(0.05);
+    }
+  });
+  it("reasons never quote an unsettled level, and the screen's metrics hold no figure for it", () => {
+    const { cell: shipped } = findCell("e2b_steady_scv|conwip_12_reset|error_mode=plan|load_at_plan=1|error=0.05|stations=3|hand_off=literal")!;
+    const [result] = runBatch({ cells: [shipped], seed: 20261031, replications: 20 });
+    const text = result!.reasons.join(" ");
+    for (const name of ["backlog", "customerWait", "openOrders"] as const) {
+      expect(result!.metrics[name]).toBeNull();
+      expect(text).not.toContain(result!.rawMetrics[name].mean!.toFixed(2));
+    }
+  });
+});
+
 describe("the batch", () => {
   const request = { cells: [cell(), cell({ id: "b", params: { cards: 2 } })], seed: 9, replications: 3 };
   it("gives the same numbers however it is sliced", () => {
@@ -158,8 +239,8 @@ describe("the batch", () => {
   it("uses a different key for each replication, and honors firstReplication", () => {
     const [a] = runBatch({ ...request, cells: [cell()], replications: 2 });
     const [b] = runBatch({ ...request, cells: [cell()], replications: 1, firstReplication: 1 });
-    expect(a!.metrics.throughput.se).toBeGreaterThan(0);
-    expect(b!.metrics.throughput.mean).not.toBe(a!.metrics.throughput.mean);
+    expect(a!.metrics.throughput!.se).toBeGreaterThan(0);
+    expect(b!.metrics.throughput!.mean).not.toBe(a!.metrics.throughput!.mean);
   });
   it("timed chunks match, report progress, give way, and can be cancelled", async () => {
     const seen: number[] = [];

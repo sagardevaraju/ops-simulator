@@ -56,7 +56,7 @@ describe("the course simulation check, five stations, 200,000 rounds", () => {
     expect(shown.every((c) => c.name.startsWith("approximation, "))).toBe(true);
   });
   it("would catch an engine 1% off on CONWIP throughput, which the first run's 1% tolerance against W / (W + 4) could not", () => {
-    const results = runCourseSimulation().map((r) => ({ ...r, metrics: { ...r.metrics, throughput: { ...r.metrics.throughput, mean: r.metrics.throughput.mean! * 0.99 } } }));
+    const results = runCourseSimulation().map((r) => ({ ...r, rawMetrics: { ...r.rawMetrics, throughput: { ...r.rawMetrics.throughput, mean: r.rawMetrics.throughput.mean! * 0.99 } } }));
     const caught = failing(counted(courseSimulationCases(results))).map((c) => c.name);
     expect(caught.filter((n) => n.startsWith("CONWIP")).length).toBe(5);
   });
@@ -76,7 +76,7 @@ describe("item 42's cross check, cells chosen in advance", () => {
     expect(failing(crossCheckCases(compare(fresh, same)))).toEqual([]);
   });
   it("a planted bias of 0.005 in one cell's output is caught, so the comparison can fail", () => {
-    const biased = fresh.map((r, i) => (i === 0 ? { ...r, metrics: { ...r.metrics, throughput: { ...r.metrics.throughput, mean: r.metrics.throughput.mean! + 0.005 } } } : r));
+    const biased = fresh.map((r, i) => (i === 0 ? { ...r, rawMetrics: { ...r.rawMetrics, throughput: { ...r.rawMetrics.throughput, mean: r.rawMetrics.throughput.mean! + 0.005 } } } : r));
     const caught = failing(crossCheckCases(compare(biased, same)));
     expect(caught.map((c) => c.name)).toEqual([`e3_tight_caps conwip_10, throughput, fresh seed ${choice.freshSeed}`]);
   });

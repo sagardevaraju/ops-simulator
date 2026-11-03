@@ -108,9 +108,9 @@ export function courseSimulationCases(results: readonly CellResult[]): CaseResul
   const out: CaseResult[] = [];
   for (const result of results) {
     const cell = cells.find((c) => c.id === result.cellId)!;
-    const th = scale(result.metrics.throughput, COURSE.roundsPerUnit);
-    const wip = result.metrics.floorWip;
-    const ct = scale(result.metrics.floorCycleTime, 1 / COURSE.roundsPerUnit);
+    const th = scale(result.rawMetrics.throughput, COURSE.roundsPerUnit);
+    const wip = result.rawMetrics.floorWip;
+    const ct = scale(result.rawMetrics.floorCycleTime, 1 / COURSE.roundsPerUnit);
     if (cell.label === "conwip") {
       const w = cell.params.cards as number;
       const exact = chains.cells.find((c) => c.cards === w)!.throughputPerCourseUnit;

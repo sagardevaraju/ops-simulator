@@ -90,8 +90,8 @@ export function compare(fresh: readonly CellResult[], same: readonly CellResult[
     const b = same[i]!;
     for (const name of [...choice.metrics, "backlog_growth", "floor_growth"]) {
       const r = rec.metrics[name]!;
-      const t = a.metrics[NAMES[name]!];
-      const s = b.metrics[NAMES[name]!];
+      const t = a.rawMetrics[NAMES[name]!];
+      const s = b.rawMetrics[NAMES[name]!];
       const decides = choice.metrics.includes(name);
       let difference: number | null = null;
       let lo: number | null = null;
