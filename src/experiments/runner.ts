@@ -99,6 +99,8 @@ export const MIN_SETTLED_REPLICATIONS = 10;
 export const LONG_RUN = { factor: 10, replications: 20, maxHorizon: 1_000_000 };
 /** Replications of the companion run that measures a cap's own throughput. */
 export const COMPANION_REPLICATIONS = 10;
+/** Breakdowns per station a run must cover, over all replications, before a level can settle. */
+export const BREAKDOWN_CYCLES = 30;
 
 /** Two sided 97.5% points of Student's t for 1 to 30 degrees of freedom, from standard tables. */
 const T_975 = [
@@ -263,6 +265,13 @@ export function summarizeCell(cell: ExperimentCell, seed: number, attempt: numbe
   const longWindow = options.longHorizon ? options.longHorizon - Math.floor((cell.warmUp * options.longHorizon) / cell.horizon) : 0;
   const reasons: string[] = [];
 
+  /** Every replication gave the same level, so its standard error is 0 and says nothing about run length. */
+  const identical = (x: Interval) => x.n >= 2 && x.se === 0;
+  /** Breakdown cycles per station over all replications: fewer than BREAKDOWN_CYCLES and rare outages may not have shown. */
+  const thinBreakdowns = cell.stations.some((st) => st.breakdownStartPpm > 0 && (runs.length * window * st.breakdownStartPpm) / PPM < BREAKDOWN_CYCLES);
+  /** A line's slope times the window, over the square root of 12, is its spread about its own mean, so it is compared with the level as the level's own error is. Two sided. */
+  const drift = (g: Interval, span: number) => (Math.max(Math.abs(g.lo ?? Infinity), Math.abs(g.hi ?? Infinity)) * span) / Math.sqrt(12);
+
   const state = (queue: Queue): LevelState => {
     const label = LABEL[queue];
     const queueLoad = loads === null ? null : queue === "floor" ? loads.floorPpm : loads.backlogPpm;
@@ -272,39 +281,53 @@ export function summarizeCell(cell: ExperimentCell, seed: number, attempt: numbe
       return "notSettled";
     }
     const g = growth[queue];
-    const level = raw[LEVEL_OF[queue]].mean;
-    const share = shareOf(level);
-    const rising = g.lo !== null && g.lo > 0;
-    if (rising && (isOver(queueLoad) || (g.mean ?? 0) * window > share)) {
-      reasons.push(`The ${label} keeps growing, by ${g.mean!.toFixed(4)} jobs a round.`);
-      return "growing";
+    const levelInterval = raw[LEVEL_OF[queue]];
+    const share = shareOf(levelInterval.mean);
+    const longLevel = longRaw ? (queue === "floor" ? longRaw.floorWip : longRaw.backlog) : null;
+    const longG = longGrowth ? longGrowth[queue] : null;
+
+    // The same in every replication: replications add nothing, so only an exactly constant level, held
+    // in the longer run too, settles. A deterministic level that varies can depend on the run length far
+    // past ten times, as E2b's push backlog at 0.9 and plus 10% does: 0.327, then 0.323 at ten times, 0.258 at a hundred.
+    if (identical(levelInterval)) {
+      const constant = g.mean === 0 && g.se === 0;
+      if (constant && longLevel && longG && identical(longLevel) && longLevel.mean === levelInterval.mean && longG.mean === 0 && longG.se === 0) return "settled";
+      reasons.push(
+        constant
+          ? `The ${label} is the same in every replication, and ${longLevel ? "a longer run did not hold it there" : "no longer run checked it"}.`
+          : `The ${label} is the same in every replication but moves within the run, so more replications cannot show it has settled.`,
+      );
+      return "notSettled";
     }
     if (isOver(queueLoad)) {
-      reasons.push(`The ${label} is fed at or above the rate that serves it, so it cannot settle.`);
-      return "notSettled";
+      const rising = g.lo !== null && g.lo > 0;
+      reasons.push(rising ? `The ${label} keeps growing, by ${g.mean!.toFixed(4)} jobs a round.` : `The ${label} is fed at or above the rate that serves it, so it cannot settle.`);
+      return rising ? "growing" : "notSettled";
     }
     if (runs.length < MIN_SETTLED_REPLICATIONS) {
       reasons.push(`Fewer than ${MIN_SETTLED_REPLICATIONS} replications cannot show the ${label} has settled.`);
       return "notSettled";
     }
-    const upper = g.hi ?? Number.POSITIVE_INFINITY;
-    if (upper > bound) {
-      reasons.push(`The ${label}'s growth could be as high as ${upper.toFixed(4)} jobs a round, above ${bound}.`);
+    if (thinBreakdowns) {
+      reasons.push(`Random breakdowns are rare here: the run covers fewer than ${BREAKDOWN_CYCLES} breakdowns per station, so the ${label} may not have seen a long one.`);
       return "notSettled";
     }
-    if (upper * window > share) {
-      reasons.push(`Over the ${window} measured rounds, drift could change the ${label} by more than ${LEVEL_SHARE * 100}%.`);
+    if (Math.max(Math.abs(g.lo ?? Infinity), Math.abs(g.hi ?? Infinity)) > bound) {
+      reasons.push(`The ${label}'s growth could be as large as ${bound} jobs a round or more.`);
       return "notSettled";
     }
+    if (drift(g, window) > share) {
+      reasons.push(`Over the ${window} measured rounds, drift could move the ${label} by more than ${LEVEL_SHARE * 100}%.`);
+      return "notSettled";
+    }
+    // Near capacity, a ten times longer run must show the same level.
     if (isNear(queueLoad)) {
-      if (options.longRunAllowed === false || !longRaw || !longGrowth) {
+      if (options.longRunAllowed === false || !longLevel || !longG) {
         reasons.push(`The ${label} is near capacity, and no longer run checked it.`);
         return "notSettled";
       }
-      const longUpper = longGrowth[queue].hi ?? Number.POSITIVE_INFINITY;
-      const longLevel = queue === "floor" ? longRaw.floorWip : longRaw.backlog;
-      if (longUpper * longWindow > shareOf(longLevel.mean) || !equivalent(raw[LEVEL_OF[queue]], longLevel)) {
-        reasons.push(`The ${label} is near capacity, and a run of ${options.longHorizon} rounds did not show the same level within ${LEVEL_SHARE * 100}%.`);
+      if (drift(longG, longWindow) > shareOf(longLevel.mean) || !equivalent(levelInterval, longLevel)) {
+        reasons.push(`A run of ${options.longHorizon} rounds did not show the same ${label} within ${LEVEL_SHARE * 100}%.`);
         return "notSettled";
       }
     }
@@ -313,7 +336,7 @@ export function summarizeCell(cell: ExperimentCell, seed: number, attempt: numbe
   const floor = state("floor");
   const backlog = state("backlog");
   let orders = combine(floor, backlog);
-  const nearAny = loads !== null && (isNear(loads.floorPpm) || isNear(loads.backlogPpm));
+  const nearAny = loads !== null && (isNear(loads.floorPpm) || isNear(loads.backlogPpm) || identical(raw.floorWip) || identical(raw.backlog));
   if (orders === "settled" && nearAny && cell.orders.pattern !== "none" && (!longRaw || !equivalent(raw.customerWait, longRaw.customerWait))) {
     reasons.push(`Near capacity, a run of ${options.longHorizon} rounds did not show the same customer wait within ${LEVEL_SHARE * 100}%.`);
     orders = "notSettled";
@@ -410,7 +433,10 @@ export function createBatch(request: BatchRequest) {
     const loads = queueLoads(cell, output, capThroughputPpm);
     if (!loads) return false;
     const near = (l: number | null) => isNear(l) && !isOver(l);
-    return near(loads.floorPpm) || near(loads.backlogPpm);
+    // An exactly constant level is held only if the longer run holds it too.
+    const constant = (name: "floorWip" | "backlog", slope: "floorSlope" | "backlogSlope") =>
+      runs.every((r) => r.metrics[name] === runs[0]!.metrics[name] && r[slope] === 0);
+    return near(loads.floorPpm) || near(loads.backlogPpm) || constant("floorWip", "floorSlope") || (loads.backlogPpm !== null && constant("backlog", "backlogSlope"));
   };
 
   const advance = (cell: ExperimentCell) => {

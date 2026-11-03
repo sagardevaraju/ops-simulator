@@ -174,10 +174,10 @@ describe("the settle rule judges each queue by what serves it", () => {
     expect(result!.longRun).not.toBeNull();
     expect(result!.levels.backlog).not.toBe("settled");
   });
-  it("drift scales with the level and the window: 0.0009 a round on a backlog near 3 jobs is not settled", () => {
-    const runs = Array.from({ length: 20 }, (_, i) => rep({ backlog: 2.7, floorWip: 3 }, 0, 0.0009 + 0.00001 * ((i % 3) - 1)));
-    const slow = cell({ method: "push", params: { onArrival: 0, releaseRatePpm: 600_000 }, orders: { pattern: "steady", ratePpm: 480_000 } });
-    expect(summarizeCell(slow, 1, 0, runs).levels.backlog).toBe("growing");
+  it("drift scales with the level and the window: 0.0009 a round on a backlog near 3 jobs is not settled, and below 100% load it is not called growing", () => {
+    const runs = Array.from({ length: 20 }, (_, i) => rep({ backlog: 2.7 + 0.01 * (i % 3), floorWip: 3 + 0.01 * (i % 2) }, 0, 0.0009 + 0.00001 * ((i % 3) - 1)));
+    const slow = cell({ method: "push", params: { onArrival: 0, releaseRatePpm: 600_000 }, orders: { pattern: "steady", ratePpm: 480_000 }, horizon: 5000, warmUp: 1000 });
+    expect(summarizeCell(slow, 1, 0, runs).levels.backlog).toBe("notSettled");
   });
   it("a load of exactly 0.9 is near capacity, compared in whole ppm and not as 0.72 / 0.8", () => {
     const { cell: e1 } = findCell("e1_slack|arrival|load_at_plan=0.9|error=0|stations=3|hand_off=literal")!;
@@ -204,17 +204,21 @@ describe("the settle rule judges each queue by what serves it", () => {
     expect(equivalent(i(10, 0.05), i(10.2, 0.05))).toBe(true);
     expect(equivalent(i(10, 0.05), i(10.6, 0.05))).toBe(false);
   });
-  it("settled levels are not biased low near capacity: at u 0.95 every settled floor is within 5% of 3 rho (1 - a) / (1 - rho)", () => {
+  it("settled levels match the exact value: at u 0.9 most seeds settle, each within 5% of 3 rho (1 - a) / (1 - rho)", () => {
     // Release on arrival, random orders, none: the floor is three Geo/Geo/1 stations at 0.8, so the exact value is known.
-    const u = 0.95;
+    const u = 0.9;
     const a = u * 0.8;
     const exact = (3 * u * (1 - a)) / (1 - u);
+    let settled = 0;
     for (let seed = 1; seed <= 6; seed++) {
-      const arrival = cell({ method: "push", params: { onArrival: 1, releaseRatePpm: 0 }, handOff: "none", orders: { pattern: "random", ratePpm: Math.round(a * 1e6) } });
-      const [result] = runBatch({ cells: [arrival], seed: 7000 + seed, replications: 20 });
-      if (result!.levels.floor === "settled") expect(Math.abs(result!.metrics.floorWip!.mean! - exact) / exact, `seed ${seed}`).toBeLessThan(0.05);
+      const arrival = cell({ method: "push", params: { onArrival: 1, releaseRatePpm: 0 }, handOff: "none", orders: { pattern: "random", ratePpm: Math.round(a * 1e6) }, horizon: 5000, warmUp: 1000 });
+      const [result] = runBatch({ cells: [arrival], seed: 7000 + seed, replications: 50 });
+      if (result!.levels.floor !== "settled") continue;
+      settled++;
+      expect(Math.abs(result!.metrics.floorWip!.mean! - exact) / exact, `seed ${seed}`).toBeLessThan(0.05);
     }
-  });
+    expect(settled).toBeGreaterThanOrEqual(3);
+  }, 120_000);
   it("reasons never quote an unsettled level, and the screen's metrics hold no figure for it", () => {
     const { cell: shipped } = findCell("e2b_steady_scv|conwip_12_reset|error_mode=plan|load_at_plan=1|error=0.05|stations=3|hand_off=literal")!;
     const [result] = runBatch({ cells: [shipped], seed: 20261031, replications: 20 });
@@ -223,6 +227,56 @@ describe("the settle rule judges each queue by what serves it", () => {
       expect(result!.metrics[name]).toBeNull();
       expect(text).not.toContain(result!.rawMetrics[name].mean!.toFixed(2));
     }
+  });
+});
+
+/** The settle check's cells, in scratchpad/settle-check/repro.test.ts. */
+describe("simple guards on the settle rule", () => {
+  it("rare long breakdowns: fewer than 30 per station over the run never settle", () => {
+    // Station 2 starts an outage of 5,000 rounds with chance 20 per million: 10 replications of 4,000 rounds see under 1.
+    const q = 20;
+    const length = 5_000;
+    const capacity = (0.8 * (1 - q / 1e6)) / (1 - q / 1e6 + (q / 1e6) * length);
+    const rare = cell({
+      method: "push",
+      params: { onArrival: 1, releaseRatePpm: 0 },
+      handOff: "none",
+      stations: [plainStation(800_000), { ...plainStation(800_000), breakdownStartPpm: q, breakdownLengthRounds: length }, plainStation(800_000)],
+      orders: { pattern: "random", ratePpm: Math.round(0.85 * capacity * 1e6) },
+    });
+    const [result] = runBatch({ cells: [rare], seed: 506, replications: 10 });
+    expect(result!.levels.floor).toBe("notSettled");
+    expect(result!.reasons.join(" ")).toMatch(/fewer than 30 breakdowns per station/);
+  });
+  it("a backlog the same in every replication that moves is not settled: E2b push at 0.9 and plus 10% reads 0.327, 0.323 at ten times, 0.258 at a hundred", () => {
+    const { cell: det } = findCell("e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=0.9|error=0.1|stations=3|hand_off=literal")!;
+    const [result] = runBatch({ cells: [det], seed: 20261110, replications: 10 });
+    expect(result!.rawMetrics.backlog.se).toBe(0);
+    expect(result!.levels.backlog).toBe("notSettled");
+    expect(result!.reasons).toContain("The outside backlog is the same in every replication but moves within the run, so more replications cannot show it has settled.");
+  });
+  it("a backlog exactly 0 in every replication and the longer run settles, even at load exactly 1", () => {
+    // Steady orders and even release at the same rate: each order is released the round it arrives.
+    const exact = cell({ method: "push", params: { onArrival: 0, releaseRatePpm: 600_000 }, orders: { pattern: "steady", ratePpm: 600_000 } });
+    const [result] = runBatch({ cells: [exact], seed: 3, replications: 10 });
+    expect(result!.queueLoads!.backlogPpm).toBe(1_000_000);
+    expect(result!.rawMetrics.backlog).toMatchObject({ mean: 0, se: 0 });
+    expect(result!.levels.backlog).toBe("settled");
+  });
+  it("drift is two sided: a falling sampled slope does not pass by luck", () => {
+    const falling = Array.from({ length: 20 }, (_, i) => rep({ backlog: 3 + 0.01 * (i % 3), floorWip: 3 + 0.01 * (i % 2) }, 0, -0.002 + 0.00001 * ((i % 3) - 1)));
+    const calm = cell({ method: "push", params: { onArrival: 0, releaseRatePpm: 600_000 }, orders: { pattern: "steady", ratePpm: 300_000 } });
+    expect(summarizeCell(calm, 1, 0, falling).levels.backlog).toBe("notSettled");
+  });
+  it("the 5% means 5% of the level: a trend whose spread over the window is 4% of the level settles, 6% does not", () => {
+    // Over a window of 4,000 rounds, a line of slope s spreads s x 4000 / sqrt(12) about its mean. On a level of 10 the share is 0.5.
+    const at = (spread: number) => {
+      const slope = (spread * 10 * Math.sqrt(12)) / 4000;
+      const runs = Array.from({ length: 20 }, (_, i) => rep({ floorWip: 10 + 0.01 * (i % 2) }, slope * (1 + 0.001 * ((i % 3) - 1))));
+      return summarizeCell(cell({ method: "push", params: { onArrival: 0, releaseRatePpm: 400_000 }, horizon: 5000, warmUp: 1000 }), 1, 0, runs, { settleGrowthMax: 1 }).levels.floor;
+    };
+    expect(at(0.04)).toBe("settled");
+    expect(at(0.06)).toBe("notSettled");
   });
 });
 
