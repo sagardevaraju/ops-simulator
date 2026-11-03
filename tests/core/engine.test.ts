@@ -5,6 +5,7 @@ import {
   finishStation,
   isDown,
   noEmit,
+  ORDERS_PER_RUN,
   runGame,
   runRound,
   stampNewJobs,
@@ -620,6 +621,31 @@ describe("summary and metrics plumbing", () => {
     expect(growth(1000, "backlog").flags.backlogGrowing).toBe(true);
     expect(growth(1001, "floor").flags.floorGrowing).toBe(false);
     expect(growth(1000, "floor").flags.floorGrowing).toBe(true);
+  });
+
+  it("runs exactly at the orders per run limit, 2,000,000 orders over the run", () => {
+    // 4 rounds at 500,000,000,000 parts per million is 500,000 orders a round, 2,000,000 in all.
+    const run = settings({ params: { cards: 1 }, orders: { pattern: "steady", ratePpm: 500_000_000_000 } });
+    const { state } = runGame(conwip, run, { horizon: 4, warmUp: 0 });
+    expect(state.ordersIn).toBe(ORDERS_PER_RUN);
+    expect(ORDERS_PER_RUN).toBe(2_000_000);
+  });
+
+  it("refuses one part per million past the orders per run limit, before any round runs", () => {
+    const run = settings({ params: { cards: 1 }, orders: { pattern: "steady", ratePpm: 500_000_000_001 } });
+    expect(() => runGame(conwip, run, { horizon: 4, warmUp: 0 })).toThrow(errorCode("invalid_settings"));
+    // The validator's own scale: 100,000 rounds allow 20 orders a round and no more.
+    const at = settings({ params: { cards: 1 }, orders: { pattern: "steady", ratePpm: 20_000_000 } });
+    const past = settings({ params: { cards: 1 }, orders: { pattern: "steady", ratePpm: 20_000_001 } });
+    expect(() => runGame(conwip, past, { horizon: 100_000, warmUp: 0 })).toThrow(errorCode("invalid_settings"));
+    expect(() => runGame(conwip, at, { horizon: 1, warmUp: 0 })).not.toThrow();
+  });
+
+  it("applies the limit to random orders too, and not without an order stream", () => {
+    const random = settings({ params: { cards: 1 }, orders: { pattern: "random", ratePpm: 1_000_000 } });
+    expect(() => runGame(conwip, random, { horizon: 2_000_001, warmUp: 0 })).toThrow(errorCode("invalid_settings"));
+    const none = settings({ params: { cards: 1 }, orders: { pattern: "none", ratePpm: 9_000_000_000 } });
+    expect(() => runGame(conwip, none, { horizon: 10, warmUp: 0 })).not.toThrow();
   });
 
   it.each([

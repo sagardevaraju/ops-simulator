@@ -14,6 +14,27 @@ import type { BreakdownAction, Emit, Job, Metrics, Module, RunSettings, State, S
 
 export const ENGINE_VERSION = 1;
 
+/**
+ * Orders over one run, rate x horizon, at most. The validator on build/foundation refuses the same,
+ * as LIMITS.ordersPerRun. Inferred: about 16 MB of waiting orders.
+ */
+export const ORDERS_PER_RUN = 2_000_000;
+
+/**
+ * Refuses an order rate whose run could bring more than ORDERS_PER_RUN orders, by the validator's
+ * rule: refused when ratePpm x horizon is above ORDERS_PER_RUN x 1,000,000. The rate is compared
+ * with a whole number quotient, so no product can lose precision. A random rate is at most
+ * 1,000,000, so under the validator's horizon limit it never reaches the bound.
+ */
+function checkOrdersPerRun(settings: RunSettings, horizon: number): void {
+  if (settings.orders.pattern === "none") return;
+  const limit = ORDERS_PER_RUN * PPM;
+  const most = (limit - limit % horizon) / horizon;
+  if (settings.orders.ratePpm > most) {
+    throw new EngineError("invalid_settings", `order rate ${settings.orders.ratePpm} over ${horizon} rounds passes ${ORDERS_PER_RUN} orders`);
+  }
+}
+
 export const noEmit: Emit = () => {};
 
 /** The explicit station order, L down to 1. */
@@ -284,6 +305,7 @@ export function runGame(
   if (!Number.isInteger(run.horizon) || !Number.isInteger(run.warmUp) || run.warmUp < 0 || run.warmUp >= run.horizon) {
     throw new EngineError("invalid_settings", `warm up ${run.warmUp} must be below horizon ${run.horizon}`);
   }
+  checkOrdersPerRun(settings, run.horizon);
   const metrics = createMetrics(settings, run.warmUp);
   const extra = run.sink;
   const sink: MetricsSink = extra
