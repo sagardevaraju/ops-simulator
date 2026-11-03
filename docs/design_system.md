@@ -18,9 +18,11 @@ What it avoids on purpose: cream and terracotta, tracked out capital labels, ide
 
 ## The words
 
-The plant is fixed. The plan figure is what may be wrong. Every screen frames it that way, because that is the lesson: the player commits against a plan figure that may be up to 20% off, and the reveal leads with how far off the plan was. So the reveal's big numeral is the planner's error ("5% high"), with the plan figure and the capacity small beside it, and the score comes after. "Run again on a new plan figure", "this plan, 5% high", "next plan". Never "hidden plant" or "new plant".
+The plant is fixed. The plan figure is what may be wrong. Every screen frames it that way, because that is the lesson: the player commits against a plan figure that may be up to 20% off, and the reveal leads with how far off the plan was. So the reveal's largest number is the planner's error ("5% high", `.numeral-xl`, 56 to 64 px), its heading adds the two figures ("The plant could do 0.76, the plan said 0.80"), and the score comes after at `--text-2xl`. "Run again on a new plan figure", "this plan, 5% high", "next plan". Never "hidden plant" or "new plant".
 
 Positive error means the plan was high, so the plant can do less than the plan said. Charts, tables and prose all use this one convention.
+
+Customer wait is the engine's definition in `src/core/metrics.ts`: ship round minus order arrival round, averaged over the jobs that ship in the window. Its column is labelled "Customer wait, order to shipment". For release on arrival it equals the floor time, so on a growing floor it grows too. It is never 0.
 
 ## Type
 
@@ -66,6 +68,8 @@ Tokens are custom properties on `:root`, redefined for dark under `:root[data-th
 
 Each status color has a `-fill` for tags and notices, chosen so the text token passes 4.5 to 1 on it. Andon colors mean status only. They never stand for a method.
 
+The lamps in the floor drawing have their own tokens, because they sit on a fixed dark housing (`--lamp-housing` #2b343c in both themes): `--lamp-run` #3ad46f, `--lamp-amber` #ffc23a, `--lamp-down` #ff6b5e, and a flat grey `--lamp-off` for an unlit lamp. Lit lamps measure 5.1, 6.2 and 3.6 against the housing, so the lit one reads at 3 to 1 or better in both themes.
+
 ### Methods
 
 Each method has a hue, a line pattern and a marker. Color is never the only cue.
@@ -81,7 +85,7 @@ Push orange against CONWIP blue is the pair that stays apart under deuteranopia,
 
 ### Floor materials
 
-`--crate` #c8955a with `--crate-top` and `--crate-edge` for the oblique faces, `--card-stock` #2f6fd6 for production cards and `--card-stock-move` for move cards, `--steel`, `--steel-light` and `--steel-dark` for machines, `--floor-paint` for the floor. Dark mode lifts `--steel-dark` to #414d58 so machine frames keep separating from the floor.
+`--crate` #c8955a with `--crate-top` and `--crate-edge` for the oblique faces, every face outlined in the edge color, `--card-stock` #2f6fd6 for production cards and `--card-stock-move` for move cards, `--steel`, `--steel-light` and `--steel-dark` for machines, `--floor-paint` for the floor and `--floor-label` for the muted floor text (6.0 and 7.5 to 1 on the floor). Dark mode lifts `--steel-dark` to #4d5a67 so machine frames separate from the floor at 2 to 1.
 
 ### Contrast, checked
 
@@ -155,12 +159,12 @@ uPlot draws on canvas, so the chart takes its colors from the tokens at build ti
 
 * Axis text is Archivo 12 px in `--muted`. Grid and ticks are `--border` at 1 px. No chart border, no background. uPlot scales fonts by the pixel ratio itself, so sizes are given in CSS pixels.
 * Series are 2.5 px. A rate is solid, a cap is dashed `[8, 6]`. Markers are drawn in a `draw` hook: triangles for push, squares for CONWIP, filled in the method color with a `--surface` outline so they sit on top of the line.
-* An interval is a band between two hidden series, filled with the method color at 20% alpha, labelled in the legend as "95% interval, 200 replications" or whatever the run used.
-* Where a quantity grows without limit, there is no level to plot. The region is shaded in `--amber-fill` in the `drawClear` hook, under the series, so no line is painted over. Its label, "push at plan: floor grows, level depends on run length", sits on small patches of the same fill, clipped to the shaded region, so the revealed line never runs through the words. This is a rule, not a chart trick: it is how the game keeps from claiming a number the record does not support.
-* This plan is a dashed ink vertical at its error, on the plus side when the plan was high.
-* Every chart has a hover and touch readout in `.chart-tip`, placed in uPlot's `over` layer by the `setCursor` hook: the x value in words ("plan 5% high") and both series, named. Each chart also has a "Show as table" disclosure with the same numbers in a `table.results`, for screen readers and for checking.
-* The uPlot legend is hidden. The legend is HTML with the line pattern and the marker shown, words in ink, and the series color on `--series`.
-* The x axis for the guard rail is the planner's error from minus 20% to plus 20%, with ticks every 10%, a proper minus sign, and the axis label saying that plus means the plan was high.
+* An interval is a band between two hidden series, filled with the method color at about 20% alpha. Every measured series gets a band, and the legend says "95% intervals, 200 replications" or whatever the run used. A series without a band says why in its label.
+* Where a quantity grows without limit, there is no level to plot. The region is shaded in `--amber-fill` in the `drawClear` hook, under the series, so no line is painted over. Its label, "push at plan: floor grows, level depends on run length", sits at the shade's right edge on small patches of the same fill, clipped to the shade, so the line for this plan never runs through the words. This is a rule, not a chart trick: it is how the game keeps from claiming a number the record does not support.
+* This plan is a dashed ink vertical at its error, on the plus side when the plan was high. The cursor line stays in the plot.
+* Every chart has a reserved readout strip (`.chart-readout`, `aria-live="polite"`) between its title and the plot, filled by the `setCursor` hook with the x value in words ("plan 5% high") and both series, named. It is a fixed strip so it never covers the data it reads and nothing jumps. Each chart box carries `role="img"` and an `aria-label`, and each chart has a "Show as table" disclosure, at least 2 rem tall, with the same numbers in a `table.results`.
+* The uPlot legend is hidden. The legend is HTML with the line pattern (the dashed swatch matches the chart's 8 on, 6 off dash) and the marker shown, words in ink, and the series color on `--series`.
+* The x axis for the guard rail is the planner's error from minus 20% to plus 20%, with ticks every 10% and a proper minus sign. The axis label is "planner's error, percent of plan". The convention, plus means the plan was high, is stated once in the legend so the label never clips on a phone.
 * Units live in the chart title: "Output" with "share of the ceiling", "Floor WIP" with "jobs, or grows".
 
 ## Form controls
@@ -170,17 +174,21 @@ All native, all restyled in `styles.css`, so keyboard, screen readers and the ph
 * Text, number, select and textarea: 40 px tall, 1.5 px `--border-strong`, radius 8, `--surface` fill. Hover darkens the border to ink, focus swaps it for `--focus` with a soft ring. Number inputs are Archivo with tabular figures. A unit sits inside the field on the right through `.input-unit`.
 * Select has an inline SVG chevron, recolored per theme. No third party icon.
 * Checkbox and radio are drawn with `appearance: none`: 20 px, checked state fills with signal yellow and an ink mark that settles in with `--ease-settle`.
-* Range: a 6 px track that fills in ink up to the value, a 24 px square grip in signal yellow with a bottom edge, an ink notch on the track at the plan value (placed by `--plan-pos` on `.range-wrap`), and a scale row under it whose plan label sits at the same true position. Focus shows one ring, on the grip only. The `--fill` custom property is set by script. The lever not in play gets `.is-off`: dimmed to 40% and its input disabled, so the form shows one decision.
-* Segmented control (`.seg`) is a group of native radios. The chosen one lights in signal yellow with an inset bottom edge. Inside a field it fills the row and shares it evenly. Below 480 px a `.short` word replaces the `.full` label, and the full name stays on the input's `aria-label`.
+* Range: a 6 px track that fills in ink up to the value, a 24 px square grip in signal yellow with a bottom edge, an ink notch on the track at the plan value (placed by `--plan-pos` on `.range-wrap`), and a scale row under it whose plan label sits at the same true position. Focus shows one ring, on the grip only. The `--fill` custom property is set by script. The lever not in play gets `.is-off`: it collapses to one line, "Release rate: not in play", with its input disabled, so the form shows one decision.
+* Segmented control (`.seg`) is a group of native radios with `role="radiogroup"`. The chosen one lights in signal yellow with an inset bottom edge. Inside a field it fills the row, shares it evenly, and its segments are a full 40 px control height. A lever choice is a `fieldset.field` with a `legend`, so the group has one name. `.field` and `.seg-host` are inline size containers, and below 360 px of container width a `.short` word replaces the `.full` label, with the full name on the input's `aria-label`.
 * Label and value pairs that must stay paired on a phone use `dl.facts`, a two column grid.
-* A field in error gets `aria-invalid`, a `--down` border and ring, and a sentence in `.error-text` that says what to do.
-* Buttons: `.btn` is the plate button, `.btn-primary` is signal yellow, `.btn-quiet` has no border and a dotted underline, `.btn-danger` is outlined in `--down`. One primary per screen. Disabled is 45% opacity with the cursor saying so. `.is-loading` hides the label, shows a ring, and carries `aria-disabled` and `tabindex="-1"` so it leaves the tab order.
+* Number inputs carry `inputmode="decimal"` or `"numeric"`. A code input carries `inputmode="text"`, `autocomplete="off"` and `spellcheck="false"`. A field shows its unit once, inside the input, never also in the label. Placeholders use `--muted`, which passes 4.5 to 1.
+* A field in error gets `aria-invalid`, a `--down` border and ring, and a sentence in `.error-text` that says what to do. On focus the red border stays and the focus ring appears outside it.
+* Buttons: `.btn` is the plate button, `.btn-primary` is signal yellow, `.btn-quiet` has no border and a dotted underline, `.btn-danger` is outlined in `--down`. One primary per screen, and below 480 px a large primary spans the full width. Disabled is 45% opacity with the cursor saying so. `.is-loading` hides the label, shows a ring at full color, and carries `aria-disabled` and `tabindex="-1"` so it leaves the tab order.
+* Under `forced-colors: active` the chosen segment, the checked checkbox and radio, the primary button, the slider grip and the player's row bar take the system Highlight and Button colors with `forced-color-adjust: none`, so the state survives Windows high contrast.
 
 ## Tables
 
-`table.results` has a ruled head, right aligned numbers in Archivo, units on a second line of the header, and an interval line under each value capped at 20 characters so a long note wraps instead of widening the table. Your row is a 10% signal tint with a signal rule above and below and a 3 px bar on the left.
+`table.results` has a visually hidden `caption`, `scope="col"` on every header, a ruled head, right aligned numbers in Archivo, units on a second line of the header, and an interval line under each value capped at 20 characters so a long note wraps instead of widening the table. Only intervals wrap. Your row is a 10% signal tint with a signal rule above and below and a 3 px bar on the left.
 
-Below 720 px a table with `.stackable` turns each row into a record: the chip with its verdict beside it, then the four numbers in a two by two grid, each with its label from `data-label` and its interval under. The header is visually hidden but still read. Nothing scrolls sideways and no number is cut.
+Below 820 px a table with `.stackable` turns each row into a record: the chip with its verdict beside it, then the four numbers in a two by two grid, each with its label from `data-label` and its interval under. The header is visually hidden but still read. Nothing scrolls sideways and no number is cut.
+
+An attempt that has not happened yet is a `.chip-pending`: muted words, dashed edge, full opacity.
 
 ## States
 
@@ -196,14 +204,14 @@ Evidence words are tags, so a reader sees how much to trust a number: `measured`
 
 The 3D board follows these, and the static drawing in the showcase is the reference for proportion and material.
 
-* **Machines** are slate steel blocks with a lighter top face and a darker right face, a hazard stripe at the base, a stamped nameplate on the floor in front ("Station 1" in ink, "press, running" muted) and an Andon lamp stack on the right. Station 1 is a press with a ram, Station 2 a robot arm on a faced column, Station 3 a packer with a hood. Every solid gets the same three face treatment.
+* **Machines** are slate steel blocks with a lighter top face and a darker right face, a hazard stripe at the base, a stamped nameplate on the floor in front ("Station 1" in ink, "press, running" in `--floor-label`) and an Andon lamp stack on the right: a 22 by 62 housing with three 14 unit lamps, red at the top. Station 1 is a press with a ram, Station 2 a robot arm on a faced column, Station 3 a packer with a hood. Every solid gets the same three face treatment, and nothing on a machine is yellow except the hazard stripe, so yellow keeps meaning signal.
 * **Jobs** are kraft crates with an ink edge and a stencil ring. A job inside a machine sits on the machine's bed. A job carrying a card shows the card tag at its corner.
-* **Cards** are blue card stock with a punched hole and a white stripe. Move cards in 2 card kanban are a lighter notched card with a hatched strip, so the two types differ in shape and pattern, not only in tint. Free cards sit in a tray in front of their station with "2 of 20 free".
+* **Cards** are blue card stock with a punched hole and a white stripe. Move cards in 2 card kanban are a lighter notched card with a hatched strip, so the two types differ in shape and pattern, not only in tint. Free cards sit in a tray on the floor lane below the station's nameplate, with "2 of 20 free", where the player's eye lands after the station name.
 * **Queues** lie on a buffer table in rows of five, front row first, each further row stepped back and up by a full crate height. No row may hide more than the bottom quarter of the row behind it. A count badge floats above the table. Past the badge limit the board shows a few crates and the number, never a tower.
 * **Breakdowns:** the red lamp lights and pulses, and a red tag on the floor says "Down, 2 rounds left". The machine itself does not change color, so the scene stays calm and the lamp does the signalling. The 3D board may add smoke as a particle effect. The flat drawing does not, since flat puffs read as clip art.
 * **Shipping** is a dock door with a count badge. Raw stock is a pallet of crates labelled "always available" when the setting says so.
 * Numbers, nameplates and tags are HTML over the canvas in the real board, so they stay sharp on a phone and readable by a screen reader.
-* **On a phone** the drawing frames Station 1 through the dock (`viewBox` 140 to 960) at a minimum width of 660 px, with a hint that the dock is a swipe away and raw stock sits out of frame. Labels are 14 px and 12 px in the drawing's units, so they stay above 9 px at that width. The real board frames the three stations with its camera and keeps its labels in HTML.
+* **On a phone** the drawing frames Station 1 through the dock (`viewBox` 140 to 960) at a minimum width of 660 px, with a hint that the dock is a swipe away, a fade on the scroll's right edge, and raw stock out of frame. Below 720 px the drawing's labels grow to 18 and 15 units and badge numbers to 18, so at the 0.8 scale every label is 12 CSS px or more, and the 14 unit lamps are 11 px. The real board frames the three stations with its camera and keeps its labels in HTML.
 
 ## Art and font licenses
 
@@ -211,7 +219,7 @@ The 3D board follows these, and the static drawing in the showcase is the refere
 | --- | --- | --- |
 | Archivo | Omnibus Type, via Google Fonts, `@fontsource-variable/archivo` 5.3.0 | SIL OFL 1.1, text in `src/ui/fonts/LICENSE-Archivo.txt` |
 | Atkinson Hyperlegible Next | Braille Institute, via Google Fonts, `@fontsource-variable/atkinson-hyperlegible-next` 5.3.0 | SIL OFL 1.1, text in `src/ui/fonts/LICENSE-AtkinsonHyperlegibleNext.txt` |
-| Floor drawing, crate, card, lamp and gear icons | Drawn for this project in `spike/style_showcase.html` | Part of this repository |
+| Floor drawing, crate, card, lamp and gear icons | Drawn for this project in `spike/style_showcase.html`. Decorative inline copies carry `aria-hidden` | Part of this repository |
 | uPlot | Leon Sorokin, npm `uplot` 1.6 | MIT, bundled |
 
 Any model pack or icon added later gets a row here before it is used.

@@ -85,7 +85,15 @@
   --steel-light: #8c979f;
   --steel-dark: #3a444c;
   --floor-paint: #cfd5cc;
+  --floor-label: #434a51;
   --hazard-dark: #15191d;
+
+  /* Andon lamps in the drawing sit on a fixed dark housing, so they have their own bright tokens */
+  --lamp-housing: #2b343c;
+  --lamp-run: #3ad46f;
+  --lamp-amber: #ffc23a;
+  --lamp-down: #ff6b5e;
+  --lamp-off: #697580;
 
   /* Type */
   --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
@@ -177,9 +185,15 @@
   --card-stock-move: #1d3558;
   --steel: #6e7b86;
   --steel-light: #9aa6af;
-  --steel-dark: #414d58;
+  --steel-dark: #4d5a67;
   --floor-paint: #1f2b35;
+  --floor-label: #b4bcc3;
   --hazard-dark: #15191d;
+  --lamp-housing: #2b343c;
+  --lamp-run: #3ad46f;
+  --lamp-amber: #ffc23a;
+  --lamp-down: #ff6b5e;
+  --lamp-off: #7b8893;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -222,9 +236,15 @@
     --card-stock-move: #1d3558;
     --steel: #6e7b86;
     --steel-light: #9aa6af;
-    --steel-dark: #414d58;
+    --steel-dark: #4d5a67;
     --floor-paint: #1f2b35;
+    --floor-label: #b4bcc3;
     --hazard-dark: #15191d;
+    --lamp-housing: #2b343c;
+    --lamp-run: #3ad46f;
+    --lamp-amber: #ffc23a;
+    --lamp-down: #ff6b5e;
+    --lamp-off: #7b8893;
   }
 }
 
@@ -609,6 +629,13 @@ kbd {
   --chip-fill: var(--mrp-fill);
 }
 
+/* Something that has not happened yet: muted words, dashed edge, full opacity */
+.chip-pending {
+  --chip: var(--muted);
+  --chip-fill: transparent;
+  border-style: dashed;
+}
+
 /* The marker is the colour blind cue, and it matches the chart series marker. */
 .chip .marker,
 .legend .marker {
@@ -869,12 +896,22 @@ kbd {
   background: currentColor;
 }
 
-/* A narrow screen gets the short word. The full name stays on the input's aria-label. */
+/* Segments in a field are a full control height */
+.field .seg label {
+  min-height: var(--control-h);
+}
+
+/* A narrow container gets the short word. The full name stays on the input's aria-label. */
+.field,
+.seg-host {
+  container-type: inline-size;
+}
+
 .seg .short {
   display: none;
 }
 
-@media (max-width: 480px) {
+@container (max-width: 360px) {
   .seg .full {
     display: none;
   }
@@ -946,6 +983,30 @@ select[aria-invalid="true"] {
   box-shadow: 0 0 0 3px var(--down-fill);
 }
 
+/* A field in error keeps its red border on focus, and the focus ring sits outside it */
+.field[aria-invalid="true"] input:focus-visible,
+.field[aria-invalid="true"] select:focus-visible,
+.field[aria-invalid="true"] textarea:focus-visible,
+input[aria-invalid="true"]:focus-visible,
+select[aria-invalid="true"]:focus-visible {
+  border-color: var(--down);
+  box-shadow: 0 0 0 3px var(--down-fill);
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+}
+
+fieldset.field {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+fieldset.field > legend {
+  padding: 0;
+  margin-bottom: var(--s-2);
+}
+
 input[type="text"],
 input[type="number"],
 input[type="search"],
@@ -974,7 +1035,8 @@ input[type="number"] {
 
 input::placeholder,
 textarea::placeholder {
-  color: var(--faint);
+  color: var(--muted);
+  opacity: 1;
 }
 
 input:hover,
@@ -1230,8 +1292,26 @@ input[type="range"]:disabled {
   font-weight: 700;
 }
 
-.lever.is-off {
-  opacity: 0.4;
+/* The lever not in play collapses to one line: "Release rate: not in play" */
+.lever.is-off .lever-head label {
+  color: var(--muted);
+}
+
+.lever.is-off .lever-head label::after {
+  content: ": not in play";
+  font-weight: 400;
+}
+
+.lever.is-off output,
+.lever.is-off .range-wrap,
+.lever.is-off .range-scale {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .btn-primary.btn-lg {
+    width: 100%;
+  }
 }
 
 /* A lever block: label, the live value, the slider and its scale */
@@ -1375,7 +1455,7 @@ table.results td.misses {
 }
 
 /* Below 720 pixels each row becomes a stacked record: the chip with its verdict, then the numbers two by two */
-@media (max-width: 720px) {
+@media (max-width: 820px) {
   table.results.stackable,
   table.results.stackable tbody {
     display: block;
@@ -1517,8 +1597,12 @@ table.results td.misses {
   border-top: 2.5px solid currentColor;
 }
 
+/* The dashed swatch matches the chart's 8 on, 6 off dash */
 .legend .swatch-dashed {
-  border-top-style: dashed;
+  border-top: 0;
+  height: 2.5px;
+  background: repeating-linear-gradient(to right, currentColor 0 8px, transparent 8px 14px);
+  width: 2.2em;
 }
 
 .legend .swatch-dotted {
@@ -1532,22 +1616,20 @@ table.results td.misses {
   opacity: 0.25;
 }
 
-.chart-tip {
-  position: absolute;
-  pointer-events: none;
-  background: var(--ink);
-  color: var(--bg);
+/* The readout is a reserved strip above the plot, so reading a value never covers the data */
+.chart-readout {
+  min-height: 2.6em;
   font-family: var(--font-display);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
+  color: var(--muted);
   padding: var(--s-1) var(--s-2);
   border-radius: var(--r-1);
-  max-width: 16rem;
-  z-index: 2;
+  background: var(--raised);
 }
 
-.chart-tip[hidden] {
-  display: none;
+.chart-readout strong {
+  color: var(--ink);
 }
 
 .chart-box {
@@ -1560,6 +1642,9 @@ table.results td.misses {
 }
 
 .chart-table summary {
+  display: flex;
+  align-items: center;
+  min-height: 2rem;
   cursor: pointer;
   font-family: var(--font-display);
   font-weight: 600;
@@ -1754,14 +1839,22 @@ progress::-moz-progress-bar {
   background: var(--raised);
 }
 
+/* The score is second to the planner's error, so it is a heading size, not a display size */
 .verdict .score {
   font-family: var(--font-display);
   font-weight: 800;
-  font-stretch: 85%;
-  font-size: var(--text-4xl);
+  font-stretch: 90%;
+  font-size: var(--text-2xl);
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+}
+
+/* The largest number on a reveal: the planner's error */
+.numeral-xl {
+  font-size: clamp(3.5rem, 5vw + 1rem, 4rem);
+  font-stretch: 85%;
+  letter-spacing: -0.03em;
 }
 
 .verdict .score small {
@@ -1819,9 +1912,28 @@ progress::-moz-progress-bar {
 }
 
 .floor .label-muted {
-  fill: var(--muted);
+  fill: var(--floor-label);
   font-size: 12px;
   font-weight: 600;
+}
+
+/* On a phone the drawing is scaled to about 0.8, so its text grows to land at 12 CSS px or more */
+@media (max-width: 720px) {
+  .floor .label {
+    font-size: 18px;
+  }
+
+  .floor .label-muted {
+    font-size: 15px;
+  }
+
+  .floor .count-badge text {
+    font-size: 18px;
+  }
+
+  .floor-scroll {
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
 }
 
 .floor .count-badge rect {
@@ -1833,6 +1945,46 @@ progress::-moz-progress-bar {
   font-size: 15px;
   font-weight: 800;
   text-anchor: middle;
+}
+
+/* ---------- Forced colors (Windows high contrast) ---------- */
+
+@media (forced-colors: active) {
+  .seg label:has(input:checked) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+  }
+
+  input[type="checkbox"]:checked,
+  input[type="radio"]:checked {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  input[type="checkbox"]:checked::before,
+  input[type="radio"]:checked::before {
+    background: HighlightText;
+  }
+
+  .btn-primary {
+    forced-color-adjust: none;
+    background: ButtonText;
+    color: ButtonFace;
+    border-color: ButtonText;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  table.results tr.is-you td:first-child {
+    box-shadow: inset 3px 0 0 Highlight;
+  }
 }
 
 /* ---------- Motion rules ---------- */

@@ -40,7 +40,7 @@ for (const input of document.querySelectorAll<HTMLInputElement>('input[type="ran
   input.addEventListener("input", () => paintRange(input));
 }
 
-// The untaken lever's slider dims and cannot be moved, so the form shows one decision.
+// The untaken lever collapses to one line and cannot be moved, so the form shows one decision.
 function setLever(value: string): void {
   for (const lever of document.querySelectorAll<HTMLElement>(".lever[data-lever]")) {
     const off = lever.dataset.lever !== value;
@@ -70,12 +70,16 @@ function tokens(): Tokens {
 const error = [-20, -15, -10, -5, 0, 5, 10, 15, 20];
 const pushOutput = [0.91, 0.91, 0.91, 0.95, 0.99, 0.99, 0.99, 0.99, 0.99];
 const capOutput = [1.0, 0.99, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95];
-const capLow = capOutput.map((v) => v - 0.02);
-const capHigh = capOutput.map((v) => Math.min(1, v + 0.015));
 const pushWip = [5.9, 6.8, 8.4, 12.8, null, null, null, null, null];
 const capWip = [8.7, 11.8, 12, 12, 12, 12, 12, 12, 12];
-const capWipLow = capWip.map((v) => v - 0.3);
-const capWipHigh = capWip.map((v) => v + 0.3);
+const around = (xs: (number | null)[], d: number, cap?: number) => [
+  xs.map((v) => (v == null ? null : cap == null ? v + d : Math.min(cap, v + d))),
+  xs.map((v) => (v == null ? null : v - d)),
+];
+const [capOutHigh, capOutLow] = around(capOutput, 0.02, 1);
+const [pushOutHigh, pushOutLow] = around(pushOutput, 0.01, 1);
+const [capWipHigh, capWipLow] = around(capWip, 0.3);
+const [pushWipHigh, pushWipLow] = around(pushWip, 0.4);
 const revealed = 5;
 const seriesNames = ["release rate, push at plan", "card cap, 12"];
 
@@ -126,9 +130,9 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
     ...(incrs ? { incrs, space: 44 } : {}),
   });
 
-  const tip = document.createElement("div");
-  tip.className = "chart-tip";
-  tip.hidden = true;
+  // The readout is a fixed strip above the plot, so it never covers the data it reads.
+  const readout = document.getElementById(`${spec.el.id}-readout`);
+  const idle = readout?.textContent ?? "";
 
   const shadeBox = (u: uPlot): [number, number] | null => {
     if (spec.growsFrom === undefined) return null;
@@ -141,20 +145,21 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
     legend: { show: false },
     cursor: { y: false, points: { show: false } },
     scales: { x: { time: false, range: [-22, 22] }, y: { range: spec.range } },
-    axes: [
-      axis("planner's error, percent of plan. Plus means high", (_u, splits) => splits.map(signed), [5, 10, 20]),
-      axis("", (_u, splits) => splits.map(spec.fmt)),
+    axes: [axis("planner's error, percent of plan", (_u, splits) => splits.map(signed), [5, 10, 20]), axis("", (_u, splits) => splits.map(spec.fmt))],
+    bands: [
+      { series: [3, 4], fill: t.conwip + "33" },
+      { series: [5, 6], fill: t.push + "2b" },
     ],
-    bands: [{ series: [3, 4], fill: t.conwip + "33" }],
     series: [
       {},
       { label: seriesNames[0], stroke: t.push, width: 2.5, points: { show: false } },
       { label: seriesNames[1], stroke: t.conwip, width: 2.5, dash: [8, 6], points: { show: false } },
       { label: "cap high", stroke: "transparent", width: 0, points: { show: false } },
       { label: "cap low", stroke: "transparent", width: 0, points: { show: false } },
+      { label: "push high", stroke: "transparent", width: 0, points: { show: false } },
+      { label: "push low", stroke: "transparent", width: 0, points: { show: false } },
     ],
     hooks: {
-      ready: [(u) => u.over.appendChild(tip)],
       // Where the floor keeps growing there is no level to plot. Shade it under the series.
       drawClear: [
         (u) => {
@@ -195,54 +200,44 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
               drawMarker(ctx, u.valToPos(x, "x", true), u.valToPos(y, "y", true), shape, color, t.surface);
             }
           }
-          // The shade's label sits on its own patches, clipped to the shade, so nothing runs through the words.
+          // The shade's label sits at the shade's right edge on its own patches, clipped to the
+          // shade, so the line for this plan never crosses the words.
           const box = shadeBox(u);
           if (box) {
             ctx.beginPath();
             ctx.rect(box[0], top, box[1] - box[0], height);
             ctx.clip();
             ctx.font = `600 ${12 * dpr}px Archivo`;
-            ctx.textAlign = "left";
+            ctx.textAlign = "right";
             const lines = ["push at plan:", "floor grows,", "level depends", "on run length"];
             lines.forEach((line, i) => {
               const y = top + height - (60 - 16 * i) * dpr;
               const w = ctx.measureText(line).width;
+              const right = box[1] - 8 * dpr;
               ctx.fillStyle = t.amberFill;
-              ctx.fillRect(box[0] + 6 * dpr, y - 11 * dpr, w + 4 * dpr, 15 * dpr);
+              ctx.fillRect(right - w - 2 * dpr, y - 11 * dpr, w + 4 * dpr, 15 * dpr);
               ctx.fillStyle = t.amber;
-              ctx.fillText(line, box[0] + 8 * dpr, y);
+              ctx.fillText(line, right, y);
             });
           }
           ctx.restore();
         },
       ],
-      // Hover or touch readout: the x value and both series, named.
+      // Hover or touch readout: the x value in words and both series, named.
       setCursor: [
         (u) => {
+          if (!readout) return;
           const idx = u.cursor.idx;
-          if (idx == null) {
-            tip.hidden = true;
-            return;
-          }
-          const x = u.data[0][idx];
-          if (x == null) {
-            tip.hidden = true;
+          const x = idx == null ? null : u.data[0][idx];
+          if (idx == null || x == null) {
+            readout.textContent = idle;
             return;
           }
           const cell = (v: number | null | undefined) => (v == null ? "grows" : spec.fmt(v));
-          tip.replaceChildren(
+          readout.replaceChildren(
             Object.assign(document.createElement("strong"), { textContent: planWord(x) }),
-            document.createElement("br"),
-            document.createTextNode(`${seriesNames[0]}: ${cell(u.data[1]?.[idx])}`),
-            document.createElement("br"),
-            document.createTextNode(`${seriesNames[1]}: ${cell(u.data[2]?.[idx])}`),
+            document.createTextNode(`. ${seriesNames[0]}: ${cell(u.data[1]?.[idx])}. ${seriesNames[1]}: ${cell(u.data[2]?.[idx])}.`),
           );
-          tip.hidden = false;
-          const left = u.valToPos(x, "x");
-          const flip = left > u.over.clientWidth * 0.55;
-          tip.style.top = "6px";
-          tip.style.left = flip ? "" : `${left + 10}px`;
-          tip.style.right = flip ? `${u.over.clientWidth - left + 10}px` : "";
         },
       ],
     },
@@ -255,8 +250,8 @@ function specs(): ChartSpec[] {
   const wip = document.querySelector<HTMLElement>("#chart-wip");
   if (!out || !wip) return [];
   return [
-    { el: out, rows: [error, pushOutput, capOutput, capHigh, capLow], range: [0.8, 1.02], fmt: (v) => v.toFixed(2) },
-    { el: wip, rows: [error, pushWip, capWip, capWipHigh, capWipLow], range: [0, 16], growsFrom: 0, fmt: (v) => String(v) },
+    { el: out, rows: [error, pushOutput, capOutput, capOutHigh!, capOutLow!, pushOutHigh!, pushOutLow!], range: [0.8, 1.02], fmt: (v) => v.toFixed(2) },
+    { el: wip, rows: [error, pushWip, capWip, capWipHigh!, capWipLow!, pushWipHigh!, pushWipLow!], range: [0, 16], growsFrom: 0, fmt: (v) => String(v) },
   ];
 }
 
@@ -265,11 +260,9 @@ function fillTables(): void {
   for (const spec of specs()) {
     const host = document.querySelector<HTMLElement>(`[data-table-for="${spec.el.id}"]`);
     if (!host || host.childElementCount) continue;
-    const rows = spec.rows[0]!.map((e, i) => {
-      const cell = (v: number | null | undefined) => (v == null ? "grows" : spec.fmt(v));
-      return `<tr><td>${planWord(e!)}</td><td class="num">${cell(spec.rows[1]![i])}</td><td class="num">${cell(spec.rows[2]![i])}</td></tr>`;
-    });
-    host.innerHTML = `<table class="results"><thead><tr><th>Plan</th><th class="num">${seriesNames[0]}</th><th class="num">${seriesNames[1]}</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
+    const cell = (v: number | null | undefined) => (v == null ? "grows" : spec.fmt(v));
+    const rows = spec.rows[0]!.map((e, i) => `<tr><td>${planWord(e!)}</td><td class="num">${cell(spec.rows[1]![i])}</td><td class="num">${cell(spec.rows[2]![i])}</td></tr>`);
+    host.innerHTML = `<table class="results"><caption class="visually-hidden">The chart's values by planner's error</caption><thead><tr><th scope="col">Plan</th><th scope="col" class="num">${seriesNames[0]}</th><th scope="col" class="num">${seriesNames[1]}</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
   }
 }
 
