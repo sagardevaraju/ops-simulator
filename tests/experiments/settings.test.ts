@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { validateScenario } from "../../src/core/validator";
 import { cellScenario, findCell, namedSetting, NAMED_SETTINGS, RECORD_SEED, type ExperimentCell } from "../../src/experiments/settings";
-import { METHODS } from "../../src/methods";
 
 type Recorded = {
   cell: string;
@@ -57,12 +56,11 @@ describe("named settings", () => {
     expect(findCell("e3_tight_caps|conwip_10|load_at_plan=1|error=0|stations=3|hand_off=literal")?.setting.id).toBe("E3");
     expect(namedSetting("nope")).toBeUndefined();
   });
-  it("every setting passes the validator, except the course check, which is refused only for its 200,000 rounds", () => {
+  it("every setting passes the validator, and the course check, at 200,000 rounds, has no scenario path at all", () => {
     for (const setting of NAMED_SETTINGS) {
       for (const cell of setting.cells) {
-        const result = validateScenario(cellScenario(setting, cell), { methods: METHODS });
-        if (setting.skipsValidator) expect(result).toEqual({ ok: false, errors: ["horizon must be 1 to 100000"] });
-        else expect(result, cell.id).toEqual({ ok: true, warnings: [] });
+        if (setting.skipsValidator) expect(() => cellScenario(setting, cell)).toThrow(/runBatch/);
+        else expect(validateScenario(cellScenario(setting, cell)), cell.id).toEqual({ ok: true, warnings: [] });
       }
     }
   });

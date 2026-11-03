@@ -3,21 +3,20 @@
  * and limits, importable by the server, with no engine run and no method code. The browser only
  * warnings are in src/core/scenarioWarnings.ts.
  *
- * The server may not reach src/methods, so the method list is an argument. With no list, a method id
- * is checked as text and params against general limits. The browser passes the list and gets each
- * module's ParamSpec checked too.
+ * Each method's params are checked against src/core/methodCatalog.ts, a plain data copy of every
+ * module's ParamSpec, since the server may not reach src/methods. So the server refuses whatever the
+ * browser refuses, and both refuse what the engine would refuse at the start of a run.
  */
+import { METHOD_CATALOG, PUSH_RATE_MAX_PPM, type CatalogEntry } from "./methodCatalog";
 import { planCapacityPpm, PPM } from "./plant";
 import { CURRENT_VERSIONS, LIMITS, SCENARIO_FIELDS, SCENARIO_SCHEMA } from "./scenario";
-import type { Module, Scenario, StationSettings, ValidationResult, Versions } from "./types";
+import type { Scenario, StationSettings, ValidationResult, Versions } from "./types";
 
 type Bag = Record<string, unknown>;
 
-/** What the validator reads from a module, as plain data. */
-export type MethodEntry = Pick<Module, "id" | "params" | "supports">;
-
 export type ValidateOptions = {
-  methods?: readonly MethodEntry[];
+  /** The method catalog, METHOD_CATALOG unless a test passes another. */
+  methods?: readonly CatalogEntry[];
   versions?: Versions;
   /** A room's scenario, which is hand play for a group, so exactly 3 stations. */
   room?: boolean;
@@ -105,7 +104,7 @@ function orderProblems(raw: Bag): string[] {
   if (!isBag(orders)) return ["orders must be an object"];
   const out = unknownKeys(orders, ["pattern", "ratePpm", "loadAtPlanPpm"], "orders");
   if (orders.pattern !== "none" && orders.pattern !== "steady" && orders.pattern !== "random") out.push("orders.pattern must be none, steady or random");
-  const top = orders.pattern === "random" ? LIMITS.ppm : LIMITS.ratePpm;
+  const top = orders.pattern === "random" ? LIMITS.ppm : LIMITS.steadyRatePpm;
   if (!isWhole(orders.ratePpm, 0, top)) out.push(`orders.ratePpm must be 0 to ${top}`);
   if (orders.loadAtPlanPpm !== undefined && !isWhole(orders.loadAtPlanPpm, 0, LIMITS.ratePpm)) out.push(`orders.loadAtPlanPpm must be 0 to ${LIMITS.ratePpm}`);
   return out;
@@ -124,8 +123,8 @@ export type PlanRange = { lowPlanPpm: number; highPlanPpm: number };
  */
 function capacityErrorProblems(raw: Bag): string[] {
   const out: string[] = [];
-  const form = raw.capacityForm ?? "plan";
-  if (form !== "plan" && form !== "success") return ["capacityForm must be plan or success"];
+  const form = raw.capacityForm === undefined ? "plan" : raw.capacityForm;
+  if (form !== "plan" && form !== "success") return ["capacityForm must be plan or success, or left out"];
   const error = raw.capacityError;
   if (error === null) return out;
   if (!isBag(error)) return ["capacityError must be null or an object"];
@@ -155,10 +154,43 @@ function capacityErrorProblems(raw: Bag): string[] {
   const product = load * planTop;
   if (!Number.isSafeInteger(product)) return [...out, "capacityError's low end makes the order rate pass exact whole numbers"];
   const rate = (product - (product % PPM)) / PPM;
-  const top = orders.pattern === "random" ? LIMITS.ppm : LIMITS.ratePpm;
+  const top = orders.pattern === "random" ? LIMITS.ppm : LIMITS.steadyRatePpm;
   if (rate > top) out.push(`at capacityError's low end the order rate is ${rate}, above ${top}`);
   return out;
 }
+
+/**
+ * The largest plan figure an attempt can get: under the plan form, at the low end of the error range,
+ * and otherwise the scenario's own. Null when the stations or range are not valid.
+ */
+function largestPlanPpm(raw: Bag): number | null {
+  const form = raw.capacityForm === undefined ? "plan" : raw.capacityForm;
+  const error = raw.capacityError;
+  if (form === "plan" && isBag(error) && isWhole(error.lowPpm, LIMITS.planErrorLowPpm, LIMITS.planErrorHighPpm)) {
+    const stations = goodStations(raw);
+    return stations ? planCapacityPpm(stations, error.lowPpm) : null;
+  }
+  return isWhole(raw.planCapacityPpm, 0, LIMITS.ppm) ? raw.planCapacityPpm : null;
+}
+
+/**
+ * A rate decision given as a share of plan, as runSettings takes it: the release rate is
+ * floor(share x plan / 1,000,000), which must stay exact and within push's limit over the whole
+ * error range.
+ */
+export function shareOfPlanProblems(raw: unknown, shareOfPlanPpm: number): string[] {
+  if (!isBag(raw)) return ["a scenario must be an object"];
+  if (!isWhole(shareOfPlanPpm, 0, LIMITS.ratePpm)) return [`a share of plan must be 0 to ${LIMITS.ratePpm}`];
+  const plan = largestPlanPpm(raw);
+  if (plan === null) return [];
+  const product = shareOfPlanPpm * plan;
+  if (!Number.isSafeInteger(product)) return ["this share of plan passes exact whole numbers at the low end of the error range"];
+  const rate = (product - (product % PPM)) / PPM;
+  return rate > PUSH_RATE_MAX_PPM ? [`a share of ${shareOfPlanPpm} gives a release rate of ${rate}, above push's ${PUSH_RATE_MAX_PPM}`] : [];
+}
+
+/** The top of the decision game's rate slider, 1.20 of plan, a proposal in the design's "Decision game". */
+export const RATE_SHARE_MAX_PPM = 1_200_000;
 
 /** The decision event. Only the objective and the settle bound have a settled shape. */
 function decisionProblems(raw: Bag): string[] {
@@ -167,6 +199,7 @@ function decisionProblems(raw: Bag): string[] {
   if (!isBag(decision)) return ["decision must be null or an object"];
   const out = unknownKeys(decision, ["menu", "objective", "settleGrowthMax", "predicted", "baselines", "timeBudget"], "decision");
   if (JSON.stringify(decision).length > LIMITS.decisionJsonLength) out.push(`decision must fit in ${LIMITS.decisionJsonLength} characters`);
+  if (raw.capacityError !== null) out.push(...shareOfPlanProblems(raw, RATE_SHARE_MAX_PPM).map((text) => `decision: ${text}`));
   if (!isBetween(decision.settleGrowthMax, 0, 1)) out.push("decision.settleGrowthMax must be 0 to 1 jobs a round");
   const objective = decision.objective;
   if (!isBag(objective)) return [...out, "decision.objective must be an object"];
@@ -199,10 +232,14 @@ function generalParamProblems(raw: Bag): string[] {
   return out;
 }
 
-/** Hand play always has three stations, literal hand off, k = 1 and the slide's card counts. */
+/**
+ * Hand play always has three stations, literal hand off, k = 1 and the slide's card counts. A room is
+ * hand play for a group, so it must be hand play.
+ */
 function handPlayProblems(raw: Bag, room: boolean): string[] {
   const out: string[] = [];
   if (room && raw.lineLength !== LIMITS.roomStations) out.push(`a room has exactly ${LIMITS.roomStations} stations`);
+  if (room && raw.mode !== "slide") out.push("a room plays by hand, so mode must be slide");
   if (raw.mode !== "slide") return out;
   if (raw.lineLength !== 3) out.push("hand play has exactly 3 stations");
   if (raw.handOff !== "literal") out.push("hand play is always literal");
@@ -214,7 +251,7 @@ function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function methodProblems(raw: Bag, methods: readonly MethodEntry[]): string[] {
+function methodProblems(raw: Bag, methods: readonly CatalogEntry[]): string[] {
   const entry = methods.find((method) => method.id === raw.method);
   if (!entry) return [`method ${String(raw.method)} is not in the method list`];
   if (!isBag(raw.params)) return [];
@@ -222,11 +259,15 @@ function methodProblems(raw: Bag, methods: readonly MethodEntry[]): string[] {
   const params = raw.params;
   if (raw.mode === "batch" && !entry.supports.batch) out.push(`${entry.id} has no batch runs`);
   if (raw.mode === "slide" && !entry.supports.handPlay) out.push(`${entry.id} has no hand play`);
+  if (raw.mode === "slide" && entry.slideLineLength !== null && raw.lineLength !== entry.slideLineLength) {
+    out.push(`${entry.id}'s slide start has ${entry.slideLineLength} stations`);
+  }
   out.push(...unknownKeys(params, entry.params.map((spec) => spec.id), "params"));
   for (const spec of entry.params) {
     const value = params[spec.id];
     if (value === undefined) {
-      if (spec.decision && params.onArrival !== 1) out.push(`params.${spec.id} is required`);
+      const required = spec.required === true || (typeof spec.required === "object" && params[spec.required.unless.param] !== spec.required.unless.value);
+      if (required) out.push(`params.${spec.id} is required`);
       continue;
     }
     const list: unknown[] = Array.isArray(value) ? value : [value];
@@ -263,7 +304,7 @@ export function validateScenario(raw: unknown, options: ValidateOptions = {}): V
   if (!isWhole(raw.replications, 1, LIMITS.replications)) errors.push(`replications must be 1 to ${LIMITS.replications}`);
   if (!isWhole(raw.guidedRounds, 0, LIMITS.guidedRounds)) errors.push(`guidedRounds must be 0 to ${LIMITS.guidedRounds}`);
 
-  if (options.methods) errors.push(...methodProblems(raw, options.methods));
+  errors.push(...methodProblems(raw, options.methods ?? METHOD_CATALOG));
   return errors.length > 0 ? { ok: false, errors } : { ok: true, warnings: [] };
 }
 

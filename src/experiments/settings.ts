@@ -279,8 +279,13 @@ export function findCell(cellId: string): { setting: NamedSetting; cell: Experim
   return undefined;
 }
 
-/** One cell as a scenario, so a named setting can be opened, shared or changed. */
+/**
+ * One cell as a scenario, so a named setting can be opened, shared or changed. The course check's
+ * cells run 200,000 rounds, above the limit for scenarios people type, so they have no scenario and
+ * no share link: they run only through runBatch, which calls the engine directly, by Sagar's decision.
+ */
 export function cellScenario(setting: NamedSetting, cell: ExperimentCell): Scenario {
+  if (setting.skipsValidator) throw new Error(`${setting.id} runs only through runBatch, never as a scenario or share link`);
   return baseScenario({
     label: setting.id,
     versions: CURRENT_VERSIONS,

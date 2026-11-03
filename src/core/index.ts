@@ -9,3 +9,4 @@ export type * from "./types";
 export * from "./scenario";
 export * from "./stats";
 export * from "./validator";
+export * from "./methodCatalog";

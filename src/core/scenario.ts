@@ -30,6 +30,11 @@ export const LIMITS = {
   ppm: PPM,
   /** The top of push's release rate. Steady orders may pass 1 a round: 1.1 x a plan of 1.0 is 1.1. Inferred. */
   ratePpm: 2_000_000,
+  /**
+   * Steady orders: the engine runs any whole rate whose round by rate product stays exact, at the
+   * plant's top round of 1,000,000, so the validator accepts the same.
+   */
+  steadyRatePpm: 9_007_199_254,
   /** The plan form's planner's error, signed. The top is inferred: a plan figure half of capacity. */
   planErrorLowPpm: -999_999,
   planErrorHighPpm: 1_000_000,

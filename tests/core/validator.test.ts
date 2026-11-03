@@ -4,13 +4,17 @@ import { baseScenario, CURRENT_VERSIONS, plainStation } from "../../src/core/sce
 import { plannedLoad, scenarioWarnings } from "../../src/core/scenarioWarnings";
 import { roomScenarioIsValid, scenarioIsValid, validateScenario } from "../../src/core/validator";
 import type { Scenario } from "../../src/core/types";
-import { conwip, METHODS, push } from "../../src/methods";
+import { conwip, getMethod, push } from "../../src/methods";
+import { runGame } from "../../src/core/engine";
+import { runSettings } from "../../src/core/plant";
+import { startHandGame } from "../../src/core/replay";
+import { shareOfPlanProblems } from "../../src/core/validator";
 import { decodeReplay, decodeScenario, encodeReplay, encodeScenario, shareLinksSupported } from "../../src/ui/shareLink";
 
 const cap = (over: Partial<Scenario> = {}) => baseScenario({ method: "conwip", params: { cards: 12 }, ...over });
 const rate = (over: Partial<Scenario> = {}) => baseScenario({ method: "push", params: { onArrival: 0, releaseRatePpm: 700_000 }, ...over });
 const errorsOf = (raw: unknown) => {
-  const result = validateScenario(raw, { methods: METHODS });
+  const result = validateScenario(raw);
   return result.ok ? [] : result.errors;
 };
 const decision = {
@@ -119,16 +123,97 @@ describe("hidden capacity, plan form by default", () => {
     ]);
   });
   it("refuses an unknown form", () => {
-    expect(errorsOf(game({ capacityForm: "other" as never }))).toContain("capacityForm must be plan or success");
+    expect(errorsOf(game({ capacityForm: "other" as never }))).toContain("capacityForm must be plan or success, or left out");
+  });
+});
+
+/** The engine's verdict on a scenario: runs, or the error it throws. Hand play for a room. */
+function engineRuns(s: Scenario, room = false): boolean {
+  try {
+    const module = getMethod(s.method);
+    if (!module) return false;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const settings = runSettings(s, { seed: s.decisionSeed, attempt, replication: 0 });
+      if (room) startHandGame(module, settings);
+      else runGame(module, settings, { horizon: Math.min(s.horizon, 50), warmUp: Math.min(s.warmUp, 10) });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Cases from the independent review's probes, where the server path accepted what the engine refused. */
+const PROBES: [string, Scenario][] = [
+  ["push with onArrival 2", rate({ params: { onArrival: 2, releaseRatePpm: 0 } })],
+  ["an unknown method", baseScenario({ method: "nosuch", params: { x: 5 } })],
+  ["push with no rate", rate({ params: { onArrival: 0 } })],
+  ["push with no params, steady orders", rate({ params: {}, orders: { pattern: "steady", ratePpm: 500_000 } })],
+  ["push by hand", rate({ mode: "slide" })],
+  ["CONWIP with no cards", cap({ params: {} })],
+  ["CONWIP slide start on 4 stations", cap({ mode: "slide", params: { cards: 7 }, lineLength: 4, stations: [1, 2, 3, 4].map(() => plainStation(800_000)) })],
+  ["onArrival as a list", rate({ params: { onArrival: [1], releaseRatePpm: 0 } })],
+  ["release on arrival with no orders", rate({ params: { onArrival: 1, releaseRatePpm: 0 } })],
+  ["random orders past 1 at the low end", cap({ capacityError: { lowPpm: -210_000, highPpm: 200_000 }, orders: { pattern: "random", ratePpm: 0, loadAtPlanPpm: 1_000_000 } })],
+  ["k 20 at minus 999,999", cap({ stations: [1, 2, 3].map(() => plainStation(1_000_000, 20)), capacityError: { lowPpm: -999_999, highPpm: 0 }, orders: { pattern: "steady", ratePpm: 0, loadAtPlanPpm: 1 } })],
+  ["the good push", rate()],
+  ["the good cap", cap()],
+  ["steady orders at 2,000,001", cap({ orders: { pattern: "steady", ratePpm: 2_000_001 } })],
+];
+
+describe("the shared check refuses what the engine refuses, with no method list passed", () => {
+  it.each(PROBES)("%s", (_name, scenario) => {
+    if (scenarioIsValid(scenario)) expect(engineRuns(scenario)).toBe(true);
+  });
+  it("refuses the review's server side cases", () => {
+    const refused = PROBES.filter(([, s]) => !scenarioIsValid(s)).map(([name]) => name);
+    expect(refused).toEqual(PROBES.slice(0, 10).map(([name]) => name));
+    // k 20 at minus 999,999 is accepted, and the engine runs it: the plan figure is 50,000,000,000, exact.
+    expect(engineRuns(PROBES[10]![1])).toBe(true);
+  });
+  it("accepts steady orders above 2,000,000 a round, since the engine runs them", () => {
+    expect(engineRuns(cap({ orders: { pattern: "steady", ratePpm: 2_000_001 } }))).toBe(true);
+    expect(errorsOf(cap({ orders: { pattern: "steady", ratePpm: 2_000_001 } }))).toEqual([]);
+  });
+  it("refuses capacityForm null, and accepts it left out", () => {
+    const withNull = { ...cap(), capacityForm: null };
+    expect(errorsOf(withNull)).toContain("capacityForm must be plan or success, or left out");
+    expect(errorsOf(cap())).toEqual([]);
+  });
+});
+
+describe("a rate given as a share of plan", () => {
+  const game = (lowPpm: number) => rate({ capacityError: { lowPpm, highPpm: 0 }, orders: { pattern: "none", ratePpm: 0 } });
+  it("is refused when it passes push's limit. By hand: at minus 90%, plan is 8,000,000, so a share of 1 releases 8,000,000", () => {
+    expect(shareOfPlanProblems(game(-900_000), 1_000_000)).toEqual(["a share of 1000000 gives a release rate of 8000000, above push's 2000000"]);
+    expect(shareOfPlanProblems(game(-200_000), 1_200_000)).toEqual([]);
+  });
+  it("is checked for the decision game's top share of 1.20, over the whole error range", () => {
+    const withDecision = (lowPpm: number) => ({ ...game(lowPpm), decision });
+    expect(errorsOf(withDecision(-200_000))).toEqual([]);
+    expect(errorsOf(withDecision(-600_000))).toEqual(["decision: a share of 1200000 gives a release rate of 2400000, above push's 2000000"]);
   });
 });
 
 describe("rooms", () => {
+  const room = (over: Partial<Scenario> = {}) => cap({ mode: "slide", params: { cards: 7 }, stations: [1, 2, 3].map(() => plainStation(1_000_000)), ...over });
+  it("accept hand play only: refuse batch mode, hand off none and k other than 1", () => {
+    expect(roomScenarioIsValid(room())).toBe(true);
+    expect(validateScenario(room({ mode: "batch" }), { room: true })).toEqual({ ok: false, errors: ["a room plays by hand, so mode must be slide"] });
+    expect(roomScenarioIsValid(room({ handOff: "none" }))).toBe(false);
+    expect(roomScenarioIsValid(room({ stations: [plainStation(1_000_000, 5), plainStation(800_000), plainStation(800_000)] }))).toBe(false);
+  });
+  it("accept nothing the engine's hand play refuses, across the probes and their room versions", () => {
+    for (const [name, s] of [...PROBES, ["room", room()] as [string, Scenario], ["room with none", room({ handOff: "none" })] as [string, Scenario]]) {
+      for (const candidate of [s, { ...s, mode: "slide" as const }]) {
+        if (roomScenarioIsValid(candidate)) expect(engineRuns(candidate, true), name).toBe(true);
+      }
+    }
+  });
   it("refuse anything but exactly 3 stations, and the server's guard agrees", () => {
     const five = cap({ lineLength: 5, stations: Array.from({ length: 5 }, () => plainStation(800_000)) });
-    expect(validateScenario(five, { room: true })).toEqual({ ok: false, errors: ["a room has exactly 3 stations"] });
+    expect(validateScenario(five, { room: true })).toEqual({ ok: false, errors: ["a room has exactly 3 stations", "a room plays by hand, so mode must be slide"] });
     expect(roomScenarioIsValid(five)).toBe(false);
-    expect(roomScenarioIsValid(cap())).toBe(true);
     expect(scenarioIsValid(five)).toBe(true);
   });
 });
@@ -184,7 +269,7 @@ describe("share links", () => {
     const scenario = cap({ label: "Tight caps, é" });
     const link = await encodeScenario(scenario);
     expect(link).toMatch(/^#s=[A-Za-z0-9_-]+$/);
-    expect(await decodeScenario(link, { methods: METHODS })).toEqual({ ok: true, value: scenario });
+    expect(await decodeScenario(link)).toEqual({ ok: true, value: scenario });
   });
   it("round trip a replay with its log", async () => {
     const log = [{ seq: 1, actionId: "a", seat: 1, round: 1, hash: 5, summary: null, flagged: false, kind: "endTurn", station: 3 }] as never[];
