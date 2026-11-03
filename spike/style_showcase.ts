@@ -1,6 +1,6 @@
 // Behaviour for the design showcase: theme switch, live slider values, the lever that is in
-// play, two uPlot charts drawn with the design tokens, and the floor's phone framing.
-// Every number here is a sample from the design's table.
+// play, the reveal's sample numbers from one small consistent model, two uPlot charts drawn with
+// the design tokens, and the floor's phone framing. Every number here is a sample.
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
@@ -19,6 +19,132 @@ for (const input of document.querySelectorAll<HTMLInputElement>('input[name="the
   input.addEventListener("change", () => applyTheme(input.value));
 }
 
+// ---------- The sample model ----------
+//
+// One plant, one plan, one order stream. Every number on the reveal is derived from these, so
+// the rows agree with each other. The engine's definitions apply: customer wait is ship round
+// minus order arrival, averaged over jobs that ship. Where a queue grows there is no level, only
+// a growth rate. Outputs below are the sample inputs. Everything else is arithmetic on them.
+
+const sample = {
+  plan: 0.8, // jobs per round, the planner's figure
+  capacity: 0.76, // jobs per round, what the plant can really do
+  ordersOfPlan: 1.1, // orders follow the plan
+  horizon: 5000,
+  warmUp: 1000,
+  replications: 200,
+  objective: { maxWip: 15, minShare: 0.9 },
+  prediction: { output: 0.84, wip: 13 },
+  choices: [
+    { chip: "conwip", label: "You, cap 12", you: true, output: 0.722, spread: 0.012, wip: 12, wipNote: "arithmetic under a backlog" },
+    { chip: "push", label: "Push at plan", output: 0.752, spread: 0.01, release: 0.8 },
+    { chip: "push", label: "Push at 0.9 of plan", output: 0.72, outputNote: "arithmetic below capacity", wip: 11.9, wipLow: 9.8, wipHigh: 14.6 },
+    { chip: "push", label: "Release on arrival", output: 0.752, spread: 0.01, release: 0.88 },
+    { chip: "conwip", label: "Cap 7", output: 0.676, spread: 0.014, wip: 7, wipNote: "arithmetic under a backlog" },
+  ] as Choice[],
+};
+
+interface Choice {
+  chip: "conwip" | "push";
+  label: string;
+  you?: boolean;
+  output: number;
+  spread?: number;
+  outputNote?: string;
+  wip?: number;
+  wipLow?: number;
+  wipHigh?: number;
+  wipNote?: string;
+  release?: number; // jobs per round released, for push settings whose floor grows
+}
+
+const f2 = (v: number) => v.toFixed(2);
+const f3 = (v: number) => v.toFixed(3);
+const f1 = (v: number) => v.toFixed(1);
+const thousands = (v: number) => v.toLocaleString("en-US");
+const growth = (perRound: number) => `+${f2(perRound)} per round`;
+
+function renderReveal(): void {
+  const s = sample;
+  const orders = s.plan * s.ordersOfPlan;
+  const ceiling = Math.min(orders, s.capacity);
+  const errorPct = (s.plan / s.capacity - 1) * 100;
+  const high = errorPct > 0;
+
+  const set = (id: string, html: string) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = html;
+  };
+
+  set("fact-plan", `${f2(s.plan)} jobs per round, may be up to 20% off`);
+  set("fact-orders", `${f2(orders)} jobs per round, ${s.ordersOfPlan} times plan`);
+  set("fact-horizon", `${thousands(s.horizon)} rounds after a ${thousands(s.warmUp)} round warm up`);
+  const horizonField = document.querySelector<HTMLInputElement>("#horizon");
+  if (horizonField) horizonField.value = thousands(s.horizon);
+  const pOut = document.querySelector<HTMLInputElement>("#p-out");
+  const pWip = document.querySelector<HTMLInputElement>("#p-wip");
+  if (pOut) pOut.value = f2(s.prediction.output);
+  if (pWip) pWip.value = String(s.prediction.wip);
+
+  set("reveal-error", `${Math.round(Math.abs(errorPct))}%<span class="unit"> ${high ? "high" : "low"}</span>`);
+  set("reveal-heading", `The plant could do ${f2(s.capacity)}, the plan said ${f2(s.plan)}`);
+  set(
+    "reveal-note",
+    `Jobs per round. ${thousands(s.horizon)} rounds after a ${thousands(s.warmUp)} round warm up. Intervals are 2.5th to 97.5th percentile over ${s.replications} replications. Customer wait runs from order to shipment.`,
+  );
+  set("ceiling-unit", `ceiling ${f2(ceiling)}, the lesser of orders and capacity`);
+
+  const rows = s.choices.map((c) => {
+    const share = c.output / ceiling;
+    const floorGrows = c.release !== undefined;
+    const floorGrowth = c.release !== undefined ? Math.min(c.release, orders) - c.output : 0;
+    const waitGrowth = (orders - c.output) / c.output; // rounds of wait added per round, from the backlog and the floor
+    const waitSource = !floorGrows ? "from the backlog" : c.release !== undefined && c.release >= orders ? "equals its floor time" : "backlog and floor";
+    const met = !floorGrows && (c.wip ?? Infinity) <= s.objective.maxWip && share >= s.objective.minShare;
+
+    const outputCell = c.outputNote
+      ? `${f3(c.output)}<span class="interval">${c.outputNote}</span>`
+      : `${f3(c.output)}<span class="interval">${f3(c.output - (c.spread ?? 0))} to ${f3(c.output + (c.spread ?? 0))}</span>`;
+    const shareCell = c.outputNote
+      ? `${f2(share)}<span class="interval">arithmetic</span>`
+      : `${f2(share)}<span class="interval">${f2((c.output - (c.spread ?? 0)) / ceiling)} to ${f2((c.output + (c.spread ?? 0)) / ceiling)}</span>`;
+    const wipCell = floorGrows
+      ? `grows<span class="interval">${growth(floorGrowth)}, no fixed level</span>`
+      : c.wipLow !== undefined && c.wipHigh !== undefined
+        ? `${f1(c.wip ?? 0)}<span class="interval">${f1(c.wipLow)} to ${f1(c.wipHigh)}</span>`
+        : `${f1(c.wip ?? 0)}<span class="interval">${c.wipNote ?? ""}</span>`;
+    const waitCell = `grows<span class="interval">${growth(waitGrowth)}, ${waitSource}</span>`;
+    const predicted = c.you ? `<span class="interval">you predicted ${f2(s.prediction.output)} and&nbsp;${s.prediction.wip}</span>` : "";
+
+    return `<tr${c.you ? ' class="is-you"' : ""}>
+      <td><span class="chip chip-${c.chip}"><i class="marker marker-${c.chip}"></i>${c.label}</span>${predicted}</td>
+      <td class="num" data-label="Output, jobs per round">${outputCell}</td>
+      <td class="num" data-label="Share of ceiling ${f2(ceiling)}">${shareCell}</td>
+      <td class="num" data-label="Floor WIP, jobs">${wipCell}</td>
+      <td class="num" data-label="Customer wait, order to shipment, rounds">${waitCell}</td>
+      <td class="verdict-cell ${met ? "meets" : "misses"}" data-label="Objective">${met ? "met" : "missed"}</td>
+    </tr>`;
+  });
+  set("reveal-rows", rows.join(""));
+
+  // Score: 100 minus the mean absolute percent error across the two predictions, floored at 0.
+  const you = s.choices.find((c) => c.you);
+  if (you && you.wip !== undefined) {
+    const errOut = Math.abs(s.prediction.output - you.output) / you.output;
+    const errWip = Math.abs(s.prediction.wip - you.wip) / you.wip;
+    const score = Math.max(0, Math.round(100 - ((errOut + errWip) / 2) * 100));
+    set("reveal-score", `${score}<small> of 100</small>`);
+    const youShare = you.output / ceiling;
+    const youMet = you.wip <= s.objective.maxWip && youShare >= s.objective.minShare;
+    set(
+      "reveal-verdict",
+      `${youMet ? "Met" : "Missed"} the objective: floor WIP at most ${s.objective.maxWip} and output at least ${Math.round(s.objective.minShare * 100)}% of the ceiling`,
+    );
+  }
+}
+
+renderReveal();
+
 // ---------- Sliders and the lever in play ----------
 
 function paintRange(input: HTMLInputElement): void {
@@ -29,9 +155,9 @@ function paintRange(input: HTMLInputElement): void {
   if (!out) return;
   if (input.dataset.plan) {
     const plan = Number(input.dataset.plan);
-    out.innerHTML = `${(value * plan).toFixed(2)}<span class="unit">per round, ${value.toFixed(2)} of plan</span>`;
+    out.innerHTML = `${f2(value * plan)}<span class="unit"> per round, ${f2(value)} of plan</span>`;
   } else {
-    out.innerHTML = `${value}<span class="unit">${value === 1 ? "card" : "cards"}</span>`;
+    out.innerHTML = `${value}<span class="unit"> ${value === 1 ? "card" : "cards"}</span>`;
   }
 }
 
@@ -66,7 +192,8 @@ function tokens(): Tokens {
 }
 
 // The planner's error, as a percent of plan. Plus means the plan was high, so the plant can do
-// less than the plan said. Sample values from the design's exploratory table.
+// less than the plan said. Sample values from the design's exploratory table. Output is a share
+// of what could ship at that plan: orders or capacity, whichever is less.
 const error = [-20, -15, -10, -5, 0, 5, 10, 15, 20];
 const pushOutput = [0.91, 0.91, 0.91, 0.95, 0.99, 0.99, 0.99, 0.99, 0.99];
 const capOutput = [1.0, 0.99, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95];
@@ -177,7 +304,7 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
           const dpr = devicePixelRatio;
           const top = u.bbox.top, height = u.bbox.height;
           ctx.save();
-          // This plan.
+          // This plan: 4 on, 4 off, matched by .swatch-plan in the legend.
           const rx = u.valToPos(revealed, "x", true);
           ctx.setLineDash([4 * dpr, 4 * dpr]);
           ctx.strokeStyle = t.ink;
@@ -275,13 +402,30 @@ function redrawCharts(): void {
 
 // ---------- The floor on a phone ----------
 
-// A phone frames the three stations and the dock. Raw stock sits out of frame.
+// A phone fits the three stations (drawing units 140 to 880) to the screen. Raw stock and the
+// dock sit a swipe away on each side. The drawing's text is hidden there and the HTML strip
+// under it carries the nameplates, the down tag and the counts.
 const floor = document.querySelector<SVGSVGElement>("svg.floor");
+const floorScroll = document.querySelector<HTMLElement>(".floor-scroll");
 const narrow = matchMedia("(max-width: 720px)");
+const stationsLeft = 140, stationsWidth = 740, drawingWidth = 960;
+
 function frameFloor(): void {
-  floor?.setAttribute("viewBox", narrow.matches ? "140 84 820 312" : "0 84 960 312");
+  if (!floor || !floorScroll) return;
+  if (narrow.matches) {
+    // The words below the lane live in the HTML strip, so the drawing stops just under the lane.
+    floor.setAttribute("viewBox", "0 120 960 200");
+    const width = floorScroll.clientWidth * (drawingWidth / stationsWidth);
+    floor.style.width = `${width}px`;
+    floorScroll.scrollLeft = (stationsLeft / drawingWidth) * width;
+  } else {
+    floor.setAttribute("viewBox", "0 84 960 312");
+    floor.style.width = "";
+    floorScroll.scrollLeft = 0;
+  }
 }
 narrow.addEventListener("change", frameFloor);
+if (floorScroll) new ResizeObserver(frameFloor).observe(floorScroll);
 frameFloor();
 
 // ---------- Start ----------

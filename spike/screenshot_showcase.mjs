@@ -21,6 +21,23 @@ try {
       await page.evaluate(() => document.fonts.ready);
       await page.waitForSelector("#chart-wip canvas", { state: "attached" });
       await page.waitForTimeout(400);
+      // No two controls may overlap. A collapsed container once drew one segmented control over another.
+      const overlaps = await page.evaluate(() => {
+        const controls = [...document.querySelectorAll(".btn, .seg, input, select, textarea")].filter((e) => e.getClientRects().length > 0);
+        const found = [];
+        for (let i = 0; i < controls.length; i++) {
+          for (let j = i + 1; j < controls.length; j++) {
+            const a = controls[i], b = controls[j];
+            if (a.contains(b) || b.contains(a)) continue;
+            const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+            const x = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+            const y = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+            if (x > 1 && y > 1) found.push(`${a.tagName.toLowerCase()}.${a.className} over ${b.tagName.toLowerCase()}.${b.className}`);
+          }
+        }
+        return found;
+      });
+      if (overlaps.length) throw new Error(`controls overlap at ${width} ${theme}: ${overlaps.join("; ")}`);
       const file = fileURLToPath(new URL(`showcase-${width}-${theme}.png`, outDir));
       await page.screenshot({ path: file, fullPage: true, scale: "css" });
       console.log(`wrote ${file}`);

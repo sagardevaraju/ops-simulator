@@ -907,6 +907,13 @@ kbd {
   container-type: inline-size;
 }
 
+/* A container has no intrinsic inline size, so as a flex item it needs a real one */
+.seg-host {
+  flex: 1 1 20rem;
+  max-width: 28rem;
+  min-width: 0;
+}
+
 .seg .short {
   display: none;
 }
@@ -1554,10 +1561,11 @@ table.results td.misses {
   display: none;
 }
 
+/* The cursor is a solid hairline, so it is never confused with the dashed line for this plan */
 .chart .u-cursor-x,
 .chart .u-cursor-y {
-  border-right: 1px dashed var(--border-strong);
-  border-bottom: 1px dashed var(--border-strong);
+  border-right: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
 }
 
 .chart .u-cursor-pt {
@@ -1607,6 +1615,14 @@ table.results td.misses {
 
 .legend .swatch-dotted {
   border-top-style: dotted;
+}
+
+/* The plan swatch matches the chart's 4 on, 4 off dash */
+.legend .swatch-plan {
+  border-top: 0;
+  height: 1.5px;
+  background: repeating-linear-gradient(to right, currentColor 0 4px, transparent 4px 8px);
+  width: 2em;
 }
 
 .legend .band {
@@ -1797,6 +1813,9 @@ progress::-moz-progress-bar {
 }
 
 .failure summary {
+  display: flex;
+  align-items: center;
+  min-height: 2rem;
   cursor: pointer;
   font-weight: 600;
 }
@@ -1888,10 +1907,6 @@ progress::-moz-progress-bar {
   .scroll-hint {
     display: block;
   }
-
-  .floor-scroll .floor {
-    min-width: 660px;
-  }
 }
 
 /* ---------- Factory floor drawing ---------- */
@@ -1917,22 +1932,60 @@ progress::-moz-progress-bar {
   font-weight: 600;
 }
 
-/* On a phone the drawing is scaled to about 0.8, so its text grows to land at 12 CSS px or more */
+/* The HTML strip that carries the drawing's words on a phone. Hidden where the drawing's own text is big enough. */
+.floor-labels {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-3) var(--s-2);
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.floor-labels li {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  align-content: start;
+  min-width: 0;
+}
+
+.floor-labels .tag {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.2;
+}
+
+.floor-labels strong {
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.floor-labels .count {
+  min-width: 1.75rem;
+  height: 1.75rem;
+  font-size: var(--text-sm);
+}
+
+/* On a phone the drawing fits the three stations to the screen, its text hides, and the strip takes over */
 @media (max-width: 720px) {
-  .floor .label {
-    font-size: 18px;
+  .floor .label,
+  .floor .label-muted,
+  .floor .count-badge,
+  .floor .down-tag,
+  .floor .card-tray {
+    display: none;
   }
 
-  .floor .label-muted {
-    font-size: 15px;
-  }
-
-  .floor .count-badge text {
-    font-size: 18px;
+  .floor-labels {
+    display: grid;
   }
 
   .floor-scroll {
-    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 2rem, #000 calc(100% - 2rem), transparent);
   }
 }
 
@@ -1984,6 +2037,16 @@ progress::-moz-progress-bar {
 
   table.results tr.is-you td:first-child {
     box-shadow: inset 3px 0 0 Highlight;
+  }
+
+  /* Markers, lamps and swatches are meaning, so they keep their drawn shape and color */
+  .marker,
+  .andon::before,
+  .legend .swatch,
+  .legend .swatch-dashed,
+  .legend .swatch-plan,
+  .legend .band {
+    forced-color-adjust: none;
   }
 }
 
