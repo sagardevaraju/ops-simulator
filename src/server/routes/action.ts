@@ -1,7 +1,7 @@
 /** The action route: appends one action to the group's ordered log. It never runs the engine. Server only. */
 import type { Action, ActionBody } from "../../core/types.js";
 import {
-  actingStation, MAX_ACTIONS_PER_GROUP, parseClientAction, phaseAllows, PLAY_LIMIT_MS, sameAction, sameVersions,
+  actingStation, MAX_ACTIONS_PER_GROUP, parseClientAction, phaseAllows, playIsOver, sameAction, sameVersions,
 } from "../../transport/transport.js";
 import { requirePlayer, type PlayerView } from "../auth.js";
 import { isUniqueViolation, type Db } from "../db.js";
@@ -27,14 +27,14 @@ async function hasCommitted(db: Db, player: PlayerView): Promise<boolean> {
 
 /** Every check that depends on who is asking and when. The order is the order a player would want to hear about them. */
 async function checkAllowed(action: Action, player: PlayerView, deps: Deps): Promise<void> {
-  if (player.phase === "ended" || deps.now() >= player.created_at + PLAY_LIMIT_MS) throw new Refusal("session_ended");
+  if (player.phase === "ended" || playIsOver(player.play_started_at, deps.now())) throw new Refusal("session_ended");
   if (action.seat !== player.seat) throw new Refusal("wrong_seat");
   const station = actingStation(action);
   if (station !== null && !player.stations.includes(station)) throw new Refusal("wrong_seat");
   if (action.kind === "rewind" && (await hasCommitted(deps.db, player))) throw new Refusal("rewind_after_commit");
   if (!phaseAllows(action.kind, player.phase)) throw new Refusal("not_in_this_phase");
   if (action.kind === "propose" && (await hasCommitted(deps.db, player))) throw new Refusal("already_committed");
-  if (action.seq > MAX_ACTIONS_PER_GROUP) throw new Refusal("rate_limited");
+  if (action.seq > MAX_ACTIONS_PER_GROUP) throw new Refusal("action_limit_reached");
   if (action.seq !== player.last_seq + 1) throw new Refusal("sequence_conflict");
 }
 

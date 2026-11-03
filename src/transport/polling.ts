@@ -10,13 +10,35 @@ import {
   type Result, type Revealed, type SavedResult, type SessionCreated, type Since, type Transport,
 } from "./transport.js";
 
-/** The player token and the code it was made for, so a retry or a reload of that code finds the same seat. */
+/** A seat the browser holds: its token and the code that gave it. */
 export type HeldSeat = { token: string; code: string };
-export type TokenStore = { get(): HeldSeat | null; set(seat: HeldSeat | null): void };
+/**
+ * The seat in use, plus one token per code tried. A join reuses its code's token, so a retry or a
+ * reload finds the same seat, and the seat in use changes only after a join succeeds. A failed join
+ * in another tab therefore never takes away this tab's seat.
+ */
+export type HeldTokens = { seat: HeldSeat | null; byCode: Record<string, string> };
+export type TokenStore = { get(): HeldTokens; set(tokens: HeldTokens): void };
+
+const EMPTY: HeldTokens = { seat: null, byCode: {} };
+const MAX_CODES_HELD = 10;
 
 export function memoryTokenStore(): TokenStore {
-  let held: HeldSeat | null = null;
-  return { get: () => held, set: (seat) => { held = seat; } };
+  let held: HeldTokens = EMPTY;
+  return { get: () => held, set: (tokens) => { held = tokens; } };
+}
+
+/** Records the token for a code, keeping only the last few codes. */
+export function withCodeToken(held: HeldTokens, code: string, token: string): HeldTokens {
+  const entries = Object.entries(held.byCode).filter(([c]) => c !== code).slice(-(MAX_CODES_HELD - 1));
+  return { seat: held.seat, byCode: Object.fromEntries([...entries, [code, token]]) };
+}
+
+/** After a leave: no seat, and that code's token is forgotten so a later join starts fresh. */
+export function withoutSeat(held: HeldTokens): HeldTokens {
+  const byCode = { ...held.byCode };
+  if (held.seat) delete byCode[held.seat.code];
+  return { seat: null, byCode };
 }
 
 /** "Player tokens last as long as the session, kept in the browser's local storage." Every tab shares it. */
@@ -26,17 +48,16 @@ export function browserTokenStore(key = "ops.playerSeat"): TokenStore {
     get() {
       try {
         const raw = localStorage.getItem(key);
-        return raw ? (JSON.parse(raw) as HeldSeat) : null;
+        return raw ? (JSON.parse(raw) as HeldTokens) : EMPTY;
       } catch {
         return fallback.get();
       }
     },
-    set(seat) {
+    set(tokens) {
       try {
-        if (seat === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, JSON.stringify(seat));
+        localStorage.setItem(key, JSON.stringify(tokens));
       } catch {
-        fallback.set(seat);
+        fallback.set(tokens);
       }
     },
   };
@@ -90,7 +111,7 @@ export class PollingTransport implements Transport {
   }
 
   private player(): Credential {
-    return { bearer: this.tokens.get()?.token ?? null };
+    return { bearer: this.tokens.get().seat?.token ?? null };
   }
 
   private async done(result: Promise<Result<unknown>>): Promise<Result<void>> {
@@ -115,13 +136,14 @@ export class PollingTransport implements Transport {
   async join(code: string, nickname: string): Promise<Result<Joined>> {
     const normal = normalizeCode(code);
     if (!isCodeFormat(normal)) return { ok: false, code: "wrong_format" };
-    // Kept before sending, so a lost reply or a reload sends the same token and gets the same seat.
-    const held = this.tokens.get();
-    const playerToken = held?.code === normal ? held.token : newPlayerToken();
-    this.tokens.set({ token: playerToken, code: normal });
+    // The code's token is kept before sending, so a lost reply or a reload sends it again and gets
+    // the same seat. The seat in use is replaced only once this join succeeds.
+    const playerToken = this.tokens.get().byCode[normal] ?? newPlayerToken();
+    this.tokens.set(withCodeToken(this.tokens.get(), normal, playerToken));
     const request: JoinRequest = { code: normal, nickname, versions: this.versions, playerToken };
     const result = await this.send<JoinResponse>("POST", "join", request, {});
     if (!result.ok) return result;
+    this.tokens.set({ ...this.tokens.get(), seat: { token: playerToken, code: normal } });
     const joined: Partial<JoinResponse> = { ...result.value };
     delete joined.playerToken;
     return { ok: true, value: joined as Joined };
@@ -129,7 +151,7 @@ export class PollingTransport implements Transport {
 
   async leave(): Promise<Result<void>> {
     const result = await this.done(this.send("POST", "leave", {}, this.player()));
-    if (result.ok) this.tokens.set(null);
+    if (result.ok) this.tokens.set(withoutSeat(this.tokens.get()));
     return result;
   }
 

@@ -1,6 +1,6 @@
 /** The session route, and the end session step the admin route will call. Server only. */
 import type { Scenario } from "../../core/types.js";
-import { isRoomScenario, scenarioIsValid } from "../../transport/transport.js";
+import { isRoomScenario, scenarioIsValid, type SessionCreated } from "../../transport/transport.js";
 import { newToken, hashToken, requireInstructor } from "../auth.js";
 import { resolveCode } from "../codes.js";
 import { centralMonth, effectiveExpiry, isUniqueViolation, next3amCentral, type Db } from "../db.js";
@@ -63,7 +63,7 @@ export async function createSession(request: Request, deps: Deps): Promise<Respo
         await requireRoomsOn(deps.db);
         throw new Refusal("session_limit_reached");
       }
-      return reply({ sessionId: id, classCode, adminLink: `/#admin=${adminToken}`, expiresAt });
+      return reply({ sessionId: id, classCode, adminLink: `/#admin=${adminToken}`, expiresAt, playUntil: null } satisfies SessionCreated);
     } catch (error) {
       if (!isUniqueViolation(error) || tries >= 4) throw error;
     }

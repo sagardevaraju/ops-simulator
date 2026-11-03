@@ -51,6 +51,7 @@ export type SessionView = {
   expires_at: number;
   last_activity_at: number;
   created_at: number;
+  play_started_at: number | null;
   versions: Versions;
 };
 export type PlayerView = SessionView & {
@@ -67,7 +68,7 @@ export type PlayerView = SessionView & {
 };
 
 const SESSION_COLUMNS =
-  "s.id AS session_id, s.phase, s.attempt, s.revealed_attempt, s.expires_at, s.last_activity_at, s.created_at, s.versions";
+  "s.id AS session_id, s.phase, s.attempt, s.revealed_attempt, s.expires_at, s.last_activity_at, s.created_at, s.play_started_at, s.versions";
 
 function toSessionView(row: Record<string, unknown>): SessionView {
   return {
@@ -78,6 +79,7 @@ function toSessionView(row: Record<string, unknown>): SessionView {
     expires_at: Number(row["expires_at"]),
     last_activity_at: Number(row["last_activity_at"]),
     created_at: Number(row["created_at"]),
+    play_started_at: row["play_started_at"] === null ? null : Number(row["play_started_at"]),
     versions: JSON.parse(String(row["versions"])) as Versions,
   };
 }

@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   guided_rounds INTEGER NOT NULL,
   phase TEXT NOT NULL CHECK (phase IN ('guided', 'decision', 'revealed', 'ended')),
   last_activity_at INTEGER NOT NULL,
+  -- The first join. Play time runs from here, so a session made before class is not cut short. Null until then.
+  play_started_at INTEGER,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
@@ -34,6 +36,8 @@ CREATE TABLE IF NOT EXISTS groups (
   -- The seat whose action carried the out of sync flag, or 0. Clears when that seat sends a clean action.
   flagged INTEGER NOT NULL DEFAULT 0 CHECK (flagged BETWEEN 0 AND 3),
   locked INTEGER NOT NULL DEFAULT 0,
+  -- Keyed hash of the address whose class code join started it, for the cap per address.
+  started_by TEXT,
   last_activity_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS groups_group_code ON groups (group_code);
@@ -47,7 +51,9 @@ CREATE TABLE IF NOT EXISTS members (
   seat INTEGER NOT NULL CHECK (seat BETWEEN 1 AND 3),
   stations TEXT NOT NULL,
   left_at INTEGER,
-  last_chat_at INTEGER
+  last_chat_at INTEGER,
+  -- Keyed hash of the joining address, so one address cannot use up a group's rows.
+  joined_from TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS members_token_hash ON members (token_hash);
 CREATE UNIQUE INDEX IF NOT EXISTS members_active_seat ON members (group_id, seat) WHERE left_at IS NULL;
@@ -134,12 +140,9 @@ CREATE TABLE IF NOT EXISTS clearing_runs (
 );
 CREATE INDEX IF NOT EXISTS clearing_runs_ran_at ON clearing_runs (ran_at);
 
--- Counters by hashed address. lookup and join count failed guesses in one minute windows.
--- class_join counts every class code join an address makes in one session, keyed by address
--- and session together, with window_start 0.
 CREATE TABLE IF NOT EXISTS failed_lookups (
   address_hash TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('lookup', 'join', 'class_join')),
+  kind TEXT NOT NULL CHECK (kind IN ('lookup', 'join')),
   window_start INTEGER NOT NULL,
   count INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,

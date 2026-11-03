@@ -59,6 +59,8 @@ export type ApiReply = { status: number; body: Record<string, unknown>; headers:
 export type Harness = {
   db: Db;
   deps: Deps;
+  /** Rows each batched read returned, to show what the database was asked for. */
+  reads: { sql: string; rows: number }[];
   /** Every statement the routes ran, oldest first. */
   statements: { kind: "read" | "write"; sql: string }[];
   time: { now: number };
@@ -87,8 +89,14 @@ export async function makeHarness(overrides: Partial<Deps> = {}): Promise<Harnes
   const statements: Harness["statements"] = [];
   const inner = openDb(url, undefined, (kind, sql) => statements.push({ kind, sql }));
   const hooks: (() => Promise<void>)[] = [];
+  const reads: Harness["reads"] = [];
   const db: Db = {
     ...inner,
+    async readAll(stmts) {
+      const results = await inner.readAll(stmts);
+      stmts.forEach((st, i) => reads.push({ sql: st.sql, rows: results[i]?.length ?? 0 }));
+      return results;
+    },
     async writeAll(stmts) {
       const hook = hooks.shift();
       if (hook) await hook();
@@ -128,6 +136,7 @@ export async function makeHarness(overrides: Partial<Deps> = {}): Promise<Harnes
     db,
     deps,
     statements,
+    reads,
     time,
     post: (route, options) => call("POST", route, options),
     get: (route, options) => call("GET", route, options),

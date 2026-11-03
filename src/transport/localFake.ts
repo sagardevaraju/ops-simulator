@@ -7,22 +7,24 @@
  * and every limit constant with the server, and it JSON round trips everything in and out.
  *
  * Remaining differences from the server:
- *   1. No address based limits: no failed guess limit and no cap on class code joins per address.
+ *   1. No addresses, so none of the limits by address: the failed guess limit, the 20 groups an
+ *      address may start, and the 6 rows an address may make in one group.
  *   2. No admin token or cookie. The world's methods stand in for the admin routes.
  *   3. No nightly clear. Expired sessions stay in memory, unreadable, as rows do when the job fails.
  *   4. No body size limit, since nothing is sent as bytes.
  *   5. The session version and the activity throttle are not kept, as nothing reads them yet.
  *   6. Calls run one at a time, so it cannot show a race between two sends.
+ *   7. A join must carry a token, which polling.ts always sends. The server also accepts none.
  * Routes that later items build answer not_found here too, as they do on the server for now.
  */
 import type { Action, Scenario, Versions } from "../core/types.js";
 import { centralMonth, effectiveExpiry, next3amCentral, type ExpiryFields } from "./expiry.js";
-import type { HeldSeat, TokenStore } from "./polling.js";
-import { memoryTokenStore } from "./polling.js";
+import type { TokenStore } from "./polling.js";
+import { memoryTokenStore, withCodeToken, withoutSeat } from "./polling.js";
 import {
-  actingStation, CODE_ALPHABET, CODE_LENGTH, cleanNickname, isCodeFormat, isRoomScenario, MAX_ACTIONS_PER_GROUP,
+  actingStation, parseSince, playIsOver, playUntil, CODE_ALPHABET, CODE_LENGTH, cleanNickname, isCodeFormat, isRoomScenario, MAX_ACTIONS_PER_GROUP,
   MAX_GROUPS_PER_SESSION, MAX_MEMBER_ROWS_PER_GROUP, newPlayerToken, normalizeCode, parseClientAction, phaseAllows,
-  PLAY_LIMIT_MS, POLL_PAGE_ACTIONS, POLL_PAGE_CHAT, sameAction, sameVersions, scenarioIsValid, SEATS_PER_GROUP,
+  POLL_PAGE_ACTIONS, POLL_PAGE_CHAT, sameAction, sameVersions, scenarioIsValid, SEATS_PER_GROUP,
   stationsAfterJoin,
   type ChatMessage, type ErrorCode, type GroupDecision, type Joined, type LookupResult, type Phase, type PollUpdate,
   type Result, type ServerErrorCode, type SessionCreated, type Since, type Transport,
@@ -38,7 +40,7 @@ type FakeGroup = {
 };
 type FakeSession = {
   id: string; classCode: string; scenario: Scenario; seeds: Record<string, number>; phase: Phase; attempt: number;
-  revealedAttempt: number | null; createdAt: number; expiresAt: number; lastActivityAt: number;
+  revealedAttempt: number | null; createdAt: number; expiresAt: number; lastActivityAt: number; playStartedAt: number | null;
   decisions: { attempt: number; decision: GroupDecision }[];
 };
 
@@ -69,7 +71,8 @@ export type FakeClientOptions = { versions: Versions; tokens?: TokenStore };
 export class LocalFakeWorld {
   readonly sessions = new Map<string, FakeSession>();
   readonly groups = new Map<string, FakeGroup>();
-  readonly scenarios = new Map<string, Scenario>();
+  /** Saved scenarios. A null expiry means kept. */
+  readonly scenarios = new Map<string, { settings: Scenario; expiresAt: number | null }>();
   roomsOn = true;
   sessionCount = 0;
   countMonth = "";
@@ -105,6 +108,15 @@ export class LocalFakeWorld {
     return result;
   }
 
+  addScenario(code: string, settings: Scenario, expiresAt: number | null = null): void {
+    this.scenarios.set(code, { settings: clone(settings), expiresAt });
+  }
+
+  scenario(code: string): Scenario | null {
+    const saved = this.scenarios.get(code);
+    return saved && (saved.expiresAt === null || this.now() < saved.expiresAt) ? saved.settings : null;
+  }
+
   // What the admin routes will do once they exist. Tests and demos drive these directly.
 
   lockGroup(groupId: string, locked = true): void {
@@ -127,7 +139,8 @@ export class LocalFakeWorld {
   endSession(sessionId: string): void {
     const session = this.sessions.get(sessionId);
     if (!session) return;
-    session.expiresAt = effectiveExpiry(expiryOf(session));
+    // As on the server: a session living on its read extension keeps it, otherwise its stored expiry stands.
+    if (session.expiresAt <= this.now()) session.expiresAt = effectiveExpiry(expiryOf(session));
     for (const group of this.groupsOf(sessionId)) {
       group.chat = [];
       for (const member of group.members) member.nickname = "";
@@ -189,7 +202,7 @@ class LocalFakeClient implements Transport {
   ) {}
 
   private me(): Result<{ member: FakeMember; group: FakeGroup; session: FakeSession }> {
-    const token = this.tokens.get()?.token;
+    const token = this.tokens.get().seat?.token;
     if (!token) return refuse("missing_token");
     for (const group of this.world.groups.values()) {
       const member = group.members.find((m) => m.token === token);
@@ -218,7 +231,7 @@ class LocalFakeClient implements Transport {
     const normal = normalizeCode(code);
     if (!isCodeFormat(normal)) return Promise.resolve({ ok: false, code: "wrong_format" });
     return this.world.call(() => {
-      const settings = this.world.scenarios.get(normal);
+      const settings = this.world.scenario(normal);
       if (settings) return yes({ kind: "scenario", settings } as LookupResult);
       const found = this.resolve(normal);
       if (!found || found.session.phase === "ended") return refuse("code_not_active");
@@ -233,7 +246,7 @@ class LocalFakeClient implements Transport {
       if (instructorCode !== this.world.options.instructorCode) return refuse("invalid_instructor_code");
       let scenario: unknown;
       if ("scenarioCode" in input) {
-        scenario = this.world.scenarios.get(normalizeCode(input.scenarioCode));
+        scenario = this.world.scenario(normalizeCode(input.scenarioCode));
         if (!scenario) return refuse("code_not_active");
       } else {
         scenario = input.settings;
@@ -251,10 +264,10 @@ class LocalFakeClient implements Transport {
       const session: FakeSession = {
         id: crypto.randomUUID(), classCode: randomCode(), scenario, seeds: { "1": randomSeed() },
         phase: scenario.guidedRounds > 0 ? "guided" : "decision", attempt: 1, revealedAttempt: null,
-        createdAt: now, expiresAt: next3amCentral(now), lastActivityAt: 0, decisions: [],
+        createdAt: now, expiresAt: next3amCentral(now), lastActivityAt: 0, playStartedAt: null, decisions: [],
       };
       this.world.sessions.set(session.id, session);
-      return yes({ sessionId: session.id, classCode: session.classCode, adminLink: `/#admin=${newPlayerToken()}`, expiresAt: session.expiresAt });
+      return yes({ sessionId: session.id, classCode: session.classCode, adminLink: `/#admin=${newPlayerToken()}`, expiresAt: session.expiresAt, playUntil: playUntil(session.playStartedAt) });
     });
   }
 
@@ -282,10 +295,13 @@ class LocalFakeClient implements Transport {
   join(code: string, nickname: string): Promise<Result<Joined>> {
     const normal = normalizeCode(code);
     if (!isCodeFormat(normal)) return Promise.resolve({ ok: false, code: "wrong_format" });
-    const held = this.tokens.get();
-    const token = held?.code === normal ? held.token : newPlayerToken();
-    this.tokens.set({ token, code: normal } satisfies HeldSeat);
-    return this.world.call((): Result<Joined> => {
+    const token = this.tokens.get().byCode[normal] ?? newPlayerToken();
+    this.tokens.set(withCodeToken(this.tokens.get(), normal, token));
+    const done = (result: Result<Joined>): Result<Joined> => {
+      if (result.ok) this.tokens.set({ ...this.tokens.get(), seat: { token, code: normal } });
+      return result;
+    };
+    const work = (): Result<Joined> => {
       const name = cleanNickname(nickname);
       if (name === null) return refuse("invalid_request");
       const found = this.resolve(normal);
@@ -298,28 +314,32 @@ class LocalFakeClient implements Transport {
         if (found.group && found.group.id !== group.id) return refuse("wrong_group");
         return yes(this.placed(session, group, mine));
       }
-      if (session.phase === "ended" || this.world.now() >= session.createdAt + PLAY_LIMIT_MS) return refuse("session_ended");
+      if (session.phase === "ended" || playIsOver(session.playStartedAt, this.world.now())) return refuse("session_ended");
       if (!this.world.roomsOn) return refuse("rooms_off");
       if (!sameVersions(session.scenario.versions, this.versions)) return refuse("wrong_version");
       if (found.group?.locked) return refuse("group_locked");
 
+      const groups = this.world.groupsOf(session.id);
+      const activeGroups = groups.filter((g) => g.members.some((m) => !m.left)).length;
       let group = found.group;
       if (!group) {
-        const groups = this.world.groupsOf(session.id);
-        group = groups.find((g) => !g.locked && g.actions.length === 0 && g.members.every((m) => m.left) && g.members.length < MAX_MEMBER_ROWS_PER_GROUP) ?? null;
-        if (!group) {
-          const active = groups.filter((g) => g.members.some((m) => !m.left)).length;
-          if (active >= MAX_GROUPS_PER_SESSION || groups.length >= MAX_GROUP_ROWS) return refuse("session_full");
-          group = {
-            id: crypto.randomUUID(), code: randomCode(), number: groups.length + 1, sessionId: session.id, version: 0, flagged: 0,
-            locked: false, actions: [], chat: [], members: [], committed: new Set(),
-          };
-          this.world.groups.set(group.id, group);
-        }
+        // A class code always starts a new group. An emptied group is never handed to strangers.
+        if (activeGroups >= MAX_GROUPS_PER_SESSION || groups.length >= MAX_GROUP_ROWS) return refuse("session_full");
+        group = {
+          id: crypto.randomUUID(), code: randomCode(), number: groups.length + 1, sessionId: session.id, version: 0, flagged: 0,
+          locked: false, actions: [], chat: [], members: [], committed: new Set(),
+        };
+        this.world.groups.set(group.id, group);
+      } else if (!group.members.some((m) => !m.left) && activeGroups >= MAX_GROUPS_PER_SESSION) {
+        // Joining an emptied group brings it back into the 30, so the limit applies here too.
+        return refuse("session_full");
       }
       const seated = this.seatIn(group, token, name);
-      return seated.ok ? yes(this.placed(session, group, seated.value)) : seated;
-    });
+      if (!seated.ok) return seated;
+      session.playStartedAt ??= this.world.now();
+      return yes(this.placed(session, group, seated.value));
+    };
+    return this.world.call(() => done(work()));
   }
 
   async leave(): Promise<Result<void>> {
@@ -334,7 +354,7 @@ class LocalFakeClient implements Transport {
       }
       return yes(undefined);
     });
-    if (result.ok) this.tokens.set(null);
+    if (result.ok) this.tokens.set(withoutSeat(this.tokens.get()));
     return result;
   }
 
@@ -350,7 +370,7 @@ class LocalFakeClient implements Transport {
       const original = group.actions.find((a) => a.actionId === action.actionId);
       if (original) return sameAction(original, action) ? yes({ seq: original.seq, version: group.version }) : refuse("sequence_conflict");
       const now = this.world.now();
-      if (session.phase === "ended" || now >= session.createdAt + PLAY_LIMIT_MS) return refuse("session_ended");
+      if (session.phase === "ended" || playIsOver(session.playStartedAt, now)) return refuse("session_ended");
       if (action.seat !== member.seat) return refuse("wrong_seat");
       const station = actingStation(action);
       if (station !== null && !member.stations.includes(station)) return refuse("wrong_seat");
@@ -358,7 +378,7 @@ class LocalFakeClient implements Transport {
       if (action.kind === "rewind" && committed) return refuse("rewind_after_commit");
       if (!phaseAllows(action.kind, session.phase)) return refuse("not_in_this_phase");
       if (action.kind === "propose" && committed) return refuse("already_committed");
-      if (action.seq > MAX_ACTIONS_PER_GROUP) return refuse("rate_limited");
+      if (action.seq > MAX_ACTIONS_PER_GROUP) return refuse("action_limit_reached");
       if (action.seq !== group.actions.length + 1) return refuse("sequence_conflict");
       if (!this.world.roomsOn) return refuse("rooms_off");
       group.actions.push(action);
@@ -369,13 +389,16 @@ class LocalFakeClient implements Transport {
     });
   }
 
-  poll(since: Since): Promise<Result<PollUpdate>> {
+  poll(raw: Since): Promise<Result<PollUpdate>> {
+    const input = clone(raw);
     return this.world.call((): Result<PollUpdate> => {
+      const since = parseSince(input);
+      if (!since) return refuse("invalid_request");
       const found = this.me();
       if (!found.ok) return found;
       const { group, session } = found.value;
       if (group.id !== since.groupId) return refuse("wrong_group");
-      if (group.version === since.version) return yes({ changed: false });
+      if (group.version === since.version && since.seq >= group.actions.length) return yes({ changed: false });
       const actions = group.actions.filter((a) => a.seq > since.seq);
       const chat = group.chat.filter((c) => c.id > since.chatId);
       const more = actions.length > POLL_PAGE_ACTIONS || chat.length > POLL_PAGE_CHAT;
@@ -398,7 +421,10 @@ class LocalFakeClient implements Transport {
             : {
                 attempt: reveal,
                 attemptSeed: session.seeds[String(reveal)] ?? 0,
-                decisions: session.decisions.filter((d) => d.attempt === reveal).map((d) => d.decision),
+                decisions: session.decisions
+                  .filter((d) => d.attempt === reveal)
+                  .map((d) => d.decision)
+                  .sort((a, b) => a.groupNumber - b.groupNumber),
               },
       });
     });

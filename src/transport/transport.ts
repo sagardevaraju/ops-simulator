@@ -11,7 +11,7 @@ export type ServerErrorCode =
   | "wrong_seat" | "wrong_group" | "not_admin" | "rooms_off" | "removed_from_group" | "group_locked" | "cron_secret_required"
   | "code_not_active" | "not_found"
   | "group_full" | "sequence_conflict" | "wrong_version" | "already_committed" | "rewind_after_commit"
-  | "session_limit_reached" | "session_full" | "session_ended" | "not_in_this_phase"
+  | "session_limit_reached" | "session_full" | "session_ended" | "not_in_this_phase" | "action_limit_reached"
   | "rate_limited";
 export type ClientErrorCode = "server_unreachable" | "wrong_format" | "seed_out_of_range";
 export type ErrorCode = ServerErrorCode | ClientErrorCode;
@@ -21,7 +21,8 @@ export type Result<T> = { ok: true; value: T } | { ok: false; code: ErrorCode; r
 export type Phase = "guided" | "decision" | "revealed" | "ended";
 
 export type LookupResult = { kind: "scenario"; settings: Scenario } | { kind: "class" } | { kind: "group" };
-export type SessionCreated = { sessionId: string; classCode: string; adminLink: string; expiresAt: number };
+/** playUntil is null until the first join starts play time. */
+export type SessionCreated = { sessionId: string; classCode: string; adminLink: string; expiresAt: number; playUntil: number | null };
 export type Joined = {
   groupId: string;
   groupCode: string;
@@ -123,6 +124,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   session_full: "This session has reached its limit of groups.",
   session_ended: "This session has ended.",
   not_in_this_phase: "That is not available in this part of the session.",
+  action_limit_reached: "This group has reached the most moves one game can hold.",
   rate_limited: "Too many tries. Please wait a moment.",
   server_unreachable: "The server cannot be reached. Your game is safe on this device.",
   wrong_format: "That does not look like a code.",
@@ -197,15 +199,18 @@ export const SEATS_PER_GROUP = 3;
 export const MAX_NICKNAME_LENGTH = 24; // Inferred, the specs give no limit.
 export const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const CODE_LENGTH = 6;
-/** Play, meaning joins and actions, is limited to 90 minutes from creation. Polls keep answering until the session expires. */
+/**
+ * Play, meaning joins and actions, is limited to 90 minutes from the session's first join, so a
+ * session made before class is not cut short. Polls keep answering until the session expires.
+ */
 export const PLAY_LIMIT_MS = 90 * 60_000;
 /**
  * Inferred. A guided round is about 6 actions per station, so about 20 for 3 stations. 90 minutes
  * at one round every 30 seconds is 180 rounds, or about 3,600 actions. 5,000 leaves room.
  */
 export const MAX_ACTIONS_PER_GROUP = 5_000;
-/** Bounds join and leave churn: every seat filled 4 times over (inferred). */
-export const MAX_MEMBER_ROWS_PER_GROUP = 12;
+/** Bounds join and leave churn in one group, with at most 6 rows from any one address on the server (inferred). */
+export const MAX_MEMBER_ROWS_PER_GROUP = 18;
 /** One poll returns at most this many actions or chat messages, and says when more wait. */
 export const POLL_PAGE_ACTIONS = 500;
 export const POLL_PAGE_CHAT = 200;
@@ -237,8 +242,33 @@ export function newPlayerToken(): string {
   return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/**
+ * At least 22 base64url characters, which is 132 bits, and not obviously weak. A real random token
+ * of 22 or more characters almost surely has 10 or more different characters, so fewer is refused,
+ * which also catches one character repeated or a short pattern.
+ */
 export function isPlayerToken(raw: unknown): raw is string {
-  return typeof raw === "string" && /^[A-Za-z0-9_-]{22,128}$/.test(raw);
+  return typeof raw === "string" && /^[A-Za-z0-9_-]{22,128}$/.test(raw) && new Set(raw).size >= 10;
+}
+
+/** The end of play time, or null before the first join. */
+export function playUntil(playStartedAt: number | null): number | null {
+  return playStartedAt === null ? null : playStartedAt + PLAY_LIMIT_MS;
+}
+
+export function playIsOver(playStartedAt: number | null, now: number): boolean {
+  const until = playUntil(playStartedAt);
+  return until !== null && now >= until;
+}
+
+/** The since values a poll may carry, or null when malformed. Shared so the fake refuses what the server refuses. */
+export function parseSince(raw: { groupId: unknown; version: unknown; seq: unknown; chatId: unknown }): Since | null {
+  const whole = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 1e15 ? v : typeof v === "string" && /^\d{1,15}$/.test(v) ? Number(v) : null);
+  const version = whole(raw.version);
+  const seq = whole(raw.seq);
+  const chatId = whole(raw.chatId);
+  if (typeof raw.groupId !== "string" || raw.groupId === "" || version === null || seq === null || chatId === null) return null;
+  return { groupId: raw.groupId, version, seq, chatId };
 }
 
 /** "Stations are assigned by player count": 1 player has all three, 2 split 1 and 2 from 3, 3 take one each. */

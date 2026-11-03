@@ -68,7 +68,7 @@ The `{ code }` body comes with the status. The interface maps each code to one m
 | 401 | `missing_token`, `invalid_token`, `token_expired`, `invalid_instructor_code`, `invalid_admin_token` |
 | 403 | `wrong_seat`, `wrong_group`, `not_admin`, `rooms_off`, `removed_from_group`, `group_locked`, `cron_secret_required` |
 | 404 | `code_not_active`, `not_found` |
-| 409 | `group_full`, `sequence_conflict`, `wrong_version`, `already_committed`, `rewind_after_commit`, `session_limit_reached`, `session_full`, `session_ended`, `not_in_this_phase` |
+| 409 | `group_full`, `sequence_conflict`, `wrong_version`, `already_committed`, `rewind_after_commit`, `session_limit_reached`, `session_full`, `session_ended`, `not_in_this_phase`, `action_limit_reached` |
 | 429 | `rate_limited` |
 
 **Client only:** `server_unreachable`, `wrong_format` (a code box entry that cannot be a code), `seed_out_of_range`.

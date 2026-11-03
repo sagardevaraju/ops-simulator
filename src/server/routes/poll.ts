@@ -5,20 +5,16 @@
  * reveal, and only the revealed attempt's seed leaves this file. Server only.
  */
 import type { Action, ActionBody } from "../../core/types.js";
-import { POLL_PAGE_ACTIONS, POLL_PAGE_CHAT, type ChatMessage, type GroupDecision, type Phase, type PollUpdate, type Revealed, type Since } from "../../transport/transport.js";
+import { parseSince, POLL_PAGE_ACTIONS, POLL_PAGE_CHAT, type ChatMessage, type GroupDecision, type Phase, type PollUpdate, type Revealed, type Since } from "../../transport/transport.js";
 import { adminCookie, bearerToken, findAdmin, requirePlayer } from "../auth.js";
 import { isExpired, type Db, type Row, type Stmt } from "../db.js";
 import { Refusal, reply, type Deps } from "../http.js";
 
 function readSince(url: URL): Since {
-  const groupId = url.searchParams.get("groupId");
-  const whole = (name: string): number => {
-    const value = url.searchParams.get(name);
-    if (value === null || !/^\d{1,15}$/.test(value)) throw new Refusal("invalid_request");
-    return Number(value);
-  };
-  if (!groupId) throw new Refusal("invalid_request");
-  return { groupId, version: whole("version"), seq: whole("seq"), chatId: whole("chatId") };
+  const q = url.searchParams;
+  const since = parseSince({ groupId: q.get("groupId"), version: q.get("version"), seq: q.get("seq"), chatId: q.get("chatId") });
+  if (!since) throw new Refusal("invalid_request");
+  return since;
 }
 
 /** Exported so the test can show these statements use their indexes. */
@@ -77,6 +73,7 @@ type Viewed = {
   revealed_attempt: number | null;
   created_at: number;
   version: number;
+  last_seq: number;
 };
 
 async function fullUpdate(db: Db, viewed: Viewed, since: Since): Promise<PollUpdate> {
@@ -122,7 +119,7 @@ export async function poll(request: Request, deps: Deps): Promise<Response> {
   if (cookie) {
     const admin = await findAdmin(deps.db, cookie, since.groupId);
     const usable = admin && !isExpired(admin, now) && admin.group_id !== null;
-    if (usable) viewed = { ...admin, version: Number(admin.version) };
+    if (usable) viewed = { ...admin, version: Number(admin.version), last_seq: Number(admin.last_seq) };
     else if (!bearerToken(request)) {
       if (!admin) throw new Refusal("invalid_admin_token");
       if (isExpired(admin, now)) throw new Refusal("token_expired");
@@ -134,6 +131,7 @@ export async function poll(request: Request, deps: Deps): Promise<Response> {
     if (player.group_id !== since.groupId) throw new Refusal("wrong_group");
     viewed = player;
   }
-  if (viewed.version === since.version) return reply({ changed: false } satisfies PollUpdate);
+  // A client behind the log, such as a late joiner holding join's version, is sent the history.
+  if (viewed.version === since.version && since.seq >= viewed.last_seq) return reply({ changed: false } satisfies PollUpdate);
   return reply(await fullUpdate(deps.db, viewed, since));
 }

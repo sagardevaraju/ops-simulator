@@ -27,7 +27,7 @@ type World = {
   expireSession(sessionId: string): Promise<void>;
   setPhase(sessionId: string, phase: string): Promise<void>;
   roomsOff(): Promise<void>;
-  addScenario(code: string, settings: Scenario): Promise<void>;
+  addScenario(code: string, settings: Scenario, expiresAt?: number): Promise<void>;
   commit(groupId: string, sessionId: string, attempt?: number): Promise<void>;
   /** Starts attempt 2 and reveals attempt 1. Returns the seed for each. */
   revealFirstAttempt(sessionId: string): Promise<{ first: number; second: number }>;
@@ -64,10 +64,10 @@ async function polling(): Promise<World> {
         { sql: "UPDATE groups SET version = version + 1 WHERE session_id = ?", args: [id] },
       ])),
     roomsOff: async () => void (await h.db.write("UPDATE settings SET rooms_on = 0")),
-    addScenario: async (code, settings) =>
+    addScenario: async (code, settings, expiresAt) =>
       void (await h.db.writeAll([
-        { sql: "INSERT INTO scenarios (code, settings, versions, keep, created_at) VALUES (?, ?, '{}', 1, 0)", args: [code, JSON.stringify(settings)] },
-        { sql: "INSERT INTO codes (code, kind, target_id) VALUES (?, 'scenario', ?)", args: [code, code] },
+        { sql: "INSERT INTO scenarios (code, settings, versions, keep, created_at, expires_at) VALUES (?, ?, '{}', ?, 0, ?)", args: [code, JSON.stringify(settings), expiresAt === undefined ? 1 : 0, expiresAt ?? null] },
+        { sql: "INSERT INTO codes (code, kind, target_id, expires_at) VALUES (?, 'scenario', ?, ?)", args: [code, code, expiresAt ?? null] },
       ])),
     commit: async (groupId, sessionId, attempt = 1) =>
       void (await h.db.write("INSERT INTO decisions (group_id, attempt, session_id, method, value, prediction, created_at) VALUES (?, ?, ?, 'conwip', ?, '[1]', 0)", [groupId, attempt, sessionId, 4 + attempt])),
@@ -97,7 +97,7 @@ function fake(): World {
     expireSession: async (id) => world.expireSession(id),
     setPhase: async (id, phase) => world.setPhase(id, phase as "decision"),
     roomsOff: async () => void (world.roomsOn = false),
-    addScenario: async (code, settings) => void world.scenarios.set(code, settings),
+    addScenario: async (code, settings, expiresAt) => world.addScenario(code, settings, expiresAt ?? null),
     commit: async (groupId, _sessionId, attempt = 1) => world.recordCommit(groupId, attempt, { method: "conwip", value: 4 + attempt, prediction: [1] }),
     async revealFirstAttempt(id) {
       world.startAttempt(id, 2);
@@ -275,7 +275,7 @@ describe.each([
       revealed: null,
     } satisfies PollUpdate);
 
-    expect(value(await ada.poll({ ...sinceStart(adaJoined), version }))).toEqual({ changed: false });
+    expect(value(await ada.poll({ ...sinceStart(adaJoined), version, seq: 1 }))).toEqual({ changed: false });
     const later = value(await ada.poll({ ...sinceStart(adaJoined), seq: 1 }));
     expect(later.changed && later.actions).toEqual([]);
     expect(boJoined.groupId).toBe(adaJoined.groupId);
@@ -346,6 +346,85 @@ describe.each([
     expect(update.changed && update.members[0]?.stations).toEqual([1, 2, 3]);
     const again = value(await ada.join(session.classCode, "Ada")); // A reload, so the same seat.
     expect(again.scenario.label).toBe("Test scenario");
+  });
+
+  it("a failed join in a second tab leaves the first tab's seat working", async () => {
+    const { session, adaJoined } = await start();
+    const browser = world.browser();
+    const tab1 = world.client({ browser });
+    const mine = value(await tab1.join(session.classCode, "Bo"));
+    const tab2 = world.client({ browser });
+    expect(await tab2.join("NAPE22", "Bo")).toEqual(refused("code_not_active"));
+    await world.lockGroup(adaJoined.groupId);
+    expect(await tab2.join(adaJoined.groupCode, "Bo")).toEqual(refused("group_locked"));
+    expect((await tab1.poll(sinceStart(mine))).ok).toBe(true);
+    expect((await tab1.sendAction(action(1))).ok).toBe(true);
+  });
+
+  it("refuses bad since values", async () => {
+    const { ada, adaJoined } = await start();
+    expect(await ada.poll({ ...sinceStart(adaJoined), version: -1 })).toEqual(refused("invalid_request"));
+    expect(await ada.poll({ ...sinceStart(adaJoined), seq: 1.5 })).toEqual(refused("invalid_request"));
+    expect(await ada.poll({ ...sinceStart(adaJoined), groupId: "" })).toEqual(refused("invalid_request"));
+  });
+
+  it("an ended session still expires at its stored time", async () => {
+    const { session, ada, adaJoined } = await start();
+    await world.endSession(session.sessionId);
+    world.advance(Date.UTC(2026, 10, 3, 9) - START_TIME);
+    expect(await ada.poll(sinceStart(adaJoined))).toEqual(refused("token_expired"));
+  });
+
+  it("an expired scenario code is not active", async () => {
+    await world.addScenario("AGED22", scenario(), START_TIME + 1);
+    expect(value(await teacher.lookup("AGED22")).kind).toBe("scenario");
+    world.advance(1);
+    expect(await teacher.lookup("AGED22")).toEqual(refused("code_not_active"));
+    expect(await teacher.createSession(INSTRUCTOR_CODE, { scenarioCode: "AGED22" })).toEqual(refused("code_not_active"));
+  });
+
+  it("revealed decisions come in group order", async () => {
+    const { session, ada, adaJoined } = await start();
+    const bo = value(await world.client().join(session.classCode, "Bo"));
+    await world.commit(bo.groupId, session.sessionId, 1);
+    await world.commit(adaJoined.groupId, session.sessionId, 1);
+    await world.revealFirstAttempt(session.sessionId);
+    const update = value(await ada.poll(sinceStart(adaJoined)));
+    expect(update.changed && update.revealed?.decisions.map((d) => d.groupNumber)).toEqual([1, 2]);
+  });
+
+  it("play time starts at the first join, and the create reply has none yet", async () => {
+    const session = value(await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario() }));
+    expect(session.playUntil).toBeNull();
+    world.advance(2 * 60 * MINUTE);
+    const ada = world.client();
+    value(await ada.join(session.classCode, "Ada"));
+    world.advance(89 * MINUTE);
+    expect((await ada.sendAction(action(1))).ok).toBe(true);
+    world.advance(MINUTE);
+    expect(await ada.sendAction(action(2))).toEqual(refused("session_ended"));
+  });
+
+  it("a late joiner polling with join's version still gets the history", async () => {
+    const { ada, adaJoined } = await start();
+    value(await ada.sendAction(action(1)));
+    const bo = world.client();
+    const boJoined = value(await bo.join(adaJoined.groupCode, "Bo"));
+    const update = value(await bo.poll({ groupId: boJoined.groupId, version: boJoined.version, seq: 0, chatId: 0 }));
+    expect(update.changed && update.actions.map((a) => a.seq)).toEqual([1]);
+  });
+
+  it("rejoining an emptied group by its code is refused when 30 groups have players", async () => {
+    const { session, ada, adaJoined } = await start();
+    for (let i = 1; i < 30; i++) value(await world.client().join(session.classCode, `P${String(i)}`));
+    value(await ada.leave());
+    value(await world.client().join(session.classCode, "Takes the place"));
+    expect(await world.client().join(adaJoined.groupCode, "Back")).toEqual(refused("session_full"));
+  });
+
+  it("the action cap has its own code", async () => {
+    const { ada } = await start();
+    expect(await ada.sendAction(action(5_001))).toEqual(refused("action_limit_reached"));
   });
 
   it("a client on other versions is refused", async () => {
@@ -432,7 +511,7 @@ describe("polling.ts, what only it can do", () => {
   it("the token goes in the Authorization header and stays out of the URL", async () => {
     const seen: { url: string; auth: string | null }[] = [];
     const store = memoryTokenStore();
-    store.set({ token: "secret_token", code: "ABCDE2" });
+    store.set({ seat: { token: "secret_token", code: "ABCDE2" }, byCode: {} });
     const t = new PollingTransport({
       versions: VERSIONS,
       tokens: store,
@@ -455,6 +534,27 @@ describe("localFake.ts faults for tests", () => {
     expect(await client.createSession(INSTRUCTOR_CODE, { settings: scenario() })).toEqual({ ok: false, code: "rate_limited", retryAfterMs: 1_000 });
     expect(world.sessions.size).toBe(0);
     expect((await client.createSession(INSTRUCTOR_CODE, { settings: scenario() })).ok).toBe(true);
+  });
+});
+
+describe("polling.ts keeps a token per code", () => {
+  it("replaces the seat in use only after a join succeeds, and a leave forgets that code's token", async () => {
+    const store = memoryTokenStore();
+    let answer: Response = Response.json({ code: "group_full" }, { status: 409 });
+    const t = new PollingTransport({ versions: VERSIONS, tokens: store, fetchFn: async () => answer });
+    await t.join("ABCDE2", "Ada");
+    expect(store.get().seat).toBeNull();
+    const token = store.get().byCode["ABCDE2"];
+    answer = Response.json({ playerToken: token, groupId: "g" });
+    await t.join("ABCDE2", "Ada");
+    expect(store.get().seat).toEqual({ token, code: "ABCDE2" });
+    answer = Response.json({ code: "code_not_active" }, { status: 404 });
+    await t.join("FGHJK2", "Ada");
+    expect(store.get().seat).toEqual({ token, code: "ABCDE2" });
+    answer = Response.json({});
+    await t.leave();
+    expect(store.get().seat).toBeNull();
+    expect(store.get().byCode["ABCDE2"]).toBeUndefined();
   });
 });
 
