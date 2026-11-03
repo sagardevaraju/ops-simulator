@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Game screen mockup: Push and Pull Production Control Simulator</title>
+    <link rel="stylesheet" href="/src/ui/styles.css" />
+    <link rel="stylesheet" href="/spike/game_mockup.css" />
+  </head>
+  <body class="game-body">
+    <main class="game" id="game" aria-label="Hand play, level 1">
+      <h1 class="visually-hidden">Level 1, learn the line</h1>
+
+      <!-- Top HUD: where you are, the one count the world does not show, and three tools -->
+      <header class="hud-top">
+        <div class="plate-hud hud-level">
+          <span class="level-num" aria-hidden="true">1</span>
+          <div class="hud-level-text">
+            <span class="hud-title">Learn the line</span>
+            <span class="hud-goal">Goal: keep jobs flowing for 8 rounds</span>
+          </div>
+        </div>
+
+        <div class="plate-hud hud-round" role="group" aria-label="Round 1 of 8">
+          <span class="hud-round-label">Round <b>1</b> of 8</span>
+          <span class="round-pips" aria-hidden="true"><i class="is-now"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+
+        <div class="hud-right">
+          <div class="plate-hud hud-stat">
+            <span class="hud-eyebrow">Cards in use</span>
+            <span class="hud-num">7 <small>of 7</small></span>
+          </div>
+          <div class="hud-tools">
+            <button class="plate-hud tool" type="button" disabled title="Available once Station 3 has acted">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6m-6 0a2 2 0 0 0-2 2H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-1a2 2 0 0 0-2-2m-6 0a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M8.5 13.5l2.5 2.5 4.5-5" /></svg>
+              <span>Check round</span>
+            </button>
+            <button class="plate-hud tool" type="button" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" /></svg>
+              <span>Rewind</span>
+            </button>
+            <button class="plate-hud tool tool-icon" type="button" aria-label="Pause">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13m7-13v13" /></svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- The stage: the canvas goes in first, world labels sit over it -->
+      <div class="stage" id="stage">
+        <div class="world-labels" id="labels" aria-hidden="true">
+          <span class="floor-word" data-anchor="raw">Raw stock</span>
+          <span class="sign sign-cards" data-anchor="cards"><b>0</b> of 7 free</span>
+          <span class="floor-word floor-station" data-anchor="plate.1">Station 1</span>
+          <span class="floor-word floor-station" data-anchor="plate.2">Station 2</span>
+          <span class="floor-word floor-station is-active" data-anchor="plate.3">Station 3</span>
+          <span class="floor-num" data-anchor="badge.1"><b>3</b> waiting</span>
+          <span class="floor-num" data-anchor="badge.2"><b>0</b> waiting</span>
+          <span class="floor-num" data-anchor="badge.3"><b>1</b> waiting</span>
+          <span class="sign sign-truck" data-anchor="shipped"><b>0</b> shipped</span>
+        </div>
+        <svg class="leader" id="leader" aria-hidden="true"><line /></svg>
+
+        <!-- The coach: one thing to do next, beside the station it is about -->
+        <aside class="coach" id="coach" data-target="top.3" aria-live="polite">
+          <span class="coach-eyebrow"><span class="coach-chip">Station 3</span> goes first</span>
+          <p class="coach-line">Click the packer to finish its job.</p>
+          <ol class="coach-steps" aria-label="This turn's steps">
+            <li class="is-now"><i>1</i>Finish</li>
+            <li><i>2</i>Start next</li>
+            <li><i>3</i>Ship</li>
+          </ol>
+        </aside>
+      </div>
+
+      <!-- Bottom dock -->
+      <footer class="hud-bottom">
+        <div class="plate-hud dock">
+          <div class="turn-order" role="group" aria-label="Turn order: Station 3, then 2, then 1. Station 3 now">
+            <span class="hud-eyebrow">Turns run<br />right to left</span>
+            <span class="token">1</span>
+            <svg class="token-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3m4-4L3 8l4 4" /></svg>
+            <span class="token">2</span>
+            <svg class="token-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3m4-4L3 8l4 4" /></svg>
+            <span class="token is-now">3</span>
+          </div>
+          <span class="dock-rule" aria-hidden="true"></span>
+          <button class="end-turn" type="button" disabled title="Finish first">End turn <kbd>Space</kbd></button>
+        </div>
+      </footer>
+    </main>
+    <script type="module" src="/spike/game_mockup.ts"></script>
+  </body>
+</html>
