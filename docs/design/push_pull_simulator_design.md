@@ -36,7 +36,7 @@ A user learns the rules by playing CONWIP by hand, can also play 2 card kanban, 
 
 **The exercise can only show a few rounds.** A team can play a handful of rounds of each system, once, on a good day for the plant. It cannot compare the systems on the same luck, run hundreds of rounds, or try a different card count without resetting the table. So the question that matters most to a manager is hard to answer by hand: when does each system win, and what does it cost?
 
-**The obvious version of the lesson is not supported as stated.** Early tests suggested that pull protects a plant against misjudged capacity. In `probe/probe3.py`, one unchecked probe on one balanced line, CONWIP never beat releasing every order on arrival on customer wait. That result may follow from the model, since releasing earlier cannot make a job ship later when no cost is attached to floor WIP. It does show that a cap does not create capacity and that it moves the queue off the floor. A cap that was too tight also produced a growing queue in that probe. The recorded gate tests then ruled out the next version as well: at equal output a cap holds about 5% to 10% less floor WIP than evenly paced push, far from the 30% the claim needed. This product must let a user discover the real tradeoff by making a decision with real consequences, not by reading it.
+**The obvious version of the lesson is not supported as stated.** Early tests suggested that pull protects a plant against misjudged capacity. In `probe/probe3.py`, one unchecked probe on one balanced line, CONWIP never beat releasing every order on arrival on customer wait. That result may follow from the model, since releasing earlier cannot make a job ship later when no cost is attached to floor WIP. It does show that a cap does not create capacity and that it moves the queue off the floor. A cap that was too tight also produced a growing queue in that probe. The recorded gate tests then ruled out the next version as well: RT2 failed, with the cap holding 0.76 to 2.04 of push's floor WIP, at different outputs. A comparison at equal output, made after seeing the data and so exploratory, found the cap holding 1% to 7% less literal and 8% to 11% less none from output 0.62 up, far from the 30% the claim needed. This product must let a user discover the real tradeoff by making a decision with real consequences, not by reading it.
 
 **The solution** has three parts that share one engine:
 
@@ -48,7 +48,7 @@ A user learns the rules by playing CONWIP by hand, can also play 2 card kanban, 
 
 **Fun, intuition and teamwork**
 
-*   Each decision is a game moment: the player or group commits, predicts, and then watches the plant reveal whether they were right.
+*   Each decision is a game moment: the player or group commits, predicts, and then watches the reveal say how far the plan was off and whether they were right.
 *   Intuition is tested before any formula is shown. A player forms a prediction first, and the numbers and laws explain the result afterward.
 *   In a group, teammates depend on each other: each station's work reaches the next player, and the group makes one shared prediction and decision, with chat to argue it out. A prompt asks each group to agree on why before it commits.
 *   Fun is judged by Sagar. It never overrides model correctness or readability.
@@ -62,8 +62,8 @@ A user learns the rules by playing CONWIP by hand, can also play 2 card kanban, 
 
 **Discovery**
 
-*   A user commits to a release rate or card cap, and predicts the result, before the hidden capacity is revealed.
-*   A user can retry on a new plant and can see where their choice beats, ties or loses to baselines on output, floor WIP and customer wait, and what the same size mistake costs on each lever.
+*   A user commits to a release rate or card cap, and predicts the result, before the plan's error is revealed.
+*   A user can retry with a new plan figure and can see where their choice beats, ties or loses to baselines on output, floor WIP and customer wait, and what the same size mistake costs on each lever.
 
 **Solo play and grading**
 
@@ -90,7 +90,7 @@ A user learns the rules by playing CONWIP by hand, can also play 2 card kanban, 
 **Look and feel**
 
 *   The look of a modern, fun game is Sagar's preference, and he judges it. It uses custom or licensed art for job tokens, cards, machines and the factory floor. At 375 pixels wide on a real phone, a tester with numbers hidden is within 2 jobs on a queue of 12 or fewer, and always sees the count badge with numbers on.
-*   Scores reward prediction accuracy and never speed: 100 minus the mean absolute percent error across predicted quantities, floored at 0. The reveal privately shows whether the decision met the objective, with no ranking between groups.
+*   Scores reward prediction accuracy and never speed: 100 minus the mean absolute percent error across predicted quantities, floored at 0. Floor WIP counts only when the floor settled, and otherwise the player is scored only on whether it settles or keeps growing. The reveal privately shows whether the decision met the objective, with no ranking between groups.
 
 **Cost and data**
 
@@ -120,7 +120,7 @@ A user learns the rules by playing CONWIP by hand, can also play 2 card kanban, 
 ## Open Questions
 
 *   **The lesson and its model**: the gate is closed with a no go. Two things remain open: Sagar's approval of `docs/guard_rail_tests.md`, and the decision game values marked open or proposed in "Operations Model and Lesson".
-*   **Why kanban runs at half speed at slide card counts**: largely settled for capacity 1 with no randomness. Under literal rules, Stations 1, 2 and 3 each need at least 2 cards in 1 card, because of two separate reasons: the turn order 3, 2, 1 holds up Stations 1 and 2, and Station 3 starts before it frees its card. The raw loop needs only 1. Random behavior is still to be tested at the gate.
+*   **Why kanban runs at half speed at slide card counts**: largely settled for capacity 1 with no randomness. Under literal rules, Stations 1, 2 and 3 each need at least 2 cards in 1 card, because of two separate reasons: the turn order 3, 2, 1 holds up Stations 1 and 2, and Station 3 starts before it frees its card. The raw loop needs only 1. The gate's E6 sweep ran with randomness, and the mapping outputs did not analyze it, so random behavior is still untested.
 *   **Decided by Sagar:** hand play allows free moves, CONWIP is the required hand play step, there is no stepper, and any member can rewind or commit. The options he weighed are in `docs/reviews/goldfish_review_report_stage9.md`.
 *   **Capacity and variability**: the recorded tests hold the plant fixed and move the planner's figure. The decision game's form is Sagar's call, listed under "Gate outputs required before Stage 3".
 *   **First activity**: hand play of CONWIP with "Check round", with the other three methods optional.
@@ -133,7 +133,7 @@ A user learns the rules by playing CONWIP by hand, can also play 2 card kanban, 
 ### CUJ 1: The grader explores alone
 
 *   **Given**: Prof. Watson has the Vercel link and the deck, with no other people available.
-*   **When**: He plays a short guided game, commits to a rate or a cap on a hidden capacity plant, predicts the result, sees the reveal and the guard rail panel, retries on a new plant, opens the test tab and opens the admin demo.
+*   **When**: He plays a short guided game, commits to a rate or a cap on a hidden capacity plant, predicts the result, sees the reveal and the guard rail panel, retries with a new plan figure, opens the test tab and opens the admin demo.
 *   **Then**: He reaches the lesson and sees the correctness checks and a simulated class, with no server functions needed. Numbers he recreates match the deck.
 
 ### CUJ 2: A stuck team recovers
@@ -183,13 +183,13 @@ The project builds on two laws from the course (Week 06 deck):
 *   **CONWIP Efficiency (slide 47):** for a given level of throughput, a push system has more average WIP than an equivalent CONWIP system, and so longer average cycle time.
 *   **CONWIP Robustness (slide 49):** a CONWIP system is more robust to errors in WIP level than a pure push system is to errors in release rate.
 
-**The lesson, chosen by Sagar: buy a cap for its guard rail, not its WIP saving. It is exploratory until its own recorded tests pass.** Think of a road and how cars get onto it. Push is a ramp meter, and CONWIP is a garage with a fixed number of passes. Both drive the same road, so at the same flow you see about the same number of cars. The difference is what a mistake costs. Set the light too fast and cars pile up without limit. Hand out too many passes and you have exactly that many extra cars.
+**The lesson, chosen by Sagar: buy a cap for its guard rail, not its WIP saving, around output 0.75 and when orders exceed capacity. It is exploratory until its own recorded tests pass.** Think of a road and how cars get onto it. Push is a ramp meter, and CONWIP is a garage with a fixed number of passes. Both drive the same road, so at the same flow you see about the same number of cars. The difference is what a mistake costs. Set the light too fast and cars pile up without limit. Hand out too many passes and you have exactly that many extra cars.
 
-*   **Measured, pattern exploratory:** at equal output a cap holds about 5% to 10% less floor WIP than evenly paced push, under one card. A whole card can erase it.
+*   **Measured, pattern exploratory and post hoc:** at equal output a cap holds less floor WIP than evenly paced push, by 1% to 7% literal and 8% to 11% none from output 0.62 up, under one card. The "5% to 10%" in `docs/mapping_outputs.md` is a summary written after seeing the data. A whole card can erase it.
 *   **Measured on the cap side, arithmetic on the push side:** near output 0.75 under literal, a 20% error in cards moves output by minus 2.8% (cap 8) or plus 1.5% (cap 12), and floor WIP equals the cap. A rate 20% low ships about 20% less (A9). A rate 20% high grows the floor about 0.10 jobs a round (A2).
 *   **The surprise:** how flat the measured cap side is. Most of the push side is arithmetic, and the deck says so.
 
-**Tests of this lesson, drafted and not run:** `docs/guard_rail_tests.md`, waiting for Sagar's approval. Test A compares same size errors in cards and in rate. Test B checks that the two methods share a curve at equal output, and it fills the output range the gate left empty. They use a new seed, because a claim chosen after looking at data needs its own test. That file lists what the deck may say on each outcome. Until then the app and deck say "exploratory".
+**Tests of this lesson, drafted and not run:** `docs/guard_rail_tests.md`, waiting for an approval line, which may be Sagar's or the assumed form under his instruction of 2026-10-31. Test A compares an error in cards with an error in rate no larger than it, at two stated references, and a pass at the first reads "replicated on a new seed". Test B has two sentences: "not a WIP saving", decided by a lower bound of 0.90, and "same curve", decided by an upper bound of 1.00. It fills the output range the gate left empty. Test A is not independent of Test B, since its high side is one curve walked with different step lengths. They use a new seed, because a claim chosen after looking at data needs its own test. That file lists what the deck may say on each outcome. Until then the app and deck say "exploratory".
 
 **Arithmetic, taught and not counted:** a cap does not create capacity, and it moves the queue off the floor. A rate above capacity grows the floor by subtraction. With a backlog, a cap's floor WIP equals the cap. Below capacity, push ships at its rate.
 
@@ -242,43 +242,66 @@ This table is the one list of methods. Fixed rate push and CONWIP carry the deci
 
 ### Decision game
 
-A player cannot discover a guard rail from one result. The rail only shows when the same mistake is seen with and without it. So the game commits the player against a hidden capacity, reveals the result, and then shows what the same size mistake costs on the other lever. The commit, predict and reveal sequence, retry, baselines and group play are unchanged.
+A player cannot discover a guard rail from one result. The rail only shows when the same mistake is seen with and without it. So the game commits the player against a hidden plan error, reveals the result, asks the player to predict what 20% off would cost on each lever, lets them rerun the same plant with the other lever, and only then shows the panel. Commit, predict, reveal, retry, baselines and group play are otherwise unchanged.
 
-**Values for item 23.** Numbers are measured unless a line says otherwise. **The hidden capacity form and the three judgment numbers below are open.** "Gate outputs required before Stage 3" lists them.
+**Values for item 23, assumed under Sagar's instruction of 2026-10-31, as relayed by the coordinating agent. He has not decided them.** Numbers are measured unless a line says otherwise.
 
-*   **Menu:** push with a release rate, or CONWIP with a card cap. Caps run 1 to 20, the range of E3. The rate slider range is a proposal, 0.60 to 1.20 of plan, and the record does not set it.
-*   **What the user is told:** the plan figure for capacity, that true capacity may be up to 20% off in either direction (the range of E2b), and steady orders at 1.1 times plan. True capacity stays hidden until the reveal. Orders stay above plan so that a wrong rate has a real consequence: at 1.0 times plan, a rate at plan is the same as release on arrival, and the baselines would have to merge.
-*   **What the user predicts:** throughput and floor WIP. On each lever one of the two is arithmetic (a cap's floor WIP under a backlog, a rate's output below capacity), so each player has one easy number and one real guess. The reveal says which was which. Customer wait is shown but not predicted, for the reason under the objective.
-*   **Objective, proposed:** floor WIP at most 15, and output at least 90% of the ceiling, which is the smaller of orders and true capacity. **This replaces the design's customer wait target, which the record cannot supply.** In 42 of the 45 literal cells at this load the backlog or the floor grows, so wait there depends on the run length (for example, e of 0 reads 325 to 584 rounds across the baselines at 5,000 rounds). A target on it would be a target on the horizon. `decision.objective` in `docs/data_model.md` is a gate field, so it changes with this choice. The 90% is RT1's own figure, and the 15 is a judgment. Any limit from 14 to 52 gives the same pattern below.
-*   **Baselines always drawn:** push at the plan rate, release on arrival, and caps 7 and 12. Those are the only caps swept across every error. Push at plan and arrival differ at this load, with floor WIP ratios from 0.08 to 0.68 across the nine errors, so they stay separate. These ratios come from means. RT6's interval was computed only at u 1.00. They appear even if every group picks the same thing.
-*   **Horizon and the rest:** steady orders, even pacing, 5,000 rounds, warm up 1,000, 200 replications for the interval, hand off literal. Horizon is part of any number shown. The reveal also has a time budget, due by Nov 15, which may lower the replications.
+*   **Plant and hidden value, the plan form:** the plant stays the base plant, 0.80 jobs a round, SCV 0.20. Each attempt draws the planner's error e uniformly within plus or minus 20% (the range of E2b), and the plan figure is 0.80 / (1 + e). Every recorded and proposed test runs on this form, so the game shows the plant the evidence is about. The screen shows rates as a share of plan and never true capacity in jobs a round, so a retry does not reveal that the plant never moves. A determined student can still work it out, which the Non-Goals accept.
+*   **Menu:** push with a release rate, as a share of plan from 0.60 to 1.20 (a proposal the record does not set), or CONWIP with 1 to 20 cards, the range of E3.
+*   **What the user is told:** the plan figure, shown as 100%, that it may be up to 20% off in either direction, steady orders at 1.1 times plan, and the raw time at the plan figure. At 1.0 times plan a rate at plan is the same as release on arrival, and the baselines would have to merge.
+*   **What the user predicts:** output, then whether the floor settles or keeps growing, then floor WIP only if they said it settles. Output is scored by percent error. The settle question scores 100 or 0. Floor WIP is scored by percent error only when the floor did settle, so the score never rewards guessing the run length. **The game's settle rule:** at the game's 5,000 rounds, the floor settles when the upper end of its growth interval over the 200 replications is at most 0.005 jobs a round, RT1's bound, stored as `decision.settleGrowthMax`. Test B's rule is stricter (40,000 rounds against 20,000, and 0.001), because it decides a claim. So a floor near capacity can settle by the game's rule and not by Test B's, and its level at 5,000 rounds reads low. The reveal says so for rates within 5% of capacity. On each lever one quantity is arithmetic (a cap's floor WIP under a backlog, a rate's output below capacity), so neither lever gets free points that the other lacks, and the reveal says which was which. Customer wait is shown and not predicted.
+*   **Objective:** floor WIP at most 12, output at least 90% of the ceiling (the smaller of orders and true capacity), and, where orders are below true capacity, an outside backlog growing by at most 0.005 jobs a round, which is RT1's bound. **Why it changed.** The earlier objective (15 jobs and 90%) let literal caps 8 to 15 meet it in every row, so a cap could not fail. Under the plan form a cap's result does not depend on the hidden error while a backlog stands: its floor equals the cap and its output is one point on the measured curve. So a cap can only fail by its own count, or where capacity exceeds orders. The third clause makes those rows count. `decision.objective` in `docs/data_model.md` changes to match, assumed.
+*   **What a cap at the limit can and cannot do.** Under any objective made of a floor limit and an output bar, the cap equal to the limit is the best cap, by arithmetic, since its floor is the limit and more cards ship more. So the choice is real on a first play, in the free rerun, and between levers, and the reveal teaches why. A repeat player can learn "12". Making repeat play harder would need cells the record does not have.
+*   **Customer wait is not in the objective.** In 41 of the 45 literal cells at this load the backlog or the floor grows faster than RT1's bound of 0.005 a round (42 by the model's own growth flag), so wait there depends on the run length.
+*   **Baselines always drawn:** push at the plan rate, release on arrival, and caps 7 and 12, the only caps swept across every error. Push at plan and arrival differ at this load, with floor WIP ratios from 0.08 to 0.68 across the nine errors, from means. RT6's interval exists only at u 1.00.
+*   **Horizon and the rest:** steady orders, even pacing, 5,000 rounds, warm up 1,000, 200 replications for the interval, hand off literal. The reveal's time budget is due by Nov 15 and may lower the replications.
 
-**What the objective looks like on the measured grid.** Literal, plant at 0.80, SCV 0.20, orders at 1.1 times plan, from the steady SCV E2b sweep. A cell shows output over the ceiling, then floor WIP, or "grows" when the floor keeps growing.
+**The objective on the measured grid.** Literal, from the steady SCV E2b sweep, orders at 1.1 times plan. A cell shows output over the ceiling, then floor WIP. "Grows" means the floor keeps growing, and "backlog grows" means the third clause fails. The planner sized cap is W0 plus 4 from the plan figure at these orders: 10 cards when e is 0 or above and 11 below. **Its line is flat by arithmetic, with one measured point:** floor WIP equals the cap, and output is the recorded standing backlog value, 0.7501 for cap 10 and 0.7566 for cap 11. Where orders fall below capacity it was not swept.
 
-| Planner's error e | Ceiling | Push at plan | Push at 0.9 of plan | Release on arrival | Cap 7 | Cap 12 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Minus 20% | 0.800 | 0.99, grows | 0.99, grows | 0.99, grows | 0.89, 7 | **0.95, 12** |
-| Minus 15% | 0.800 | 0.99, grows | 0.99, grows | 0.99, grows | 0.89, 7 | **0.95, 12** |
-| Minus 10% | 0.800 | 0.99, grows | 0.99, grows | 0.99, grows | 0.89, 7 | **0.95, 12** |
-| Minus 5% | 0.800 | 0.99, grows | **0.95, 11.9** | 0.99, grows | 0.89, 7 | **0.95, 12** |
-| 0 | 0.800 | 0.99, grows | **0.90, 7.9** | 0.99, grows | 0.89, 7 | **0.95, 12** |
-| Plus 5% | 0.800 | **0.95, 12.8** | 0.86, 6.5 | 0.99, grows | 0.89, 7 | **0.95, 12** |
-| Plus 10% | 0.800 | **0.91, 8.4** | 0.82, 5.7 | 0.99, grows | 0.89, 7 | **0.95, 12** |
-| Plus 15% | 0.765 | **0.91, 6.8** | 0.82, 5.1 | **1.00, 13.7** | **0.93, 7** | **0.99, 11.8** |
-| Plus 20% | 0.733 | **0.91, 5.9** | 0.82, 4.7 | **1.00, 8.8** | **0.97, 7** | **1.00, 8.7** |
+| Planner's error e | Ceiling | Planner sized cap | Push at plan | Push at 0.9 of plan | Release on arrival | Cap 7 | Cap 12 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Minus 20% | 0.800 | **0.95, 11** | 0.99, grows | 0.99, grows | 0.99, grows | 0.89, 7 | **0.95, 12** |
+| Minus 15% | 0.800 | **0.95, 11** | 0.99, grows | 0.99, grows | 0.99, grows | 0.89, 7 | **0.95, 12** |
+| Minus 10% | 0.800 | **0.95, 11** | 0.99, grows | 0.99, grows | 0.99, grows | 0.89, 7 | **0.95, 12** |
+| Minus 5% | 0.800 | **0.95, 11** | 0.99, grows | **0.95, 11.9** | 0.99, grows | 0.89, 7 | **0.95, 12** |
+| 0 | 0.800 | **0.94, 10** | 0.99, grows | **0.90, 7.9** | 0.99, grows | 0.89, 7 | **0.95, 12** |
+| Plus 5% | 0.800 | **0.94, 10** | 0.95, 12.8 | 0.86, 6.5 | 0.99, grows | 0.89, 7 | **0.95, 12** |
+| Plus 10% | 0.800 | **0.94, 10** | **0.91, 8.4** | 0.82, 5.7 | 0.99, grows | 0.89, 7 | **0.95, 12** |
+| Plus 15% | 0.765 | Not swept. Backlog grows at least 0.015 by subtraction (0.7652 minus 0.7501) | 0.91, 6.8, backlog grows | 0.82, 5.1, backlog grows | 1.00, 13.7 | 0.93, 7, backlog grows | 0.99, 11.8, straddles: growth 0.0046, upper end about 0.0051, and the model flags it growing |
+| Plus 20% | 0.733 | Not swept | 0.91, 5.9, backlog grows | 0.82, 4.7, backlog grows | **1.00, 8.8** | 0.97, 7, backlog grows | **1.00, 8.7** |
 
-Bold meets the proposed objective. Each push setting meets it in only part of the range, and cap 12 meets it everywhere. That is the guard rail in one table. It also means a repeat player can learn "cap 12". That is acceptable, because the cost stays visible: release on arrival has the shorter customer wait (A5). This table is exploratory like the lesson, and it is one hand off value on a 5% grid. Push at 0.9 of plan at e of 0 meets the 90% only at the edge. Under none, cap 7 also meets the objective in every row.
+Bold meets the objective, read with RT1's rule that the whole interval must lie inside the bound. Cap 12 meets it in 8 of 9 rows and straddles at plus 15%. One attempt's own run there has a standard deviation near 0.004, so a single run's verdict in that row is close to luck. **The private verdict is therefore judged on the interval over the 200 replications at that plan error, not on the shared seed run alone, and a straddle reads "at the edge, not met".** Literal caps 8 to 11 miss at plus 15% by subtraction on measured output, cap 13 and above miss the floor limit by arithmetic, and cap 7 misses output. The planner sized cap meets 7 rows, all from one measured point reused across them, and misses at plus 15%. Push at plan meets 1 of 9 rows, and push at 0.9 of plan meets 2. This table is exploratory like the lesson, and it is one hand off value on a 5% grid.
 
-**The reveal has to show these things, in this order:**
+**Sensitivity of the 90% bar,** rows meeting the objective out of 9, literal, floor limit 12:
 
-1.  **The result:** true capacity and the player's output, floor WIP and customer wait, each against their prediction, with the interval over many seeds at the revealed capacity. Where a queue is growing, it shows the growth rate first and marks the level as depending on the run length.
+| Output bar | Push at plan | Push at 0.9 of plan | Release on arrival | Cap 7 | Cap 12 |
+| --- | --- | --- | --- | --- | --- |
+| 85% | 1 | 3 | 1 | 7 | 8, straddles in 1 |
+| 90% | 1 | 2 | 1 | 0 | 8, straddles in 1 |
+| 95% | 0 | 0 | 1 | 0 | 8, straddles in 1 |
+
+With a floor limit of 15 instead, push at plan meets 2, 2 and 1, and arrival meets 2 at each bar. Under none, cap 7 meets 8 of 9 at 85% and 90%. So the bar moves push at plan, push at 0.9 of plan and cap 7, and it never moves cap 12, whose one miss comes from the backlog bound.
+
+**The reveal shows these things, in this order:**
+
+1.  **The result:** "the plan was x% off", and the player's output, floor WIP and customer wait against their prediction, with the interval over many seeds at that plan error. Where a queue grows, it shows the growth rate first and marks the level as depending on the run length.
 2.  **The baselines** on the same machine luck, with no ranking.
-3.  **The guard rail panel, the new part.** Two small charts against the planner's error from minus 20% to plus 20%: output, and floor WIP or growth. One line is a rate and one is a cap, with the hidden value just revealed marked on them. A player who chose a rate sees the same mistake on a cap, and the other way round. It reads from the static file generated from the frozen engine, so it costs no reveal time. Whether the player's own setting can be added beyond the baselines depends on the time budget.
-4.  **Same size mistake, as a sentence:** what 20% off would have cost on each lever at this plant, naming the evidence: "measured", "arithmetic" or "exploratory".
-5.  **The private verdict** on the objective, and the score.
-6.  **The attempt strip:** each retry adds its hidden value and result, so the pattern builds across plants. One draw can flatter a rate, as at e of plus 5%.
+3.  **Predict the miss:** before the panel, the player says what 20% off would have cost on each lever, as output lost and floor added, or "keeps growing". This is not scored.
+4.  **The same size mistake, played:** on the same luck, the game runs the player's own setting at 0.8 and 1.2 times, with cards rounded as in Test A, next to the other lever's same size step from its planner sized setting. So the player sees both levers make the same 20% mistake, and the measured part (for example, cap output minus 2.8% or plus 1.5% near output 0.75) is something they watch happen rather than read. These four extra cells count against the reveal's time budget. After the reveal the seed is public, so they run in the browser and store nothing.
+5.  **One free rerun:** the same hidden plan error and the same luck, with the other lever and a setting the player picks. In a room the group picks it, and it never changes the committed decision.
+6.  **The guard rail panel:** two small charts against the planner's error from minus 20% to plus 20%, output and floor WIP or growth, for push at the plan rate and for the planner sized cap (W0 plus 4), with the error just revealed marked. The cap's line is labeled "flat by arithmetic, one measured point". **The charts are labeled exploratory in every state.** Test A tests errors around a stated reference, not this panel, so a pass does not lift the label. Only its own recorded test could. It reads from the static file generated from the frozen engine. **It also marks push at the cap's own output.** Where e is above 0, the cap ships more than push at plan, which is a comparison at different outputs, so the panel's caption is Insight 2: a cap does not find free capacity, it buys output with floor WIP on the same curve.
+7.  **Same size mistake, as a sentence:** what 20% off would have cost on each lever here, naming the evidence as "measured", "arithmetic" or "exploratory".
+8.  **The private verdict** on the objective, and the score.
+9.  **Where pull loses:** in rows where orders are below capacity, the reveal shows customer wait against release on arrival. The sign is arithmetic (A5), and the size is measured, for example 36.5 rounds for cap 12 against 17.9 for arrival at plus 15%, and 103.9 for cap 7 against 12.1 at plus 20%. The objective's verdict cannot show pull losing, and the reveal says so in one line. The wait comparison shows it.
+10. **The attempt strip:** each retry adds a new plan figure and its result, so the pattern builds across attempts. One draw can flatter a rate, as at e of plus 5%.
 
-The map from "The mapping path" sits behind the reveal, one tap away. Lesson text is one setting with three states: exploratory, tested, or failed its test. It follows the outcome table in `docs/guard_rail_tests.md`, so no interface text claims more than the record.
+**Lesson text** has one state for each half of the lesson, worded around output 0.75 and when orders exceed capacity. It follows the clause states that the guard rail result file records:
+
+*   **"Buy a cap for its guard rail"**, from Test A at its first reference: exploratory (the default), replicated on a new seed, or failed its test (not met, straddles, or a failed model check).
+*   **"Not its WIP saving"**, from Test B's lower bound: exploratory (the default), tested, or failed its test. The game may show "tested" only when the reach is at least 0.7617 under both hand off values. Otherwise this half stays exploratory in the game, whatever the deck may say up to the reach.
+*   **Void:** after an integrity failure, both halves show "this test's record failed its checks, so nothing from it is used", and the lesson stays exploratory.
+
+In rows where orders are below capacity, the reveal says the lesson's condition does not hold there. The map from "The mapping path" sits behind the reveal, one tap away.
 
 ### Experiments the app ships
 
@@ -293,7 +316,7 @@ Each one is a named setting that the deck can cite. "Reading" is what the gate's
 | E4 | When is a queue outside the line worth it? | Ratio of floor cost to outside waiting cost, shown in one chart | Reported as a condition and not as a discovery. The mapping outputs did not draw on it | Swept, not analyzed |
 | E5 | What does a breakdown really cost? | Spare capacity, outage length | Pull changes where the pile sits, and recovery depends on slack. A hypothesis only. The mapping outputs did not draw on it | Swept, not analyzed |
 | E6 | How many cards does a kanban loop need? | Cards per loop, hand off setting | Cards must cover rate times loop time at the very least. With no randomness, Stations 1, 2 and 3 each need 2 cards in 1 card, or the None sequence. A hypothesis under randomness | Swept, not analyzed |
-| E7 | What does a same size mistake cost? | Rate and cap each off by 5%, 10%, 20% around a stated reference | The guard rail. Test A in `docs/guard_rail_tests.md` | Not run |
+| E7 | What does an error in cards cost, against an error in rate no larger? | Rate and cap each off by 5%, 10%, 20% around a stated reference | The guard rail. Test A in `docs/guard_rail_tests.md` | Not run |
 | E8 | Do the two methods share a curve? | Rates 0.40 to 0.795 and caps at equal output | A small lead for the cap, not a saving worth buying. Test B | Not run |
 
 The variability, lumpy release and replan sweeps stay as records and do not ship as experiments. A smaller exploratory note from the replan sweep: replanning to measured output looks like a one way ratchet, since a line limited by orders can never measure more than orders.
@@ -326,7 +349,7 @@ Without a reason to prefer a queue outside the line, push wins on customer wait 
 
 The deck states each insight as a decision, the condition it holds under, and what it costs. Insights 1 to 3 come from `docs/mapping_outputs.md` section 5, all under even release on the plants named there.
 
-1.  **Buy a cap for its guard rail, not its WIP saving. Exploratory, chosen by Sagar as the game's lesson.** If you know capacity well and release evenly, a steady pace does nearly as well as a cap. If you do not, an error in cards costs a few percent of output, and an error in rate costs its full size on the low side and an unbounded floor on the high side. Tests A and B decide whether this can be stated as tested.
+1.  **Buy a cap for its guard rail, not its WIP saving, around output 0.75 and when orders exceed capacity. Exploratory, chosen by Sagar as the game's lesson.** If you know capacity well and release evenly, a steady pace does nearly as well as a cap. If you do not, an error in cards costs a few percent of output, and an error in rate costs its full size on the low side and an unbounded floor on the high side. Tests A and B decide whether this can be stated as tested.
 2.  **A cap does not find free capacity. It buys output with floor WIP on a curve you were already on. Measured.** The planner who is 20% low ships 0.667 at 5.93 jobs. Cap 10 ships 0.750 at 10 jobs: 12.5% more output for 69% more WIP. That is the recorded 1.69 read correctly.
 3.  **Caps may pay most where one station clearly constrains the line. Exploratory.** All five clear cells are on one bottleneck lines. It fits The Goal's drum and rope. It is suggestive only: caps 7 and 12 only, and in cells where the customer's wait can more than double.
 
@@ -354,19 +377,30 @@ Copied from the report and the mapping outputs. Stage 3 may start: the report re
 | --- | --- | --- |
 | Recorded tests and results | RT1 to RT6, no go, commit 1d0289c, approval hash a7fb2eb96d14fb54, seed 20261110. See "What the gate ruled out" | Filled |
 | Final claim, or the mapping path's outputs | The mapping path above, and the guard rail lesson, exploratory | Filled, the lesson's own tests pending |
-| Order rate and pattern, warm up, horizon | Decision game: steady orders at 1.1 times plan, warm up 1,000, horizon 5,000. RT6 was run at u 1.00 and not at this load | Filled |
-| How capacity and variability are separated | **Not filled. Sagar's call, Choice 12 in the report.** See below | Open |
-| Hand off value | Literal for the decision game and baselines, so the game matches hand play. Experiments and tests run both, and a claim needs both. The record does not choose this, so it is my proposal | Proposed |
+| Order rate and pattern, warm up, horizon | Decision game: steady orders at 1.1 times plan, warm up 1,000, horizon 5,000. RT6 was run at u 1.00 and not at this load | Filled, assumed under Sagar's instruction of 2026-10-31 |
+| How capacity and variability are separated | The plan form: the plant stays at 0.80, SCV 0.20, and the planner's figure moves. See below | Assumed under Sagar's instruction of 2026-10-31 |
+| Hand off value | Literal for the decision game and baselines, so the game matches hand play. Experiments and tests run both, and a claim needs both. The record does not choose this | Assumed under Sagar's instruction of 2026-10-31 |
 | Release pacing and finished stock | Even pacing, so random release needs its own label. Finished stock is not modeled, so all jobs are made to order | Filled |
-| Decision event: plan, objective, predicted, baselines | "Decision game" above. The objective's 15 and 90% are judgments on measured cells, and the customer wait target is dropped | Filled, numbers proposed |
+| Decision event: plan, objective, predicted, baselines | "Decision game" above. The objective's 12 jobs, 90% and backlog bound are judgments on measured cells, and the customer wait target is dropped | Filled, numbers assumed under Sagar's instruction of 2026-10-31 |
 | Kanban and MRP in comparisons | Kanban in E6 only, MRP in none. The map swept neither | Filled |
 | Final list of experiments | E1 to E8 above. E4 to E6 ship unanalyzed, with hypotheses labeled | Filled |
 | How much pairing reduces noise | Variance unshared over shared, literal, e from minus 20% to plus 5%: throughput 1.8 to 3.2, customer wait 1.3 to 3.4, floor WIP 1.0 to 3.0. Floor WIP gains little because the cap's level is arithmetic. This sweep uses the E2b form. Above that the ratios run into the hundreds and more, or are undefined, because the cap hardly binds there | Filled |
 
-**Hidden capacity form, the open call.** The report ran the recorded tests by moving the planner's figure and holding the plant at 0.80, SCV 0.20. The design's E2b form scales the success chance instead, and SCV moves with it (0.36 at 0.64, 0.04 at 0.96). `docs/plant_spec.md` currently follows the second form. Mapping section 3 found both give the same region counts, so the labels do not depend on this.
+**Hidden capacity form, adopted as the plan form, assumed under Sagar's instruction of 2026-10-31.** The report ran the recorded tests by moving the planner's figure and holding the plant at 0.80, SCV 0.20, and the game now does the same. The design's E2b form scales the success chance instead, and SCV moves with it (0.36 at 0.64, 0.04 at 0.96).
 
-*   **I recommend the plan form:** every recorded and proposed test runs on it, so the game shows the plant the evidence is about, and capacity stays separated from variability. Its cost: the plant spec's "Hidden capacity" section and item 9 change, and the screen must show rates as a share of plan, so a retry does not reveal that true capacity never moved. A determined student can still work it out, which the Non-Goals accept.
-*   **The other way, the success chance form,** keeps the approved plant spec and the engine as they are. The game's plants are then not the plant the tests cover.
+*   **What the two forms share, and what they do not.** Mapping section 3 found both give the same region counts on the same true load values. That is a check of the labels only. Numbers, sizes and intervals do differ between the forms, so nothing else carries over without a run.
+*   **The deck's robustness row** reports the lesson's figures again from `e2b_capacity_error`, the success chance form, so a reader sees whether they hold when variability moves with capacity.
+*   **Specs changed to match, marked assumed:** "Hidden capacity" in `docs/plant_spec.md`, and `capacityError`, `planCapacityPpm`, `orders`, `decisions.value` and `decision.objective` in `docs/data_model.md`.
+
+**Engine changes for the plan form, listed and not made** (the engine is on `build/engine`):
+
+1.  `src/core/plant.ts`: add `hiddenPlanErrorPpm(plantVersion, seed, attempt, lowPpm, highPpm)`, the same uniform draw on stream 3 as `hiddenCapacityPpm`, over a signed range such as minus 200,000 to 200,000. Plant values do not change, so `PLANT_VERSION` stays 1 and the gate cross check still holds.
+2.  `runSettings`: add a scenario setting `capacityForm: "plan" | "success"`, default `"plan"`. Under `"plan"`, keep `scenario.stations` as they are. Under `"success"`, keep today's loop that sets every station's `successPpm` from the hidden figure, with its `invalid_settings` throw, since E2b and the deck's robustness row need it.
+3.  `runSettings`: compute `planCapacityPpm = floor(lineCapacityPpm x 1,000,000 / (1,000,000 + errorPpm))`, where `lineCapacityPpm` is the lowest `successPpm / k`, and the attempt's `orders.ratePpm = floor(loadAtPlanPpm x planCapacityPpm / 1,000,000)`. Both products stay below 2^53.
+4.  `runSettings`: return `planCapacityPpm` and `planErrorPpm` in `RunSettings`, and turn a rate decision given as a share of plan into `releaseRatePpm = floor(shareOfPlanPpm x planCapacityPpm / 1,000,000)`. The push module does not change.
+5.  `src/core/types.ts`: `capacityError` becomes a signed planner's error, `orders` gains `loadAtPlanPpm`, and `RunSettings` gains the two fields above. The scenario's own `planCapacityPpm` is ignored when `capacityError` is set.
+6.  The validator allows a negative `lowPpm`, at least minus 999,999.
+7.  Tests: `tests/core/engine.test.ts` around lines 696 to 705, which expect the hidden figure to set `successPpm`, are rewritten. `tests/core/plant.test.ts` around lines 194 to 218 keep `hiddenCapacityPpm` if the success form stays as an experiment setting, and gain the same cases for `hiddenPlanErrorPpm`.
 
 **Build settings, due by Nov 15 and not holding Stage 3:** the reveal time budget and the simulation check tolerance.
 
@@ -382,14 +416,18 @@ Checked 2026-10-31 by the agent that wrote this fold, so the fresh reviewer item
 *   Spec differences, listed under "Plant and seeds", "Engine and method modules", "Group play on the server", "Data and deletion" and "Failure behavior".
 *   The classmate tests, cut by Sagar: the Nov 12 paper round, the Nov 24 exit check and the Verification Plan's rows.
 
+**Fixed after the independent review of 2026-11-01:** the hidden capacity form (plan form), the objective, scoring, the reveal order, the planner sized cap, the panel's label, one failure wording, the post hoc label on the saving, the specs, the API test wording and the goal file's approval rows. Every value marked assumed is assumed under Sagar's instruction of 2026-10-31, as relayed, and is not his decision.
+
 **Stale, and not fixable here:**
 
-*   **`docs/plant_spec.md`:** its status line says provisional until the gate, and its "Hidden capacity" and "Orders" sections wait on the open call and on these values. It is under Sagar's approval, so it is unchanged. The engine on `build/engine` follows it, so the plan form would change that branch's hidden capacity code.
-*   **`docs/data_model.md`:** `decision.objective` still names `customerWaitTarget`. It is marked as a gate field. It changes when Sagar accepts the objective.
+*   **The engine** on `build/engine` still follows the success chance form. The change list is under "Gate outputs required before Stage 3".
 *   **`CLAUDE.md`:** it still says the Nov 10 lesson gate comes before interface work. An agent may not edit it unasked. Sagar or his main session should update that line.
 *   **Deck numbers against the engine.** Goals say every deck number can be rerun from a named setting in the app, and item 39 takes final numbers from the frozen engine. The recorded tests' numbers come from `probe/gate_model.py` on its own seeds, so the app cannot reproduce them digit for digit. The deck must keep "recorded test, Python model" apart from "named setting, app", with item 42's cross check tying the two.
 *   **No check before item 23.** The Nov 12 paper round was the only test of whether players discover the lesson before the game is built. With it cut, the first such check is Sagar's own play at the Nov 18 exit check.
 *   **`docs/mapping_outputs.md`'s proposed tests 2, 4 and 5** remain unrecorded and unrun. So random release, the bottleneck pattern and the replan ratchet stay exploratory. The deck says this or leaves them out.
+*   **App numbers against the Python record.** The objective grid, the region counts (the bottleneck cells pass 0.995 at only 0.9957) and cap 12's verdicts are Python numbers on seed 20261110. The panel and map come from the frozen TypeScript engine on its own luck, so cells near a bound may read differently there. Item 42's cross check covers 5 named cells only.
+*   **The success form is still needed.** E2b and the deck's robustness row use the success chance form, so the engine change list keeps that path behind a setting rather than removing it.
+*   **The fresh review of 2026-11-03** is in `docs/reviews/item46_fresh_review.md`. Its findings are fixed in this design, apart from those listed there as open.
 
 --------------------------------------------------------------------------------
 
@@ -454,7 +492,7 @@ Seeds are whole numbers from 0 to 4,294,967,295. The key includes `plantVersion`
 
 *   Streams are separate for service, random breakdowns, orders, hidden capacity and release pacing, as ids 0 to 4 in `docs/plant_spec.md`. Release pacing was added as a fifth stream.
 *   A station's service succeeds in a round when its value is below its success chance in parts per million. A plant at capacity 0.72 is therefore the 0.80 plant with some successes removed, so runs at different capacities stay linked. A station needing k successes per job has capacity p/k and SCV (1 - p)/k, the starting form for separating capacity from variability.
-*   Hidden capacity comes from its own stream, uniformly within the stated error range, as one figure for the whole line, by Sagar's decision. Its form is the open call under "Gate outputs required before Stage 3". Random breakdowns are off unless a scenario sets them.
+*   Hidden capacity comes from its own stream, uniformly within the stated error range, as one figure for the whole line, by Sagar's decision. Under the plan form, assumed under his instruction of 2026-10-31, that figure is the planner's error, and the plant itself does not move. Random breakdowns are off unless a scenario sets them.
 *   Admin breakdown windows are added to random ones. An index out of range throws an error.
 *   State that feeds the replay hash uses integers only, and rates are stored in parts per million, because floating point sums caused an order to slip a round in the review's hand check, parts per 1,000 changes the +20% profit from 25.4 to about 15.7, and functions like `Math.log` may differ by browser. Metrics and intervals may use ordinary numbers and stay out of the hash.
 *   The app's wording is "same machine luck at each station and round". A good draw on an idle station is wasted, so methods with the same seed do not get identical outcomes.
@@ -523,7 +561,7 @@ Two parts of the slides' sequence slow a line down: the turn order 3, 2, 1 delay
 | 2 card, slide cards | 0.5 | 0.5 | 0.5 | 1.0 |
 | CONWIP, W cards, up to 1.0 | W/6 | W/4 | W/5 | W/3 |
 
-The two reasons bind on different loops. The turn order holds up the Station 1 and 2 loops, and starting before freeing a card holds up Station 3. Fixing one leaves the other, so a single change rarely helps. Under literal rules this is also a real shortage of cards in particular loops: in 1 card, Stations 1, 2 and 3 each need at least 2 cards, and the raw loop needs 1, so the slide's 7 cards placed 1, 2, 2, 2 reach 1.0. In 2 card, changing one Station 1 move card to a production card also reaches 1.0. The on screen text explains this, so a player does not conclude that CONWIP doubles output. The decision game and baselines use literal, so they match hand play. This is proposed, since the record does not choose it. Experiments and tests run both values, and a claim needs both. A player who meets a different value from hand play is told so.
+The two reasons bind on different loops. The turn order holds up the Station 1 and 2 loops, and starting before freeing a card holds up Station 3. Fixing one leaves the other, so a single change rarely helps. Under literal rules this is also a real shortage of cards in particular loops: in 1 card, Stations 1, 2 and 3 each need at least 2 cards, and the raw loop needs 1, so the slide's 7 cards placed 1, 2, 2, 2 reach 1.0. In 2 card, changing one Station 1 move card to a production card also reaches 1.0. The on screen text explains this, so a player does not conclude that CONWIP doubles output. The decision game and baselines use literal, so they match hand play. This is assumed under Sagar's instruction of 2026-10-31, since the record does not choose it. Experiments and tests run both values, and a claim needs both. A player who meets a different value from hand play is told so.
 
 ### Screens
 
@@ -550,7 +588,7 @@ The server is an ordered action log with membership checks. It does not load met
 *   Each action also carries the sender's state hash and a small summary (round, WIP and shipped count), stored in `actions`. The admin overview reads the latest summaries in one light call, for display only. Other clients compare their own hash at that sequence. A client that differs shows "out of sync, reload" and flags its next action, and the health strip shows the flag.
 *   A rewind is a new record, not a deletion, and is not allowed after a commit. Any member can rewind, with a visible notice and no vote or timer, which keeps replay exact. A group of one acts alone.
 *   Stations are assigned by player count: 1 player has all three, 2 players split Stations 1 and 2 and Station 3, 3 players take one each. The admin can reassign a station. There is no automatic takeover, and the stuck flag (no action for 2 minutes on a group's turn) tells the admin to step in.
-*   `commit` is a route that stores the decision in `decisions` and logs a `committed` marker, so rewind is blocked. Commits are hidden from other groups until the admin's reveal. The attempt's secret seed and hidden capacity stay on the server until then, in their own column, because `join` returns the scenario copy. Reveal bumps every group's version, publishes all decisions and only that attempt's seed through `poll`, and each browser computes the comparison. The objective verdict shows only on a group's own screen, though another group could work it out.
+*   `commit` is a route that stores the decision in `decisions` and logs a `committed` marker, so rewind is blocked. Commits are hidden from other groups until the admin's reveal. The attempt's secret seed and hidden plan error stay on the server until then, in their own column, because `join` returns the scenario copy. Reveal bumps every group's version, publishes all decisions and only that attempt's seed through `poll`, and each browser computes the comparison. The objective verdict shows only on a group's own screen, though another group could work it out.
 *   A retry is a new attempt: at once when solo, and in a room when the admin starts it. Rooms use the slide setup and tutorial plant for hand play, and the admin moves the session from guided play to the decision.
 *   Player tokens last as long as the session, kept in the browser's local storage. Polling backs off to 30 seconds after errors.
 *   Versions are pinned per session, and a client on the wrong version is refused.
@@ -669,7 +707,7 @@ Three.js brings these requirements:
 
 *   **Pros**: Simple claim, and it builds on the course's robustness law.
 *   **Cons**: The first tests left out output and the queue outside the line. In `probe/probe3.py`, CONWIP never beat release on arrival on customer wait, though that may follow from the model. The largest reported gap came from running at exactly 100% load. The course's robustness law has been checked only through its equations.
-*   **Reason for Rejection**: The recorded gate tests failed it. At equal output the cap's saving is about 5% to 10%, RT2 needed 30%, and RT4 found a cap recovers 31% to 63% of the capacity the planner missed. The lesson is now the guard rail, with the conditions where pull loses.
+*   **Reason for Rejection**: The recorded gate tests failed it. At equal output the cap's saving is 1% to 7% literal from output 0.62 up, a figure read after seeing the data, RT2 needed 30%, and RT4 found a cap recovers 31% to 63% literal and 35% to 64% none of the capacity the planner missed. The lesson is now the guard rail, with the conditions where pull loses.
 
 #### Alternative C: Experiment workbench with no hand play
 
@@ -778,7 +816,7 @@ The A/B test is at [Board Engine Comparison](https://claude.ai/artifact/SQ4tUdGM
 | Risk | Mitigation | Accepted by the owner? |
 | --- | --- | --- |
 | No single claim survived the gate, which has now happened | The mapping path's outputs are recorded and building continues | Yes |
-| The guard rail fails its own recorded tests | The app and deck keep the "exploratory" label until they pass. `docs/guard_rail_tests.md` says what the deck may say on each outcome. The map and the arithmetic stand either way | Sagar to accept with the tests |
+| The guard rail failed its test | The app and deck say "failed its test", and keep "exploratory" until a test passes. `docs/guard_rail_tests.md` says what the deck may say on each outcome. The map and the arithmetic stand either way | Sagar to accept with the tests |
 | A Vercel pause takes down the whole app, possibly past Dec 7 | Usage guard, rooms off at 50%, build from source as the fallback | Yes, one link is his decision |
 | A limit is used up by forgotten tabs or a guessing script | Polling stops on hidden or idle tabs, rate limits on failed lookups, daily dashboard checks | Mitigated |
 | Turso blocks the database at a limit | No batch outcomes stored, no writes on polls. Solo play has no dependency | Mitigated |
@@ -847,7 +885,7 @@ A failed multiplayer check holds only the multiplayer track.
 **Rules that hold throughout**
 
 *   **No automatic deploys:** `vercel.json` turns off deployment on every push. A deploy is a deliberate step, after the graphics gate and never during a class. Item 45 confirms this holds on the real project.
-*   **Graphics gate before hosting:** no deployed link shows the game until independent Fable UI and UX designer agents find no blockers or major findings in its graphics, as set out in `docs/goal.md`. Until then, multiplayer checks run locally through `vercel dev` or against the spike with no game in it. Multiplayer exit checks that need a deployed link wait for this gate.
+*   **Graphics gate before hosting:** no deployed link shows the game until independent Fable UI and UX designer agents find no blockers or major findings in its graphics, as set out in `docs/goal.md`. Until then, multiplayer checks run locally on the API test harness or against the spike with no game in it. Multiplayer exit checks that need a deployed link wait for this gate.
 *   **The solo track never waits on multiplayer, and the deck never waits on multiplayer.**
 *   **Hard stop on server features:** items 17 to 21 may start after the gate, since they are the foundation. Items 26, 31, 32, 34, 35 and 47 do not start until the CONWIP and push oracle checks in item 42 pass. Kanban cases are due with items 25 and 33.
 *   **Sagar's review order:** until item 42 passes, he reviews the engine and hand traces first. Items 17 to 21 get his review only for access tests.
@@ -898,12 +936,12 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 3. `docs/plant_spec.md`, `docs/module_contract.md`, `docs/data_model.md` (Create)
 
 *   **Type / Scope**: One page specs.
-*   **Proposed Changes**: The plant function and streams, the module contract with a paper sketch of 2 card to test it, and the data model, starting from the contract, round and schema in the Technical Plan. They fill in the open types, sketch all four methods under both hand off values, define free moves and wrong states in hand play, and need Sagar's approval. Done and approved. The plant spec stays provisional on the points in "Plan check after the gate".
+*   **Proposed Changes**: The plant function and streams, the module contract with a paper sketch of 2 card to test it, and the data model, starting from the contract, round and schema in the Technical Plan. They fill in the open types, sketch all four methods under both hand off values, define free moves and wrong states in hand play, and need Sagar's approval. Done and approved. The plant spec's "Hidden capacity" section now follows the plan form, assumed, and its other gate points are listed in "Plan check after the gate".
 
 ##### 4. `package.json`, `index.html`, `vite.config.ts`, `tsconfig.core.json`, `tsconfig.web.json`, `tsconfig.server.json`, `.env.example`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `.dependency-cruiser.js` (Create), `.gitignore` (Modify)
 
 *   **Type / Scope**: Project setup.
-*   **Proposed Changes**: Scripts: `dev`, `build`, `preview`, `test` (only `tests/core`, `tests/methods` and `tests/oracle`), `lint`, `test:e2e` and `test:api` (both through `vercel dev` with the development database), and `test:load` (needs `-- --confirm`, and targets a preview deployment with the development database). `.env.example` lists `TURSO_URL`, `TURSO_TOKEN`, `INSTRUCTOR_CODE` and `CRON_SECRET`, with no values. `.gitignore` keeps `references/` and adds test output folders. A minimal `index.html` and `vite.config.ts` keep `build` working until item 16 replaces them.
+*   **Proposed Changes**: Scripts: `dev`, `build`, `preview`, `test` (only `tests/core`, `tests/methods` and `tests/oracle`), `lint`, `test:e2e` (against `vite preview`) and `test:api` (on the local harness in `tests/helpers/api_harness.ts`, with no server, account or network), and `test:load` (needs `-- --confirm`, and targets a preview deployment with the development database). `.env.example` lists `TURSO_URL`, `TURSO_TOKEN`, `INSTRUCTOR_CODE` and `CRON_SECRET`, with no values. `.gitignore` keeps `references/` and adds test output folders. A minimal `index.html` and `vite.config.ts` keep `build` working until item 16 replaces them.
 
 #### Stage 2, by Nov 10: the gate
 
@@ -1021,7 +1059,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 ##### 23. `src/ui/decisionGame.ts`, `src/ui/comparison.ts`, `src/ui/start.ts` (Create)
 
 *   **Type / Scope**: Solo decision game.
-*   **Proposed Changes**: Commit, predict, reveal and retry on a new plant, with the values in "Decision game", including the guard rail panel, the same size sentence and the attempt strip. Lesson text is one setting with three states, per `docs/guard_rail_tests.md`. In the finished game, the player reaches it after CONWIP hand play and the watched run of push, so they have seen both options. Before hand play exists, the game opens directly, and the Nov 18 check runs that way. The comparison shows output, floor WIP and customer wait against baselines with intervals, and no ranking. It includes typed decisions for the classroom fallback. Scoring uses the formula under Goals, with a private verdict on the objective. On the mapping path, it also shows the map from a static file generated from the frozen engine, with a button to rerun one cell. `src/ui/start.ts` holds the code box and its separate messages.
+*   **Proposed Changes**: Commit, predict, reveal and retry with a new plan figure, with the values in "Decision game", including the predicted miss, the free rerun, the guard rail panel, the same size sentence and the attempt strip. Lesson text follows "Lesson text" under "Decision game", with one state for each half of the lesson and a void state. In the finished game, the player reaches it after CONWIP hand play and the watched run of push, so they have seen both options. Before hand play exists, the game opens directly, and the Nov 18 check runs that way. The comparison shows output, floor WIP and customer wait against baselines with intervals, and no ranking. It includes typed decisions for the classroom fallback. Scoring uses the formula under Goals, with a private verdict on the objective. On the mapping path, it also shows the map from a static file generated from the frozen engine, with a button to rerun one cell. `src/ui/start.ts` holds the code box and its separate messages.
 
 ##### 24. `src/transport/simulatedGroups.ts`, `src/ui/adminView.ts`, `src/ui/adminDemo.ts` (Create)
 
@@ -1109,9 +1147,9 @@ These go in `CLAUDE.md` and at the top of every agent brief:
     1.  **Concept:** the road picture. Push sets a pace and a cap sets a count. The two course laws.
     2.  **App:** hand play, the decision game and its reveal, experiments, the test tab and rooms.
     3.  **How the model represents it:** the plant, the round and hand off, the metrics and their boundaries, hidden capacity, and what is left out.
-    4.  **Correctness:** hand traces, course closed forms, the exact chains and separate simulator, Little's Law, and what looked wrong (mapping section 7). Arithmetic is named as arithmetic.
-    5.  **Experiments:** the recorded claim and its failure, shown as a result and not hidden. Why 0.78, 1.19 and 1.69 are not evidence. The map's regions. Tests A and B, with their outcomes.
-    6.  **What they teach:** the lesson, worded by the outcome table in `docs/guard_rail_tests.md`. Until the tests pass, the deck says "exploratory". Most of the push side is arithmetic, and the deck says so.
+    4.  **Correctness:** course closed forms, the exact chains and separate simulator, Little's Law, and what looked wrong (mapping section 7). Arithmetic is named as arithmetic. Hand traces join this list only after Sagar has checked them himself, and his hand check of the first 8 rounds is still owed.
+    5.  **Experiments:** the recorded claim and its failure, shown as a result and not hidden. Why 0.78, 1.19 and 1.69 are not evidence. The map's regions. Tests A and B, with their outcomes. A robustness row from `e2b_capacity_error`.
+    6.  **What they teach:** the lesson, worded by the outcome table in `docs/guard_rail_tests.md`, around output 0.75 and when orders exceed capacity, with the approval form named. Until the tests pass, the deck says "exploratory". Most of the push side is arithmetic, and the deck says so.
     7.  **Managerial insights:** the insights in "Managerial insights", each as a decision, its condition and its cost, with its label.
 
 #### Tests across all stages
@@ -1174,7 +1212,7 @@ These go in `CLAUDE.md` and at the top of every agent brief:
 *   **Unit Tests**: `npm test`, covering core, methods and oracle checks.
 *   **Static Analysis & Linting**: `npm run lint`, with `dependency-cruiser` enforcing the import rule above, and a lint rule banning `Math.random`, `Date` and `Math.log` in `src/core` and `src/methods`.
 *   **Test Coverage Requirement**: 90% branch coverage of `src/core` and `src/methods`, and every rule firing in a test. Coverage is not used elsewhere as evidence of correctness.
-*   **E2E/Integration**: `npm run test:e2e` and `npm run test:api` through `vercel dev` with the development database. `npm run test:load -- --confirm` is run once, by hand, on a preview deployment.
+*   **E2E/Integration**: `npm run test:e2e` against `vite preview`, and `npm run test:api` on the local harness in `tests/helpers/api_harness.ts`, with no server, account or network. `npm run test:load -- --confirm` is run once, by hand, on a preview deployment.
 *   **Plug in test**: adding `oneCard.ts` changes only the new module, its fixtures, one line in `src/methods/index.ts` and its rows in `docs/rule_table.md`, shown by a git diff.
 *   **Human checks that no agent can do**:
     *   Sagar checks the first 8 rounds of each method by hand and can explain the lesson without notes.
