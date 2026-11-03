@@ -284,6 +284,18 @@ describe("share links", () => {
   it.each(["", "#", "#s=", "#s=!!!", "#s=AAAA", "#x=abc"])("refuse junk without throwing: %s", async (junk) => {
     expect((await decodeScenario(junk)).ok).toBe(false);
   });
+  it("refuse anything after the compressed stream, which the review found was accepted", async () => {
+    const link = await encodeScenario(cap());
+    expect((await decodeScenario(link)).ok).toBe(true);
+    expect(await decodeScenario(`${link}AAAA`)).toEqual({ ok: false, errors: ["the link is not readable"] });
+    expect(await decodeScenario(link.slice(0, -2))).toEqual({ ok: false, errors: ["the link is not readable"] });
+  });
+  it("always check params, with no options passed", async () => {
+    const pushTwo = await encodeScenario(rate({ params: { onArrival: 2, releaseRatePpm: 0 } }));
+    expect(await decodeScenario(pushTwo)).toEqual({ ok: false, errors: ["params.onArrival must be 0 to 1"] });
+    const unknown = await encodeReplay({ scenario: baseScenario({ method: "nosuch", params: {} }), log: [] });
+    expect(await decodeReplay(unknown)).toEqual({ ok: false, errors: ["method nosuch is not in the method list"] });
+  });
   it("refuse a link that expands past the limit", async () => {
     const link = await encodeReplay({ scenario: cap(), log: new Array(3_000_000).fill(0) as never[] });
     expect(await decodeReplay(link)).toEqual({ ok: false, errors: ["the link holds too much data"] });
