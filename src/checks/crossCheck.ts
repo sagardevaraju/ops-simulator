@@ -152,11 +152,11 @@ export function crossCheckCases(outcome: CrossCheckOutcome): CaseResult[] {
 
 export const crossCheck: Check = {
   id: "cross-check",
-  group: "Independent model",
+  group: "Python gate model",
   title: "The engine against the recorded gate results, on 5 cells chosen before any run",
-  evidence: "independent Python model",
+  evidence: "Python gate model, which the TypeScript was built to match, so shared errors cannot show",
   tier: "slow",
-  checkedBySagar: null,
-  note: `${choice.rule} Recorded at commit ${recorded.commit}.`,
+  checkedBySagar: false,
+  note: `${choice.rule} Recorded at commit ${recorded.commit}. The TypeScript was built to match the gate model, so this shows the two agree and the record reproduces, not that either is right. The independent checks are the chains derived by hand.`,
   run: () => crossCheckCases(runCrossCheck()),
 };

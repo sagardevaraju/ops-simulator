@@ -149,7 +149,7 @@ export const courseSimulation: Check = {
   id: "course-simulation",
   group: "Course figures",
   title: "The engine agrees with exact chains on the course's five station line",
-  evidence: "simulation against exact chains derived by hand",
+  evidence: "simulation against exact chains derived by hand, independent of both models",
   tier: "slow",
   checkedBySagar: null,
   note:

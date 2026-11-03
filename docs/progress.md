@@ -83,3 +83,9 @@ The sweeps ran under the approved hash. RT1 and RT2 fail, so the single claim is
 1.  Fix the five majors in the recorded tests if Sagar agrees, then bring them for his approval.
 2.  After his approval, commit it, run the sweeps, and bring the results for his go or no go.
 3.  Interface and server feature work waits for that.
+
+## 2026-11-03, `build/foundation`, items 11, 13 and 14
+
+*   **Every named setting in `src/experiments/settings.ts` uses the record's seed 20261110,** so it reproduces its recorded twin digit for digit. That seed runs about 2 standard errors low on CONWIP output in two cells, cap 10 literal and cap 8 none (mapping section 7), and item 42's cross check saw the same at cap 10 literal. A deck number from a named setting carries that luck.
+*   **The course check** at 200,000 rounds runs only through `runBatch`, never as a scenario or a share link.
+*   **Levels have three states:** growing, settled, or not yet settled. Only a settled level is shown as a figure.

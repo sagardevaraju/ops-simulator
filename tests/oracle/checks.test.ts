@@ -18,12 +18,12 @@ describe("fast checks", () => {
     expect(result.pass).toBe(true);
   });
   it("traces and hand lists say Sagar has not checked them", () => {
-    for (const id of ["hand-traces", "long-traces", "hashes"]) expect(CHECKS.find((c) => c.id === id)!.checkedBySagar).toBe(false);
+    for (const id of ["hand-traces", "long-traces", "hashes", "live-gate", "cross-check"]) expect(CHECKS.find((c) => c.id === id)!.checkedBySagar, id).toBe(false);
   });
   it("the tab adapter groups plain results and carries the golden hashes", () => {
     const data = toTestTabData(runChecks("fast"));
     expect(data.summary.pass).toBe(true);
-    expect(data.groups.map((g) => g.group)).toEqual(["Conservation", "Course laws", "Hand traces", "Course figures", "Seeds and plant", "Replay hashes", "Independent model"]);
+    expect(data.groups.map((g) => g.group)).toEqual(["Conservation", "Course laws", "Hand traces", "Course figures", "Seeds and plant", "Replay hashes", "Python gate model"]);
     expect(data.summary.results.map((r) => r.id)).not.toContain("best-case");
     expect(data.groups.flatMap((g) => g.rows).every((row) => row.failing.length === 0)).toBe(true);
     expect(data.groups.find((g) => g.group === "Hand traces")!.rows.every((row) => row.awaitingSagar)).toBe(true);

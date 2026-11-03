@@ -62,10 +62,13 @@ export const longTraces: Check = {
   checkedBySagar: false,
   note: `The full board each round, 1 to 9 cards. ${LEGEND}`,
   run(): CaseResult[] {
-    return long.traces.map((trace) => {
+    const cases: CaseResult[] = long.traces.map((trace) => {
       const diff = firstDifference(trace.handOff, trace.cards, trace.rows);
-      return { name: trace.name, expected: "300 boards equal", actual: diff ?? "every board matches", pass: diff === null && !trace.checkedBySagar };
+      return { name: trace.name, expected: "300 boards equal", actual: diff ?? "every board matches", pass: diff === null };
     });
+    const claimed = long.checkedBySagar || long.traces.some((t) => t.checkedBySagar);
+    cases.push({ name: "no trace claims Sagar's check, in the file or any trace", expected: "checkedBySagar false", actual: String(claimed), pass: !claimed });
+    return cases;
   },
 };
 
@@ -96,12 +99,12 @@ function gateSettings(cell: GateCell): RunSettings {
 
 export const liveGate: Check = {
   id: "live-gate",
-  group: "Independent model",
+  group: "Python gate model",
   title: "Round by round, the same arrivals, releases and shipments as probe/gate_model.py",
-  evidence: "independent Python model",
+  evidence: "Python gate model, which the TypeScript was built to match, so shared errors cannot show",
   tier: "fast",
-  checkedBySagar: null,
-  note: "Twelve cells run on the live Python model with the same keyed plant values. None is a recorded test cell. A difference in any rule or plant value would show here exactly.",
+  checkedBySagar: false,
+  note: "Twelve cells run on the live Python model with the same keyed plant values. None is a recorded test cell. A difference between the two shows here exactly, but the TypeScript was written to match this model, so an error both share cannot show. The independent checks are the chains derived by hand, in the course figures and the Geo/Geo/1 oracle tests.",
   run(): CaseResult[] {
     return gate.cells.map((cell) => {
       const counts = { arrivals: new Array<number>(cell.horizon).fill(0), releases: new Array<number>(cell.horizon).fill(0), shipments: new Array<number>(cell.horizon).fill(0) };

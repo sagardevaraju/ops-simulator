@@ -55,18 +55,26 @@ export const littlesLaw: Check = {
   evidence: "course law",
   tier: "fast",
   checkedBySagar: null,
-  note: "Throughput times measured floor cycle time against floor WIP sampled each round, on runs where the floor settles. A check, never used to compute either side.",
+  note: "Throughput times measured floor cycle time against floor WIP sampled each round, and with an order stream, throughput times customer wait against open orders, the outside backlog plus the floor. On runs where both settle. A check, never used to compute either side.",
   run(): CaseResult[] {
     const cases = [
       { name: "CONWIP 4 cards, literal, p 0.8", module: conwip, run: runOf({ stations: line(3, 800_000), params: { cards: 4 } }) },
       { name: "CONWIP 9 cards, none, k 2", module: conwip, run: runOf({ handOff: "none", stations: line(3, 900_000, 2), params: { cards: 9 } }) },
       { name: "push 0.6, even, p 0.8, none", module: push, run: runOf({ handOff: "none", stations: line(3, 800_000), params: { onArrival: 0, releaseRatePpm: 600_000 } }) },
       { name: "release on arrival, random orders 0.6, literal", module: push, run: runOf({ stations: line(3, 800_000), orders: { pattern: "random", ratePpm: 600_000 }, params: { onArrival: 1, releaseRatePpm: 0 } }) },
+      // A cap of 3 ships at most 3 / 6.75 = 0.444 a round under literal at 0.8, so orders of 0.35 build a settled outside backlog.
+      { name: "CONWIP 3 cards, literal, random orders 0.35, with an outside backlog", module: conwip, run: runOf({ stations: line(3, 800_000), orders: { pattern: "random", ratePpm: 350_000 }, params: { cards: 3 } }) },
     ];
-    return cases.map(({ name, module, run }) => {
+    const out: CaseResult[] = [];
+    for (const { name, module, run } of cases) {
       const { metrics } = runGame(module, run, { horizon: 20_000, warmUp: 2_000 });
       const gap = Math.abs((metrics.littleWip ?? Number.NaN) - metrics.floorWip) / metrics.floorWip;
-      return { name, expected: `${fmt(metrics.floorWip)} within 1%`, actual: `${fmt(metrics.throughput)} x ${fmt(metrics.floorCycleTime)} = ${fmt(metrics.littleWip)}`, pass: gap < 0.01 };
-    });
+      out.push({ name: `${name}: floor`, expected: `${fmt(metrics.floorWip)} within 1%`, actual: `${fmt(metrics.throughput)} x ${fmt(metrics.floorCycleTime)} = ${fmt(metrics.littleWip)}`, pass: gap < 0.01 });
+      if (run.orders.pattern !== "none") {
+        const total = Math.abs((metrics.littleTotal ?? Number.NaN) - metrics.openOrders) / metrics.openOrders;
+        out.push({ name: `${name}: open orders, backlog ${fmt(metrics.backlog, 2)}`, expected: `${fmt(metrics.openOrders)} within 1%`, actual: `${fmt(metrics.throughput)} x ${fmt(metrics.customerWait)} = ${fmt(metrics.littleTotal)}`, pass: total < 0.01 && metrics.littleTotal !== null });
+      }
+    }
+    return out;
   },
 };

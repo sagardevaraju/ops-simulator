@@ -8,9 +8,9 @@ export type Evidence =
   | "limiting case, worked by hand"
   | "course law"
   | "course equation, arithmetic only"
-  | "simulation against exact chains derived by hand"
+  | "simulation against exact chains derived by hand, independent of both models"
   | "trace from the Python references, not yet checked by Sagar"
-  | "independent Python model"
+  | "Python gate model, which the TypeScript was built to match, so shared errors cannot show"
   | "plant spec check values"
   | "hash lists written by hand, not yet checked by Sagar"
   | "conservation";

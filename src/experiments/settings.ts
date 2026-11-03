@@ -39,7 +39,12 @@ export type NamedSetting = {
   cells: ExperimentCell[];
 };
 
-/** The gate's seed, so a named setting reproduces its recorded twin. See the cross check in src/checks. */
+/**
+ * The gate's seed, so a named setting reproduces its recorded twin. Every named setting uses it. The
+ * record runs about 2 standard errors low on CONWIP output on this seed, as the exact chains show in
+ * docs/mapping_outputs.md section 7 for cap 10 literal and cap 8 none, and the cross check found the
+ * same at cap 10 literal. So a deck number from a named setting carries that luck, and says so.
+ */
 export const RECORD_SEED = 20261110;
 const REPLICATIONS = 200;
 const HORIZON = 5_000;
