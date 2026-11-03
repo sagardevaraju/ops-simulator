@@ -286,4 +286,19 @@ Each is assumed under Sagar's instruction of 2026-10-31, as relayed. None is dec
 
 ## Results
 
-None. No cell has run.
+Run on 2026-11-03, commit 5d02856, files sha256 dab929fc78cd57f4, seed 731904265, 200 replications, complete records, no integrity failures. **Approval form: assumed under Sagar's instruction of 2026-10-31, not read by him.** The thresholds were set under a standing instruction and were not read by Sagar before the run. This is a test written after looking at data and run on a new seed. The full output is `probe/results/guard_rail_tests.json`.
+
+| Clause | Result | Numbers, literal and none |
+| --- | --- | --- |
+| Low side, output (cap output measured, rate output arithmetic) | **Replicated on a new seed**, around output 0.75 | A 10% or 20% cut in cards loses 0.12 and 0.14 of the output a same size cut in rate loses, literal. Under none 0.11. Bar at most 0.25 |
+| High side, floor WIP (rate WIP measured, cap WIP arithmetic, one curve with different step lengths) | **Replicated on a new seed**, around output 0.75 | One more card adds 1 job and 0.0065 of output literal, 0.0079 none. A 5% higher rate adds 12.5 and 12.4 jobs and 0.0365 of output. Share 0.080 and 0.081, bar at most 0.50 |
+| Condition further out, near output 0.62 | **The rail did not meet its bars further out**, as the doc expected | Low side 0.71 and 0.69, high side 1.81 and 2.17. So the margin is stated around output 0.75 only |
+| Flood (arithmetic, subtraction) | Not tested | |
+| Not a WIP saving (measured, lower bound of Test B) | **Failed its test** under hand off none | At equal output, cap over push floor WIP is 0.938 to 0.993 literal and 0.891 to 0.956 none. None falls below the 0.90 bound. The literal pass may not be claimed alone, since that would need its own test |
+| Same curve (measured, upper bound of Test B) | **Tested and met** under both hand off values | Reach 0.789 literal and 0.789 none, above 0.7617 |
+| Panel charts | Exploratory in every state | |
+
+**What this leaves.** The guard rail half of the lesson is replicated on a new seed, around output 0.75 and when orders exceed capacity. The second half, "not its WIP saving", failed its test, so it drops: at equal output a cap holds 1% to 11% less floor work than evenly paced push, depending on hand off and output. Because Test B as a whole is not met, the game may make no claim from Test B, while the deck may state both measured sizes.
+
+No rerun. Any later change is a new exploratory test, with both results reported.
+
