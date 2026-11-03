@@ -99,6 +99,9 @@ export function cellRunSettings(cell: ExperimentCell, seed: number, attempt: num
     handOff: cell.handOff,
     mode: "batch",
     params: cell.params,
+    // A named cell carries its rates as the gate rounded them, so no plan figure is derived here.
+    planCapacityPpm: cell.planCapacityPpm,
+    planErrorPpm: null,
   };
 }
 

@@ -30,6 +30,11 @@ export const LIMITS = {
   ppm: PPM,
   /** The top of push's release rate. Steady orders may pass 1 a round: 1.1 x a plan of 1.0 is 1.1. Inferred. */
   ratePpm: 2_000_000,
+  /** The plan form's planner's error, signed. The top is inferred: a plan figure half of capacity. */
+  planErrorLowPpm: -999_999,
+  planErrorHighPpm: 1_000_000,
+  /** Room play is hand play, so a room has three stations. */
+  roomStations: 3,
   /** Inferred, so a pasted link cannot carry an endless list. */
   breakdownWindows: 100,
   paramListLength: 12,
@@ -49,6 +54,7 @@ export const SCENARIO_FIELDS = [
   "decisionSeed",
   "stations",
   "breakdownWindows",
+  "capacityForm",
   "capacityError",
   "planCapacityPpm",
   "orders",

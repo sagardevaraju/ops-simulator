@@ -1,25 +1,27 @@
 /**
- * One versioned validator, in two parts, item 11 of the design.
+ * One versioned validator, in two parts, item 11 of the design. This file is the shared part: shape
+ * and limits, importable by the server, with no engine run and no method code. The browser only
+ * warnings are in src/core/scenarioWarnings.ts.
  *
- * Shared with the server: validateScenario, shape and limits, with no engine run. The server may not
- * reach src/methods, so the method list is an argument. With no list, a method id is checked as text
- * and params against general limits. The browser passes the list and gets the module's ParamSpec too.
- *
- * Browser only: scenarioWarnings, which warns and never refuses.
+ * The server may not reach src/methods, so the method list is an argument. With no list, a method id
+ * is checked as text and params against general limits. The browser passes the list and gets each
+ * module's ParamSpec checked too.
  */
-import { runGame } from "./engine";
-import { stationCapacity } from "./metrics";
-import { PPM, runSettings } from "./plant";
+import { planCapacityPpm, PPM } from "./plant";
 import { CURRENT_VERSIONS, LIMITS, SCENARIO_FIELDS, SCENARIO_SCHEMA } from "./scenario";
-import { isGrowing, meanSe } from "./stats";
-import type { Module, Scenario, ValidationResult, Versions } from "./types";
+import type { Module, Scenario, StationSettings, ValidationResult, Versions } from "./types";
 
 type Bag = Record<string, unknown>;
 
 /** What the validator reads from a module, as plain data. */
 export type MethodEntry = Pick<Module, "id" | "params" | "supports">;
 
-export type ValidateOptions = { methods?: readonly MethodEntry[]; versions?: Versions };
+export type ValidateOptions = {
+  methods?: readonly MethodEntry[];
+  versions?: Versions;
+  /** A room's scenario, which is hand play for a group, so exactly 3 stations. */
+  room?: boolean;
+};
 
 function isBag(value: unknown): value is Bag {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -27,6 +29,10 @@ function isBag(value: unknown): value is Bag {
 
 function isWhole(value: unknown, low: number, high: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= low && value <= high;
+}
+
+function isBetween(value: unknown, low: number, high: number): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= low && value <= high;
 }
 
 function unknownKeys(bag: Bag, allowed: readonly string[], where: string): string[] {
@@ -44,6 +50,15 @@ function versionProblems(raw: Bag, expected: Versions): string[] {
     ...unknownKeys(versions, names, "versions"),
     ...names.filter((name) => versions[name] !== expected[name]).map((name) => `versions.${name} must be ${expected[name]}`),
   ];
+}
+
+/** Rows that passed their own checks, for the checks that need whole stations. */
+function goodStations(raw: Bag): StationSettings[] | null {
+  if (!Array.isArray(raw.stations) || raw.stations.length !== raw.lineLength) return null;
+  const rows = raw.stations as unknown[];
+  return rows.every((row) => isBag(row) && isWhole(row.successPpm, 0, LIMITS.ppm) && isWhole(row.k, 1, LIMITS.stationK))
+    ? (rows as StationSettings[])
+    : null;
 }
 
 function stationProblems(raw: Bag, line: number): string[] {
@@ -85,55 +100,80 @@ function windowProblems(raw: Bag, line: number): string[] {
   return out;
 }
 
-/**
- * Hidden capacity, kept apart since its form is changing. The k rule belongs to the success chance
- * form in src/core/plant.ts, where the hidden figure sets successPpm. Remove it when the plan form
- * lands there, since the plant then stays fixed and only the planner's figure moves.
- */
-function capacityErrorProblems(raw: Bag): string[] {
-  const error = raw.capacityError;
-  if (error === null) return [];
-  if (!isBag(error)) return ["capacityError must be null or an object"];
-  const out = unknownKeys(error, ["lowPpm", "highPpm"], "capacityError");
-  if (!isWhole(error.lowPpm, 0, LIMITS.ppm)) out.push(`capacityError.lowPpm must be 0 to ${LIMITS.ppm}`);
-  if (!isWhole(error.highPpm, 0, LIMITS.ppm)) out.push(`capacityError.highPpm must be 0 to ${LIMITS.ppm}`);
-  if (out.length > 0) return out;
-  const low = error.lowPpm as number;
-  const high = error.highPpm as number;
-  if (low > high) out.push("capacityError.lowPpm must not be above highPpm");
-  if (Array.isArray(raw.stations)) {
-    for (const row of raw.stations as unknown[]) {
-      if (isBag(row) && typeof row.k === "number" && high * row.k > LIMITS.ppm) {
-        out.push(`capacityError.highPpm x k must not pass ${LIMITS.ppm}`);
-        break;
-      }
-    }
-  }
+function orderProblems(raw: Bag): string[] {
+  const orders = raw.orders;
+  if (!isBag(orders)) return ["orders must be an object"];
+  const out = unknownKeys(orders, ["pattern", "ratePpm", "loadAtPlanPpm"], "orders");
+  if (orders.pattern !== "none" && orders.pattern !== "steady" && orders.pattern !== "random") out.push("orders.pattern must be none, steady or random");
+  const top = orders.pattern === "random" ? LIMITS.ppm : LIMITS.ratePpm;
+  if (!isWhole(orders.ratePpm, 0, top)) out.push(`orders.ratePpm must be 0 to ${top}`);
+  if (orders.loadAtPlanPpm !== undefined && !isWhole(orders.loadAtPlanPpm, 0, LIMITS.ratePpm)) out.push(`orders.loadAtPlanPpm must be 0 to ${LIMITS.ratePpm}`);
   return out;
 }
 
-/** The decision event, kept apart since its parts are gate outputs. Only the objective has a settled shape. */
+/** The plan figure an attempt can get, at each end of the error range. */
+export type PlanRange = { lowPlanPpm: number; highPlanPpm: number };
+
+/**
+ * Hidden capacity, docs/plant_spec.md, kept in this one function. Plan form: a signed planner's
+ * error, at least minus 999,999, and the plan figure is largest at the low end. Success form: the
+ * hidden line capacity itself, which sets every station, so it times k may not pass 1,000,000.
+ * Either way, over the whole range, the attempt's order rate must be exact in whole numbers, and a
+ * random order chance may not pass 1,000,000. Those are the engine's refusals, found here before any
+ * attempt instead of when one starts.
+ */
+function capacityErrorProblems(raw: Bag): string[] {
+  const out: string[] = [];
+  const form = raw.capacityForm ?? "plan";
+  if (form !== "plan" && form !== "success") return ["capacityForm must be plan or success"];
+  const error = raw.capacityError;
+  if (error === null) return out;
+  if (!isBag(error)) return ["capacityError must be null or an object"];
+  out.push(...unknownKeys(error, ["lowPpm", "highPpm"], "capacityError"));
+  const [low, high] = form === "plan" ? [LIMITS.planErrorLowPpm, LIMITS.planErrorHighPpm] : [0, LIMITS.ppm];
+  if (!isWhole(error.lowPpm, low, high)) out.push(`capacityError.lowPpm must be ${low} to ${high}`);
+  if (!isWhole(error.highPpm, low, high)) out.push(`capacityError.highPpm must be ${low} to ${high}`);
+  if (out.length > 0) return out;
+  const lowPpm = error.lowPpm as number;
+  const highPpm = error.highPpm as number;
+  if (lowPpm > highPpm) return ["capacityError.lowPpm must not be above highPpm"];
+
+  const stations = goodStations(raw);
+  if (form === "success" && stations && stations.some((row) => highPpm * row.k > LIMITS.ppm)) {
+    out.push(`capacityError.highPpm x k must not pass ${LIMITS.ppm}`);
+  }
+  const orders = isBag(raw.orders) ? raw.orders : null;
+  if (!orders || orders.pattern === "none" || (orders.pattern !== "steady" && orders.pattern !== "random")) return out;
+  const load = orders.loadAtPlanPpm;
+  if (load === undefined) return [...out, "orders.loadAtPlanPpm is required with a capacity error and an order stream"];
+  if (!isWhole(load, 0, LIMITS.ratePpm)) return out;
+
+  let planTop: number | null = null;
+  if (form === "success") planTop = isWhole(raw.planCapacityPpm, 0, LIMITS.ppm) ? raw.planCapacityPpm : null;
+  else if (stations) planTop = planCapacityPpm(stations, lowPpm);
+  if (planTop === null) return out;
+  const product = load * planTop;
+  if (!Number.isSafeInteger(product)) return [...out, "capacityError's low end makes the order rate pass exact whole numbers"];
+  const rate = (product - (product % PPM)) / PPM;
+  const top = orders.pattern === "random" ? LIMITS.ppm : LIMITS.ratePpm;
+  if (rate > top) out.push(`at capacityError's low end the order rate is ${rate}, above ${top}`);
+  return out;
+}
+
+/** The decision event. Only the objective and the settle bound have a settled shape. */
 function decisionProblems(raw: Bag): string[] {
   const decision = raw.decision;
   if (decision === null) return [];
   if (!isBag(decision)) return ["decision must be null or an object"];
-  const out = unknownKeys(decision, ["menu", "objective", "predicted", "baselines", "timeBudget"], "decision");
+  const out = unknownKeys(decision, ["menu", "objective", "settleGrowthMax", "predicted", "baselines", "timeBudget"], "decision");
   if (JSON.stringify(decision).length > LIMITS.decisionJsonLength) out.push(`decision must fit in ${LIMITS.decisionJsonLength} characters`);
+  if (!isBetween(decision.settleGrowthMax, 0, 1)) out.push("decision.settleGrowthMax must be 0 to 1 jobs a round");
   const objective = decision.objective;
   if (!isBag(objective)) return [...out, "decision.objective must be an object"];
-  out.push(...unknownKeys(objective, ["floorWipLimit", "outputShareMinPpm"], "decision.objective"));
+  out.push(...unknownKeys(objective, ["floorWipLimit", "outputShareMin", "backlogGrowthMax"], "decision.objective"));
   if (!isWhole(objective.floorWipLimit, 0, LIMITS.horizon)) out.push(`decision.objective.floorWipLimit must be 0 to ${LIMITS.horizon}`);
-  if (!isWhole(objective.outputShareMinPpm, 0, LIMITS.ppm)) out.push(`decision.objective.outputShareMinPpm must be 0 to ${LIMITS.ppm}`);
-  return out;
-}
-
-function orderProblems(raw: Bag): string[] {
-  const orders = raw.orders;
-  if (!isBag(orders)) return ["orders must be an object"];
-  const out = unknownKeys(orders, ["pattern", "ratePpm"], "orders");
-  if (orders.pattern !== "none" && orders.pattern !== "steady" && orders.pattern !== "random") out.push("orders.pattern must be none, steady or random");
-  const top = orders.pattern === "random" ? LIMITS.ppm : LIMITS.ratePpm;
-  if (!isWhole(orders.ratePpm, 0, top)) out.push(`orders.ratePpm must be 0 to ${top}`);
+  if (!isBetween(objective.outputShareMin, 0, 1)) out.push("decision.objective.outputShareMin must be 0 to 1");
+  if (!isBetween(objective.backlogGrowthMax, 0, 1)) out.push("decision.objective.backlogGrowthMax must be 0 to 1 jobs a round");
   return out;
 }
 
@@ -160,9 +200,10 @@ function generalParamProblems(raw: Bag): string[] {
 }
 
 /** Hand play always has three stations, literal hand off, k = 1 and the slide's card counts. */
-function handPlayProblems(raw: Bag): string[] {
-  if (raw.mode !== "slide") return [];
+function handPlayProblems(raw: Bag, room: boolean): string[] {
   const out: string[] = [];
+  if (room && raw.lineLength !== LIMITS.roomStations) out.push(`a room has exactly ${LIMITS.roomStations} stations`);
+  if (raw.mode !== "slide") return out;
   if (raw.lineLength !== 3) out.push("hand play has exactly 3 stations");
   if (raw.handOff !== "literal") out.push("hand play is always literal");
   if (Array.isArray(raw.stations) && raw.stations.some((row: unknown) => isBag(row) && row.k !== 1)) out.push("hand play uses k = 1");
@@ -212,7 +253,7 @@ export function validateScenario(raw: unknown, options: ValidateOptions = {}): V
   if (!isWhole(raw.handPlaySeed, 0, LIMITS.seed)) errors.push(`handPlaySeed must be 0 to ${LIMITS.seed}`);
   if (!isWhole(raw.decisionSeed, 0, LIMITS.seed)) errors.push(`decisionSeed must be 0 to ${LIMITS.seed}`);
   if (lineOk) errors.push(...stationProblems(raw, raw.lineLength as number), ...windowProblems(raw, raw.lineLength as number));
-  errors.push(...capacityErrorProblems(raw), ...orderProblems(raw), ...generalParamProblems(raw), ...handPlayProblems(raw), ...decisionProblems(raw));
+  errors.push(...orderProblems(raw), ...capacityErrorProblems(raw), ...generalParamProblems(raw), ...handPlayProblems(raw, options.room ?? false), ...decisionProblems(raw));
   if (!isWhole(raw.planCapacityPpm, 0, LIMITS.ppm)) errors.push(`planCapacityPpm must be 0 to ${LIMITS.ppm}`);
   if (raw.releasePacing !== "even" && raw.releasePacing !== "random") errors.push("releasePacing must be even or random");
 
@@ -226,84 +267,12 @@ export function validateScenario(raw: unknown, options: ValidateOptions = {}): V
   return errors.length > 0 ? { ok: false, errors } : { ok: true, warnings: [] };
 }
 
-/** The same check as a type guard, for the server's route. */
-export function scenarioIsValid(raw: unknown): raw is Scenario {
-  return validateScenario(raw).ok;
+/** The same check as a type guard, for the server, which replaces its scenarioIsValid stand in with it. */
+export function scenarioIsValid(raw: unknown, options: ValidateOptions = {}): raw is Scenario {
+  return validateScenario(raw, options).ok;
 }
 
-// Browser only from here on.
-
-export type ScenarioWarning = {
-  code: "utilization_at_or_above_100" | "tight_cap_output" | "tight_cap_backlog";
-  text: string;
-  /** The figure behind the warning: load, share of the ceiling, or growth per round. */
-  value: number;
-};
-
-/** Order rate over the lowest station capacity with downtime, or for push with no orders the release rate. */
-export function plannedLoad(scenario: Scenario): number | null {
-  const capacity = Math.min(...scenario.stations.map(stationCapacity));
-  let rate: number | null = null;
-  if (scenario.orders.pattern !== "none") rate = scenario.orders.ratePpm / PPM;
-  else if (typeof scenario.params.releaseRatePpm === "number" && scenario.params.onArrival !== 1) rate = scenario.params.releaseRatePpm / PPM;
-  if (rate === null) return null;
-  if (capacity > 0) return rate / capacity;
-  return rate > 0 ? Infinity : 0;
-}
-
-const DRY_RUN = { replications: 5, horizon: 2_000, warmUpShare: 5, outputShare: 0.9 };
-
-/**
- * A short seeded run at the stated plant. It never reads hidden capacity, so a warning cannot leak
- * a hidden figure. The 90% is RT1's output figure, and the run's size is a judgment.
- */
-function tightCapWarnings(scenario: Scenario, module: Module, load: number | null): ScenarioWarning[] {
-  if (scenario.mode !== "batch" || !module.params.some((spec) => spec.unit === "cards")) return [];
-  const capacity = Math.min(...scenario.stations.map(stationCapacity));
-  if (capacity <= 0) return [];
-  const horizon = Math.min(scenario.horizon, DRY_RUN.horizon);
-  const warmUp = Math.min(scenario.warmUp, Math.floor(horizon / DRY_RUN.warmUpShare));
-  const plain: Scenario = { ...scenario, capacityError: null };
-  const output: number[] = [];
-  const growth: number[] = [];
-  for (let replication = 0; replication < DRY_RUN.replications; replication++) {
-    const settings = runSettings(plain, { seed: scenario.decisionSeed, attempt: 0, replication });
-    const { metrics } = runGame(module, settings, { horizon, warmUp });
-    output.push(metrics.throughput);
-    growth.push(metrics.backlogGrowth);
-  }
-  const out: ScenarioWarning[] = [];
-  const hasOrders = scenario.orders.pattern !== "none";
-  const ceiling = hasOrders ? Math.min(scenario.orders.ratePpm / PPM, capacity) : capacity;
-  const share = ceiling > 0 ? meanSe(output).mean / ceiling : 1;
-  if (share < DRY_RUN.outputShare) {
-    out.push({
-      code: "tight_cap_output",
-      text: `In a short trial run this cap ships ${Math.round(share * 100)}% of what the line could ship. The cap may be too tight.`,
-      value: share,
-    });
-  }
-  const backlog = meanSe(growth);
-  if (hasOrders && load !== null && load < 1 && isGrowing(backlog)) {
-    out.push({
-      code: "tight_cap_backlog",
-      text: `Orders are below capacity, but in a short trial run the cap lets the outside backlog grow by ${backlog.mean.toFixed(3)} jobs a round.`,
-      value: backlog.mean,
-    });
-  }
-  return out;
-}
-
-/** Warnings only. Call it on a scenario that validateScenario has accepted. */
-export function scenarioWarnings(scenario: Scenario, module: Module): ScenarioWarning[] {
-  const out: ScenarioWarning[] = [];
-  const load = plannedLoad(scenario);
-  if (load !== null && load >= 1) {
-    out.push({
-      code: "utilization_at_or_above_100",
-      text: `Utilization is ${Number.isFinite(load) ? `${(load * 100).toFixed(1)}%` : "without limit, since capacity is 0"}, with downtime included in capacity. A queue will keep growing.`,
-      value: load,
-    });
-  }
-  return [...out, ...tightCapWarnings(scenario, module, load)];
+/** A room's scenario, for the server's session route. */
+export function roomScenarioIsValid(raw: unknown): raw is Scenario {
+  return validateScenario(raw, { room: true }).ok;
 }

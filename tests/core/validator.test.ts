@@ -1,7 +1,8 @@
 /** Validator cases and share link round trips, item 40. Expected values come from docs/data_model.md. */
 import { describe, expect, it } from "vitest";
 import { baseScenario, CURRENT_VERSIONS, plainStation } from "../../src/core/scenario";
-import { plannedLoad, scenarioIsValid, scenarioWarnings, validateScenario } from "../../src/core/validator";
+import { plannedLoad, scenarioWarnings } from "../../src/core/scenarioWarnings";
+import { roomScenarioIsValid, scenarioIsValid, validateScenario } from "../../src/core/validator";
 import type { Scenario } from "../../src/core/types";
 import { conwip, METHODS, push } from "../../src/methods";
 import { decodeReplay, decodeScenario, encodeReplay, encodeScenario, shareLinksSupported } from "../../src/ui/shareLink";
@@ -11,6 +12,14 @@ const rate = (over: Partial<Scenario> = {}) => baseScenario({ method: "push", pa
 const errorsOf = (raw: unknown) => {
   const result = validateScenario(raw, { methods: METHODS });
   return result.ok ? [] : result.errors;
+};
+const decision = {
+  menu: 0,
+  objective: { floorWipLimit: 12, outputShareMin: 0.9, backlogGrowthMax: 0.005 },
+  settleGrowthMax: 0.005,
+  predicted: 0,
+  baselines: 0,
+  timeBudget: 0,
 };
 const codes = (scenario: Scenario, module = conwip) => scenarioWarnings(scenario, module).map((w) => w.code);
 
@@ -49,12 +58,13 @@ describe("the shared part refuses", () => {
     ["a long label", { label: "x".repeat(61) }],
     ["an unknown method", { method: "mystery" }],
     ["low capacity error above high", { capacityError: { lowPpm: 900_000, highPpm: 800_000 } }],
-    ["the old customer wait target", { decision: { menu: 0, objective: { floorWipLimit: 15, customerWaitTarget: 9 } as never, predicted: 0, baselines: 0, timeBudget: 0 } }],
+    ["the old customer wait target", { decision: { ...decision, objective: { floorWipLimit: 12, customerWaitTarget: 9 } as never } }],
+    ["an output share above 1", { decision: { ...decision, objective: { ...decision.objective, outputShareMin: 90 } } }],
+    ["no settle bound", { decision: { ...decision, settleGrowthMax: undefined as never } }],
   ])("%s", (_name, over) => {
     expect(errorsOf(cap(over)).length).toBeGreaterThan(0);
   });
   it("accepts the design's objective and steady orders of 1.1 a round, which the decision game needs at a plan of 1.0", () => {
-    const decision = { menu: 0, objective: { floorWipLimit: 15, outputShareMinPpm: 900_000 }, predicted: 0, baselines: 0, timeBudget: 0 };
     expect(errorsOf(cap({ decision, orders: { pattern: "steady", ratePpm: 1_100_000 } }))).toEqual([]);
   });
   it("a version mismatch, a wrong schema and unknown fields", () => {
@@ -73,6 +83,53 @@ describe("the shared part refuses", () => {
   });
   it("wrong types inside do not throw", () => {
     for (const key of Object.keys(cap())) expect(validateScenario({ ...cap(), [key]: 3.5 }).ok).toBe(false);
+  });
+});
+
+describe("hidden capacity, plan form by default", () => {
+  const game = (over: Partial<Scenario> = {}) =>
+    cap({ capacityError: { lowPpm: -200_000, highPpm: 200_000 }, orders: { pattern: "steady", ratePpm: 0, loadAtPlanPpm: 1_100_000 }, ...over });
+  it("accepts the decision game's range, minus 20% to plus 20%, and refuses the range turned round", () => {
+    expect(errorsOf(game())).toEqual([]);
+    expect(errorsOf(game({ capacityError: { lowPpm: 200_000, highPpm: -200_000 } }))).toEqual(["capacityError.lowPpm must not be above highPpm"]);
+  });
+  it("allows minus 999,999 and refuses minus 1,000,000, which leaves no plan figure", () => {
+    expect(errorsOf(game({ capacityError: { lowPpm: -999_999, highPpm: 0 }, orders: { pattern: "steady", ratePpm: 0, loadAtPlanPpm: 1 } }))).toEqual([]);
+    expect(errorsOf(game({ capacityError: { lowPpm: -1_000_000, highPpm: 0 } }))).toContain("capacityError.lowPpm must be -999999 to 1000000");
+  });
+  it("requires loadAtPlanPpm with an order stream, and not without one", () => {
+    expect(errorsOf(game({ orders: { pattern: "steady", ratePpm: 0 } }))).toEqual(["orders.loadAtPlanPpm is required with a capacity error and an order stream"]);
+    expect(errorsOf(game({ orders: { pattern: "none", ratePpm: 0 } }))).toEqual([]);
+  });
+  it("refuses a random order chance above 1,000,000 anywhere in the range. By hand: at minus 25%, plan is 800,000 / 0.75 = 1,066,666", () => {
+    const random = (lowPpm: number) => game({ capacityError: { lowPpm, highPpm: 0 }, orders: { pattern: "random", ratePpm: 0, loadAtPlanPpm: 1_000_000 } });
+    expect(errorsOf(random(-200_000))).toEqual([]);
+    expect(errorsOf(random(-250_000))).toEqual(["at capacityError's low end the order rate is 1066666, above 1000000"]);
+  });
+  it("refuses a product past 2^53. By hand: at minus 999,999 the plan figure is 800,000,000,000, and 2,000,000 times that is 1.6e18", () => {
+    const huge = game({ capacityError: { lowPpm: -999_999, highPpm: 0 }, orders: { pattern: "steady", ratePpm: 0, loadAtPlanPpm: 2_000_000 } });
+    expect(errorsOf(huge)).toEqual(["capacityError's low end makes the order rate pass exact whole numbers"]);
+  });
+  it("the success form keeps its old limits: 0 to 1,000,000, and times k at most 1,000,000", () => {
+    expect(errorsOf(game({ capacityForm: "success", capacityError: { lowPpm: 640_000, highPpm: 960_000 } }))).toEqual([]);
+    expect(errorsOf(game({ capacityForm: "success", capacityError: { lowPpm: -1, highPpm: 960_000 } })).length).toBe(1);
+    const k2 = [plainStation(800_000, 2), plainStation(800_000), plainStation(800_000)];
+    expect(errorsOf(game({ capacityForm: "success", stations: k2, capacityError: { lowPpm: 400_000, highPpm: 600_000 } }))).toEqual([
+      "capacityError.highPpm x k must not pass 1000000",
+    ]);
+  });
+  it("refuses an unknown form", () => {
+    expect(errorsOf(game({ capacityForm: "other" as never }))).toContain("capacityForm must be plan or success");
+  });
+});
+
+describe("rooms", () => {
+  it("refuse anything but exactly 3 stations, and the server's guard agrees", () => {
+    const five = cap({ lineLength: 5, stations: Array.from({ length: 5 }, () => plainStation(800_000)) });
+    expect(validateScenario(five, { room: true })).toEqual({ ok: false, errors: ["a room has exactly 3 stations"] });
+    expect(roomScenarioIsValid(five)).toBe(false);
+    expect(roomScenarioIsValid(cap())).toBe(true);
+    expect(scenarioIsValid(five)).toBe(true);
   });
 });
 
@@ -106,10 +163,18 @@ describe("the browser part warns", () => {
     expect(codes(cap({ params: { cards: 40 }, orders: { pattern: "steady", ratePpm: 400_000 } }))).toEqual([]);
     expect(codes(rate(), push)).toEqual([]);
   });
-  it("the dry run is seeded, and it ignores a hidden capacity figure", () => {
+  it("the dry run is seeded, and with a capacity error it runs the planner exactly right, never a hidden draw", () => {
     const scenario = cap({ params: { cards: 3 }, decisionSeed: 42 });
     expect(scenarioWarnings(scenario, conwip)).toEqual(scenarioWarnings(scenario, conwip));
-    expect(scenarioWarnings({ ...scenario, capacityError: { lowPpm: 100_000, highPpm: 100_000 } }, conwip)).toEqual(scenarioWarnings(scenario, conwip));
+    const hidden = (lowPpm: number, highPpm: number) =>
+      scenarioWarnings({ ...scenario, capacityError: { lowPpm, highPpm }, orders: { pattern: "steady", ratePpm: 0, loadAtPlanPpm: 500_000 } }, conwip).filter((w) => w.code !== "utilization_at_or_above_100");
+    const stated = scenarioWarnings({ ...scenario, orders: { pattern: "steady", ratePpm: 400_000 } }, conwip);
+    expect(hidden(-100_000, 100_000)).toEqual(stated);
+    expect(hidden(150_000, 150_000)).toEqual(stated);
+  });
+  it("under the plan form, load is judged at the low end of the error range. By hand: 1.1 x 0.8 / 0.8 / 0.8 = 1.375", () => {
+    const scenario = cap({ capacityError: { lowPpm: -200_000, highPpm: 200_000 }, orders: { pattern: "steady", ratePpm: 0, loadAtPlanPpm: 1_100_000 } });
+    expect(plannedLoad(scenario)).toBeCloseTo(1.375, 10);
   });
 });
 
