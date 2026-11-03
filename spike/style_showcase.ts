@@ -35,12 +35,15 @@ const sample = {
   replications: 200,
   objective: { maxWip: 15, minShare: 0.9 },
   prediction: { output: 0.84, wip: 12 }, // under a cap of 12, floor WIP can never exceed 12
+  // 95% interval half widths over 200 replications, shared by the table and the guard rail charts:
+  // output, and floor WIP near capacity (a plan 5% low) narrowing far below it (a plan 20% low).
+  spread: { output: 0.012, wipNear: 2.4, wipFar: 0.5 },
   choices: [
-    { chip: "conwip", label: "You, cap 12", you: true, output: 0.722, spread: 0.012, wip: 12, wipNote: "arithmetic under a backlog" },
-    { chip: "push", label: "Push at plan", output: 0.752, spread: 0.01, release: 0.8 },
-    { chip: "push", label: "Push at 0.9 of plan", output: 0.72, outputNote: "arithmetic below capacity", wip: 11.9, wipLow: 9.8, wipHigh: 14.6 },
-    { chip: "push", label: "Release on arrival", output: 0.752, spread: 0.01, release: 0.88 },
-    { chip: "conwip", label: "Cap 7", output: 0.676, spread: 0.014, wip: 7, wipNote: "arithmetic under a backlog" },
+    { chip: "conwip", label: "You, cap 12", you: true, output: 0.722, wip: 12, wipNote: "arithmetic under a backlog" },
+    { chip: "push", label: "Push at plan", output: 0.752, release: 0.8 },
+    { chip: "push", label: "Push at 0.9 of plan", output: 0.72, outputNote: "arithmetic below capacity", wip: 11.9, wipMeasured: true },
+    { chip: "push", label: "Release on arrival", output: 0.752, release: 0.88 },
+    { chip: "conwip", label: "Cap 7", output: 0.676, wip: 7, wipNote: "arithmetic under a backlog" },
   ] as Choice[],
 };
 
@@ -49,13 +52,18 @@ interface Choice {
   label: string;
   you?: boolean;
   output: number;
-  spread?: number;
-  outputNote?: string;
+  outputNote?: string; // set when the output is arithmetic, so it has no interval
   wip?: number;
-  wipLow?: number;
-  wipHigh?: number;
+  wipMeasured?: boolean; // a measured level near capacity, with the shared interval
   wipNote?: string;
   release?: number; // jobs per round released, for push settings whose floor grows
+}
+
+// Floor WIP interval half width for a push setting, by the planner's error in percent of plan.
+// Near capacity (a plan 5% low) it is wide, far below (20% low) it is narrow.
+function wipSpread(errorPct: number): number {
+  const t = Math.min(1, Math.max(0, (errorPct + 20) / 15));
+  return sample.spread.wipFar + (sample.spread.wipNear - sample.spread.wipFar) * t;
 }
 
 const f2 = (v: number) => v.toFixed(2);
@@ -90,7 +98,7 @@ function renderReveal(): void {
   const pOut = document.querySelector<HTMLInputElement>("#p-out");
   const pWip = document.querySelector<HTMLInputElement>("#p-wip");
   if (pOut) pOut.value = f2(s.prediction.output);
-  if (pWip) pWip.value = String(s.prediction.wip);
+  if (pWip) pWip.value = f1(s.prediction.wip);
   // The baselines list is the choices that are not yours, so it cannot drift from the table.
   set("baselines-hint", s.choices.filter((c) => !c.you).map((c) => c.label.toLowerCase()).join(", "));
 
@@ -98,9 +106,9 @@ function renderReveal(): void {
   set("reveal-heading", `The plant could do ${f2(s.capacity)}, the plan said ${f2(s.plan)}`);
   set(
     "reveal-note",
-    `Jobs per round. ${thousands(s.horizon)} rounds after a ${thousands(s.warmUp)} round warm up. Intervals are 2.5th to 97.5th percentile over ${s.replications} replications. Customer wait runs from order to shipment. Push at plan ships a little under ${f2(s.capacity)} because upstream breakdowns starve the bottleneck now and then.`,
+    `Jobs per round. ${thousands(s.horizon)} rounds after a ${thousands(s.warmUp)} round warm up. Intervals are 2.5th to 97.5th percentile over ${s.replications} replications. Customer wait runs from order to shipment. Push at plan ships a little under ${f2(s.capacity)}: with balanced stations, the second and third sit at exactly 100% load and still idle by chance, and the shortfall shrinks with run length, about as one over the square root of the rounds.`,
   );
-  set("ceiling-unit", `ceiling ${f2(ceiling)}, the lesser of orders and capacity`);
+  set("ceiling-unit", `ceiling ${f2(ceiling)}: orders or capacity, whichever is less`);
   set("plan-legend", `this plan, ${Math.round(Math.abs(errorPct))}% ${high ? "high" : "low"}`);
 
   const rows = s.choices.map((c) => {
@@ -111,19 +119,20 @@ function renderReveal(): void {
     const waitSource = !floorGrows ? "from the backlog" : c.release !== undefined && c.release >= orders ? "equals its floor time" : "backlog and floor";
     const met = !floorGrows && (c.wip ?? Infinity) <= s.objective.maxWip && share >= s.objective.minShare;
 
+    const d = s.spread.output;
     const outputCell = c.outputNote
       ? `${f3(c.output)}<span class="interval">${c.outputNote}</span>`
-      : `${f3(c.output)}<span class="interval">${f3(c.output - (c.spread ?? 0))} to ${f3(c.output + (c.spread ?? 0))}</span>`;
+      : `${f3(c.output)}<span class="interval">${f3(c.output - d)} to ${f3(c.output + d)}</span>`;
     const shareCell = c.outputNote
       ? `${f2(share)}<span class="interval">arithmetic</span>`
-      : `${f2(share)}<span class="interval">${f2((c.output - (c.spread ?? 0)) / ceiling)} to ${f2((c.output + (c.spread ?? 0)) / ceiling)}</span>`;
+      : `${f2(share)}<span class="interval">${f2((c.output - d) / ceiling)} to ${f2(Math.min(1, (c.output + d) / ceiling))}</span>`;
     const wipCell = floorGrows
       ? `grows<span class="interval">${growth(floorGrowth)}, no fixed level</span>`
-      : c.wipLow !== undefined && c.wipHigh !== undefined
-        ? `${f1(c.wip ?? 0)}<span class="interval">${f1(c.wipLow)} to ${f1(c.wipHigh)}</span>`
+      : c.wipMeasured
+        ? `${f1(c.wip ?? 0)}<span class="interval">${f1((c.wip ?? 0) - s.spread.wipNear)} to ${f1((c.wip ?? 0) + s.spread.wipNear)}</span>`
         : `${f1(c.wip ?? 0)}<span class="interval">${c.wipNote ?? ""}</span>`;
     const waitCell = `${growth(waitGrowth)}<span class="interval">grows, ${waitSource}</span>`;
-    const predicted = c.you ? `<span class="interval">you predicted ${f2(s.prediction.output)} and&nbsp;${s.prediction.wip}</span>` : "";
+    const predicted = c.you ? `<span class="interval">you predicted ${f2(s.prediction.output)} and&nbsp;${f1(s.prediction.wip)}</span>` : "";
 
     return `<tr${c.you ? ' class="is-you"' : ""}>
       <td><span class="chip chip-${c.chip}"><i class="marker marker-${c.chip}"></i>${c.label}</span>${predicted}</td>
@@ -143,6 +152,10 @@ function renderReveal(): void {
     const errWip = Math.abs(s.prediction.wip - you.wip) / you.wip;
     const score = Math.max(0, Math.round(100 - ((errOut + errWip) / 2) * 100));
     set("reveal-score", `${score}<small> of 100</small>`);
+    // The type specimen's numbers are the same sample, so they never disagree with the reveal.
+    set("spec-capacity", f2(s.capacity));
+    set("spec-wip", f1(you.wip));
+    set("spec-score", String(score));
     const youShare = you.output / ceiling;
     const youMet = you.wip <= s.objective.maxWip && youShare >= s.objective.minShare;
     set(
@@ -232,15 +245,21 @@ const error = [-20, -15, -10, -5, 0, 5, 10, 15, 20].map((e) => Math.round(planne
 const pushOutput = [0.91, 0.91, 0.91, 0.95, 0.99, 0.99, 0.99, 0.99, 0.99];
 const capOutput = [1.0, 0.99, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95];
 const pushWip = [5.9, 6.8, 8.4, 12.8, null, null, null, null, null];
-const capWip = [8.7, 11.8, 12, 12, 12, 12, 12, 12, 12];
-const around = (xs: (number | null)[], d: number, cap?: number) => [
-  xs.map((v) => (v == null ? null : cap == null ? v + d : Math.min(cap, v + d))),
-  xs.map((v) => (v == null ? null : v - d)),
+const cap = 12;
+const capWip = [8.7, 11.8, cap, cap, cap, cap, cap, cap, cap];
+
+// Bands follow the table's spread model. A point that is arithmetic has no band: a rate below
+// capacity ships its rate (plan 5% low and lower), and a cap pinned at its cap holds the cap.
+// Cap bands are clipped at the cap, and output bands at 1.
+const band = (xs: (number | null)[], half: (i: number) => number | null, top?: number) => [
+  xs.map((v, i) => (v == null || half(i) == null ? null : top == null ? v + half(i)! : Math.min(top, v + half(i)!))),
+  xs.map((v, i) => (v == null || half(i) == null ? null : v - half(i)!)),
 ];
-const [capOutHigh, capOutLow] = around(capOutput, 0.02, 1);
-const [pushOutHigh, pushOutLow] = around(pushOutput, 0.01, 1);
-const [capWipHigh, capWipLow] = around(capWip, 0.3);
-const [pushWipHigh, pushWipLow] = around(pushWip, 0.4);
+const outputHalf = sample.spread.output;
+const [capOutHigh, capOutLow] = band(capOutput, () => outputHalf, 1);
+const [pushOutHigh, pushOutLow] = band(pushOutput, (i) => (error[i]! >= 0 ? outputHalf : null), 1);
+const [capWipHigh, capWipLow] = band(capWip, (i) => (capWip[i]! < cap ? wipSpread(error[i]!) : null), cap);
+const [pushWipHigh, pushWipLow] = band(pushWip, (i) => wipSpread(error[i]!));
 const revealed = plannerError(sample.plan, sample.capacity);
 const seriesNames = ["release rate, push at plan", "card cap, 12"];
 const shortNames = ["Rate at plan", "Cap 12"];
@@ -272,8 +291,9 @@ interface ChartSpec {
   rows: (number | null)[][];
   range: [number, number];
   growsFrom?: number;
-  objective: { value: number; label: string; side: "below" | "above" };
+  objective: { value: number; label: string; side: "below" | "above"; edge: "left" | "right" };
   fmt: (v: number) => string;
+  axisFmt: (v: number) => string;
 }
 
 function build(spec: ChartSpec, t: Tokens): uPlot {
@@ -292,9 +312,19 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
     ...(incrs ? { incrs, space: 44 } : {}),
   });
 
-  // The readout is a fixed strip above the plot, so it never covers the data it reads.
+  // The readout is a fixed strip above the plot, so it never covers the data it reads. Screen
+  // readers get the same words from a hidden live region, debounced so a sweep is one announcement.
   const readout = document.getElementById(`${spec.el.id}-readout`);
+  const live = document.getElementById(`${spec.el.id}-live`);
   const idle = readout?.textContent ?? "";
+  let liveTimer: number | undefined;
+  const announce = (text: string) => {
+    if (!live) return;
+    window.clearTimeout(liveTimer);
+    liveTimer = window.setTimeout(() => {
+      live.textContent = text;
+    }, 600);
+  };
 
   const shadeBox = (u: uPlot): [number, number] | null => {
     if (spec.growsFrom === undefined) return null;
@@ -307,7 +337,7 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
     legend: { show: false },
     cursor: { y: false, points: { show: false } },
     scales: { x: { time: false, range: [-22, 22] }, y: { range: spec.range } },
-    axes: [axis("planner's error, percent of plan", (_u, splits) => splits.map(signed), [10, 20]), axis("", (_u, splits) => splits.map(spec.fmt))],
+    axes: [axis("planner's error, percent of plan", (_u, splits) => splits.map(signed), [10, 20]), axis("", (_u, splits) => splits.map(spec.axisFmt))],
     bands: [
       { series: [3, 4], fill: t.conwip + "33" },
       { series: [5, 6], fill: t.push + "2b" },
@@ -333,7 +363,7 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
             ctx.fillStyle = t.amberFill;
             ctx.fillRect(box[0], u.bbox.top, box[1] - box[0], u.bbox.height);
           }
-          // A faint reference line for the objective, labelled at the left edge.
+          // A faint reference line for the objective. Its label is drawn after the series.
           const oy = u.valToPos(spec.objective.value, "y", true);
           ctx.strokeStyle = t.muted;
           ctx.lineWidth = 1 * dpr;
@@ -343,12 +373,6 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
           ctx.lineTo(u.bbox.left + u.bbox.width, oy);
           ctx.stroke();
           ctx.setLineDash([]);
-          // The label sits on the failing side of the line, at the right edge, clear of the series.
-          ctx.fillStyle = t.muted;
-          ctx.font = `500 ${11 * dpr}px Archivo`;
-          ctx.textAlign = "right";
-          const below = spec.objective.side === "below";
-          ctx.fillText(spec.objective.label, u.bbox.left + u.bbox.width - 6 * dpr, below ? oy + 14 * dpr : oy - 5 * dpr);
           ctx.restore();
         },
       ],
@@ -368,6 +392,21 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
           ctx.lineTo(rx, top + height);
           ctx.stroke();
           ctx.setLineDash([]);
+          // The objective's label sits on a surface patch on the failing side of its line, at the
+          // edge where no series, grid line or plan line runs through it.
+          {
+            const o = spec.objective;
+            const oy = u.valToPos(o.value, "y", true);
+            ctx.font = `500 ${11 * dpr}px Archivo`;
+            const w = ctx.measureText(o.label).width;
+            const x = o.edge === "right" ? u.bbox.left + u.bbox.width - 6 * dpr - w : u.bbox.left + 6 * dpr;
+            const y = o.side === "below" ? oy + 15 * dpr : oy - 6 * dpr;
+            ctx.fillStyle = t.surface;
+            ctx.fillRect(x - 4 * dpr, y - 11 * dpr, w + 8 * dpr, 15 * dpr);
+            ctx.fillStyle = t.muted;
+            ctx.textAlign = "left";
+            ctx.fillText(o.label, x, y);
+          }
           // Markers, so the series read without colour.
           const shapes: Shape[] = ["triangle", "square"];
           for (const [i, shape] of shapes.entries()) {
@@ -412,13 +451,13 @@ function build(spec: ChartSpec, t: Tokens): uPlot {
           const x = idx == null ? null : u.data[0][idx];
           if (idx == null || x == null) {
             readout.textContent = idle;
+            announce("");
             return;
           }
           const cell = (v: number | null | undefined) => (v == null ? "grows" : spec.fmt(v));
-          readout.replaceChildren(
-            Object.assign(document.createElement("strong"), { textContent: planWord(x) }),
-            document.createTextNode(`. ${seriesNames[0]}: ${cell(u.data[1]?.[idx])}. ${seriesNames[1]}: ${cell(u.data[2]?.[idx])}.`),
-          );
+          const rest = `. ${seriesNames[0]}: ${cell(u.data[1]?.[idx])}. ${seriesNames[1]}: ${cell(u.data[2]?.[idx])}.`;
+          readout.replaceChildren(Object.assign(document.createElement("strong"), { textContent: planWord(x) }), document.createTextNode(rest));
+          announce(planWord(x) + rest);
         },
       ],
     },
@@ -436,16 +475,18 @@ function specs(): ChartSpec[] {
       el: out,
       rows: [error, pushOutput, capOutput, capOutHigh!, capOutLow!, pushOutHigh!, pushOutLow!],
       range: [0.8, 1.02],
-      objective: { value: o.minShare, label: `objective: at least ${o.minShare.toFixed(2)}`, side: "below" },
+      objective: { value: o.minShare, label: `objective: at least ${o.minShare.toFixed(2)}`, side: "below", edge: "right" },
       fmt: (v) => v.toFixed(2),
+      axisFmt: (v) => v.toFixed(2),
     },
     {
       el: wip,
       rows: [error, pushWip, capWip, capWipHigh!, capWipLow!, pushWipHigh!, pushWipLow!],
       range: [0, 18],
       growsFrom: 0,
-      objective: { value: o.maxWip, label: `objective: at most ${o.maxWip}`, side: "above" },
-      fmt: (v) => String(v),
+      objective: { value: o.maxWip, label: `objective: at most ${o.maxWip.toFixed(1)}`, side: "above", edge: "left" },
+      fmt: (v) => v.toFixed(1),
+      axisFmt: (v) => String(v),
     },
   ];
 }
@@ -470,13 +511,13 @@ function redrawCharts(): void {
 
 // ---------- The floor on a phone ----------
 
-// A phone fits the three stations (drawing units 140 to 880) to the screen. Raw stock and the
-// dock sit a swipe away on each side. The drawing's text is hidden there and the HTML strip
-// under it carries the nameplates, the down tag and the counts.
+// A phone fits the three stations with their lamps (drawing units 130 to 900) to the screen. Raw
+// stock and the dock sit a swipe away on each side. Below 1000 px the drawing's text is hidden
+// and the HTML strip under it carries the nameplates, the down tag and the counts.
 const floor = document.querySelector<SVGSVGElement>("svg.floor");
 const floorScroll = document.querySelector<HTMLElement>(".floor-scroll");
 const narrow = matchMedia("(max-width: 720px)");
-const stationsLeft = 140, stationsWidth = 740, drawingWidth = 960;
+const stationsLeft = 130, stationsWidth = 770, drawingWidth = 960;
 
 function frameFloor(): void {
   if (!floor || !floorScroll) return;

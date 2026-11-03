@@ -1,6 +1,6 @@
 // Takes the design showcase screenshots in docs/design_screens with Playwright.
 // Start the dev server first: npm run dev. Then: node spike/screenshot_showcase.mjs [base url]
-/* global console, process, document, URL */
+/* global console, process, document, URL, getComputedStyle */
 import { chromium } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -51,11 +51,39 @@ try {
         return found;
       });
       if (overflow.length) throw new Error(`content overflows at ${width} ${theme}: ${overflow.join("; ")}`);
+      // The two plate headers in Commit and predict sit on one line.
+      const headerTops = await page.evaluate(() => [...document.querySelectorAll("section:has(#commit-h) .grid-2 > .plate > header")].map((h) => Math.round(h.getBoundingClientRect().top)));
+      if (headerTops.length !== 2) throw new Error(`expected two plate headers in Commit and predict, found ${headerTops.length}`);
+      if (width >= 820 && Math.abs(headerTops[0] - headerTops[1]) > 1) throw new Error(`plate headers misaligned at ${width} ${theme}: ${headerTops.join(", ")}`);
       const file = fileURLToPath(new URL(`showcase-${width}-${theme}.png`, outDir));
       await page.screenshot({ path: file, fullPage: true, scale: "css" });
       console.log(`wrote ${file}`);
       await context.close();
     }
+  }
+  // On tablets, no floor text may render under 12 CSS px, whether it is the drawing's own or the strip's.
+  for (const width of [768, 820]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    await page.goto(`${base}/spike/style_showcase.html?theme=light`, { waitUntil: "networkidle" });
+    await page.evaluate(() => document.fonts.ready);
+    const small = await page.evaluate(() => {
+      const found = [];
+      for (const t of document.querySelectorAll("svg.floor text")) {
+        if (t.getClientRects().length === 0) continue;
+        const size = parseFloat(getComputedStyle(t).fontSize) * t.getScreenCTM().a;
+        if (size < 12) found.push(`svg text "${t.textContent.trim()}" at ${size.toFixed(1)}px`);
+      }
+      for (const el of document.querySelectorAll(".floor-labels *")) {
+        if (el.getClientRects().length === 0 || !el.textContent.trim()) continue;
+        const size = parseFloat(getComputedStyle(el).fontSize);
+        if (size < 12) found.push(`strip "${el.textContent.trim()}" at ${size.toFixed(1)}px`);
+      }
+      return found;
+    });
+    await context.close();
+    if (small.length) throw new Error(`floor text under 12px at ${width}: ${small.join("; ")}`);
+    console.log(`floor text at ${width} is 12px or more`);
   }
 } finally {
   await browser.close();
