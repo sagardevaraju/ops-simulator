@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hiddenCapacityPpm, normalizeSeed, plantDraws, plantValue, STREAM } from "../../src/core/plant";
+import { hiddenCapacityPpm, hiddenPlanErrorPpm, normalizeSeed, planCapacityPpm, plantDraws, plantValue, STREAM } from "../../src/core/plant";
 import { fnv1aWords, murmur3Bytes, murmur3Words } from "../../src/core/rng";
 
 const code = (name: string) => expect.objectContaining({ code: name });
@@ -216,5 +216,69 @@ describe("hidden capacity", () => {
   });
   it("a figure with low equal to high is that figure", () => {
     expect(hiddenCapacityPpm(1, 7, 2, 750000, 750000)).toBe(750000);
+  });
+});
+
+describe("the planner's error, plan form", () => {
+  it("uses the check value by hand: -200000 + floor(159673 x 400001 / 1,000,000)", () => {
+    // 159673 x 400001 = 63,869,359,673, floor over 1,000,000 is 63,869, so the error is -136,131.
+    expect(hiddenPlanErrorPpm(1, 7, 2, -200000, 200000)).toBe(-136131);
+    // 159673 x 200001 = 31,934,759,673, so 31,934 above -100,000.
+    expect(hiddenPlanErrorPpm(1, 7, 2, -100000, 100000)).toBe(-68066);
+  });
+  it("is the same draw as the success form, only over a signed range", () => {
+    for (let seed = 0; seed < 300; seed++) {
+      expect(hiddenPlanErrorPpm(1, seed, 1, -200000, 200000)).toBe(hiddenCapacityPpm(1, seed, 1, 600000, 1000000) - 800000);
+    }
+  });
+  it("stays inside a signed range and is uniform across seeds", () => {
+    let sum = 0;
+    const n = 20000;
+    for (let seed = 0; seed < n; seed++) {
+      const value = hiddenPlanErrorPpm(1, seed, 0, -200000, 200000);
+      expect(value).toBeGreaterThanOrEqual(-200000);
+      expect(value).toBeLessThanOrEqual(200000);
+      expect(Number.isInteger(value)).toBe(true);
+      sum += value;
+    }
+    const sd = 400001 / Math.sqrt(12);
+    expect(Math.abs(sum / n)).toBeLessThan((3.5 * sd) / Math.sqrt(n));
+  });
+  it("reaches both ends of the range: at low -1 and high 0 the value splits at 500,000", () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const value = plantValue(1, seed, 0, 0, STREAM.capacity, 0, 0);
+      expect(hiddenPlanErrorPpm(1, seed, 0, -1, 0)).toBe(value >= 500000 ? 0 : -1);
+    }
+  });
+  it("holds one figure across replications, and attempts differ", () => {
+    // Replication is not an argument, since stream 3 forces it to 0.
+    const errors = new Set([0, 1, 2, 3, 4, 5].map((attempt) => hiddenPlanErrorPpm(1, 7, attempt, -200000, 200000)));
+    expect(errors.size).toBeGreaterThan(1);
+  });
+  it("refuses an error at or below minus 1,000,000, and a range the wrong way round", () => {
+    expect(() => hiddenPlanErrorPpm(1, 7, 2, -1000000, 0)).toThrow(code("invalid_settings"));
+    expect(() => hiddenPlanErrorPpm(1, 7, 2, -999999, 0)).not.toThrow();
+    expect(() => hiddenPlanErrorPpm(1, 7, 2, 5, 4)).toThrow(code("invalid_settings"));
+    expect(() => hiddenPlanErrorPpm(1, 7, 2, 0.5, 4)).toThrow(code("invalid_settings"));
+  });
+});
+
+describe("the plan figure, plan form", () => {
+  const row = (successPpm: number, k = 1) => ({ successPpm, k, breakdownStartPpm: 0, breakdownLengthRounds: 0 });
+  it("is floor(line capacity x 1,000,000 / (1,000,000 + error)), by hand", () => {
+    // 800,000,000,000 / 863,869 = 926,066.3, so 926,066.
+    expect(planCapacityPpm([row(800000), row(800000), row(800000)], -136131)).toBe(926066);
+    expect(planCapacityPpm([row(800000)], 0)).toBe(800000);
+    // 0.80 / 1.25 = 0.64 exactly.
+    expect(planCapacityPpm([row(800000)], 250000)).toBe(640000);
+  });
+  it("uses the lowest successPpm / k, the bottleneck", () => {
+    // 800000 / 2 = 400000 is below 700000. 800,000,000,000 / (2 x 1,250,000) = 320,000.
+    expect(planCapacityPpm([row(800000, 2), row(700000)], 250000)).toBe(320000);
+    expect(planCapacityPpm([row(900000), row(700000), row(850000)], 0)).toBe(700000);
+  });
+  it("does not floor successPpm / k first, at k above 1", () => {
+    // 500,001 / 2 is 250,000.5. Unfloored: 500,001,000,000 / 1,000,000 = 500,001. Floored first it would be 500,000.
+    expect(planCapacityPpm([row(500001, 2)], -500000)).toBe(500001);
   });
 });

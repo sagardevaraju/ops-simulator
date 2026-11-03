@@ -8,14 +8,16 @@ Modes
   smoke   4 replications, 400 rounds, a few cells, on a throwaway seed that is not the test seed. Proves the code runs,
           prints only the names of the cells, and writes no file.
   report  Refused unless docs/guard_rail_tests.md holds a positive approval line in a committed file (approval_problem).
-          Writes probe/results/guard_rail_tests.json and never overwrites a file.
+          Allows only --test all and the default path. Runs both check suites first and refuses if either fails. Writes
+          probe/results/guard_rail_tests.json only when the whole run is done, and never overwrites a result.
+          The result file records which approval form applied.
 There is no exploration mode. Nothing here can show these cells before approval.
 
 Commands
   python3 probe/guard_rail_sweeps.py --list
   python3 probe/guard_rail_sweeps.py --test all --mode smoke
   python3 probe/guard_rail_sweeps.py --numbers [--write | --reworded]
-  python3 probe/guard_rail_sweeps.py --approval-line
+  python3 probe/guard_rail_sweeps.py --approval-line [--assumed]
   python3 probe/guard_rail_sweeps.py --test all --mode report      (only after approval)
 
 What this guard cannot stop: gate_model.py is under the gate's approval hash, so its own --settings route does not know
@@ -41,13 +43,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS_PATH = os.path.join(HERE, "guard_rail_tests.json")
 DOC_PATH = os.path.join(HERE, "..", "docs", "guard_rail_tests.md")
 RESULTS_PATH = os.path.join(HERE, "results", "guard_rail_tests.json")
-CODE_FILES = ("guard_rail_sweeps.py", "test_guard_rail.py", "gate_model.py")
+# Report mode relies on both check suites passing, so everything they run on is under the approval hash.
+CODE_FILES = ("guard_rail_sweeps.py", "test_guard_rail.py", "gate_model.py", "test_gate_model.py", "gate_sweeps.py",
+              "round_contract.py", "slide_rules.py", "recorded_tests.json")
+CHECK_SUITES = ("test_gate_model.py", "test_guard_rail.py")
+FORM_APPROVED, FORM_ASSUMED = "approved by Sagar", "assumed under Sagar's instruction of 2026-10-31, not read by him"
 GATE_SEED = 20261110        # the seed whose data suggested these tests. Refused here, always.
 SMOKE_SEED = 1              # smoke never touches the test seed
 SMOKE_REPS, SMOKE_HORIZON, SMOKE_WARMUP, SMOKE_CELLS = 4, 400, 100, 4
 DRAFT_MARKER = "DRAFT, awaiting Sagar's approval"
 APPROVED_LINE = re.compile(r"^\*\*Status: APPROVED by Sagar on (\d{4}-\d{2}-\d{2}), "
                            r"guard rail files sha256 ([0-9a-f]{16})\*\*[ \t]*$", re.M)
+ASSUMED_LINE = re.compile(r"^\*\*Status: ASSUMED under Sagar's instruction of 2026-10-31, not read by him, "
+                          r"guard rail files sha256 ([0-9a-f]{16})\*\*[ \t]*$", re.M)
 STATUS_LINE = re.compile(r"^\*\*Status: .*\*\*[ \t]*$", re.M)
 RESULTS_MARKER = "<!-- results:start -->"
 NUMBERS_START, NUMBERS_END = "<!-- numbers:start -->", "<!-- numbers:end -->"
@@ -61,23 +69,28 @@ def _inconsistent(cfg):
     """Values the tests cannot mean anything with, refused when the file loads and not after a long run."""
     a, b, p = cfg["test_a"], cfg["test_b"], cfg["plant"]
     ta, tb = a["thresholds"], b["thresholds"]
-    top = a["reference_rate"] * (1 + max(a["errors"]))
+    refs = a["references"]
+    top = max(r["rate"] for r in refs) * (1 + max(a["errors"]))
+    highs = [r["rate"] * (1 + a["high_side_rate_error"]) for r in refs]
     checks = (
         (cfg["seed"] != GATE_SEED, "seed must not be the gate's seed, since those data suggested these tests"),
         (cfg["bootstrap_seed"] != GATE_SEED, "bootstrap_seed must not be the gate's seed"),
         (cfg["replications"] >= 2, "replications must be at least 2, or no interval exists"),
+        (sorted(cfg["hand_offs"]) == ["literal", "none"], "hand_offs must hold both literal and none"),
+        (len(refs) == 2 and all(sorted(r["cap"]) == ["literal", "none"] for r in refs),
+         "test_a needs its two references, each with a cap for both hand off values"),
         (p["order_rate"] > top, "order_rate must be above the highest rate tested, or orders would cap the rate"),
         (p["order_rate"] > max(b["rates"] + b["report_only_rates"]), "order_rate must be above every rate in Test B"),
         (p["order_rate"] > p["capacity"], "order_rate must be above capacity, so an order always waits"),
         (a["high_side_rate_error"] in a["errors"], "high_side_rate_error must be one of errors"),
-        (a["reference_rate"] * (1 + a["high_side_rate_error"]) < p["capacity"],
-         "the high side rate must stay below capacity, or its floor is arithmetic and not measured"),
+        (all(h < p["capacity"] for h in highs), "the high side rate must stay below capacity, or its floor is arithmetic and not measured"),
         (0 < ta["OUTPUT_SHARE_MAX"] < 1, "OUTPUT_SHARE_MAX must be between 0 and 1"),
         (0 < ta["WIP_SHARE_MAX"] < 1, "WIP_SHARE_MAX must be between 0 and 1"),
         (0 < tb["RATIO_MIN"] < tb["RATIO_MAX"], "RATIO_MIN must be above 0 and below RATIO_MAX"),
         (tb["SETTLE_RATIO_MAX"] > 1, "SETTLE_RATIO_MAX must be above 1"),
         (tb["FLOOR_GROWTH_MAX"] > 0, "FLOOR_GROWTH_MAX must be above 0"),
         (tb["MIN_COUNTED"] >= 1, "MIN_COUNTED must be at least 1"),
+        (0 < tb["REACH_MIN_FOR_GAME_CLAIM"] < p["capacity"], "REACH_MIN_FOR_GAME_CLAIM must be below capacity"),
         (b["decide_horizon"] in [h for h, _ in b["horizons"]], "decide_horizon must be one of horizons"),
         (b["settle_against_horizon"] in [h for h, _ in b["horizons"]], "settle_against_horizon must be one of horizons"),
         (b["settle_against_horizon"] < b["decide_horizon"], "settle_against_horizon must be below decide_horizon"),
@@ -85,8 +98,8 @@ def _inconsistent(cfg):
         (b["rates"] == sorted(b["rates"]) and max(b["rates"]) < p["capacity"], "rates must rise and stay below capacity"),
         (all(r >= p["capacity"] for r in b["report_only_rates"]), "report_only_rates must be at or above capacity"),
         (b["output_band"][0] < b["output_band"][1] <= p["capacity"], "output_band must rise and stay at or below capacity"),
-        (any(abs(r - a["reference_rate"] * (1 + a["high_side_rate_error"])) < 1e-9 for r in b["rates"]),
-         "Test B's rates must include the high side rate, so its long run level is reported"),
+        (all(any(abs(r - h) < 1e-9 for r in b["rates"]) for h in highs),
+         "Test B's rates must include each high side rate, so its long run level is reported"),
     )
     return [msg for ok, msg in checks if not ok]
 
@@ -111,13 +124,15 @@ def _rate(x):
     return round(float(x), 6)
 
 
-def a_plan(cfg, hand_off):
-    """What Test A compares for one hand off value, from the file alone, with no simulation.
+def a_plan(cfg, hand_off, reference=None):
+    """What Test A compares for one reference and one hand off value, from the file alone, with no simulation.
     card_rows: each nominal error in both directions, the whole card count it rounds to, and the real size of that step.
     low_pairs: real card steps down, each against a rate off by the same real size. These decide.
-    high_pair: the smallest real card step up, against the rate off by high_side_rate_error, whose floor is measured."""
+    high_pair: the smallest real card step up, against a rate off by high_side_rate_error, which is no larger than the
+    card step and whose floor is measured."""
     a = cfg["test_a"]
-    ref_rate, ref_cap = a["reference_rate"], a["reference_cap"][hand_off]
+    ref = reference or a["references"][0]
+    ref_rate, ref_cap = ref["rate"], ref["cap"][hand_off]
     capacity = cfg["plant"]["capacity"]
     rows = []
     for e in a["errors"]:
@@ -134,8 +149,8 @@ def a_plan(cfg, hand_off):
                  "rate_error": a["high_side_rate_error"]}
     rates = sorted({_rate(ref_rate)} | {r["rate"] for r in rows} | {p["rate"] for p in low_pairs})
     caps = sorted({ref_cap} | {r["cap"] for r in rows})
-    return {"reference_rate": _rate(ref_rate), "reference_cap": ref_cap, "card_rows": rows, "low_pairs": low_pairs,
-            "high_pair": high_pair, "rates": rates, "caps": caps}
+    return {"name": ref["name"], "reference_rate": _rate(ref_rate), "reference_cap": ref_cap, "card_rows": rows,
+            "low_pairs": low_pairs, "high_pair": high_pair, "rates": rates, "caps": caps}
 
 
 def _config(cfg, hand_off, method, value, horizon, warmup):
@@ -151,10 +166,10 @@ def cells_of(cfg, which="all"):
     out = []
     for h in cfg["hand_offs"]:
         if which in ("a", "all"):
-            plan = a_plan(cfg, h)
             a = cfg["test_a"]
-            out += [("A", h, "conwip", c, a["horizon"], a["warmup"]) for c in plan["caps"]]
-            out += [("A", h, "push", r, a["horizon"], a["warmup"]) for r in plan["rates"]]
+            plans = [a_plan(cfg, h, ref) for ref in a["references"]]
+            out += [("A", h, "conwip", c, a["horizon"], a["warmup"]) for c in sorted({c for p in plans for c in p["caps"]})]
+            out += [("A", h, "push", r, a["horizon"], a["warmup"]) for r in sorted({r for p in plans for r in p["rates"]})]
         if which in ("b", "all"):
             b = cfg["test_b"]
             for hz, wu in b["horizons"]:
@@ -208,12 +223,6 @@ def _boot(cfg, stat, *arrays):
     return est, float(lo), float(hi)
 
 
-def _mean_ci(x):
-    x = np.asarray(x, dtype=float)
-    se = x.std(ddof=1) / np.sqrt(len(x)) if len(x) > 1 else float("nan")
-    return float(x.mean()), float(x.mean() - 1.96 * se), float(x.mean() + 1.96 * se)
-
-
 def _below(name, est, lo, hi, thr):
     """Met only when the whole interval is at or below the threshold. A crossing interval is not met."""
     return {"cell": name, "estimate": est, "lo": lo, "hi": hi, "threshold": thr, "side": "at most",
@@ -237,24 +246,23 @@ def _common_checks(cfg, recs, name, out):
             out.append(f"{name}: {r['cell']} floor WIP is not its cap")
 
 
-def verdict_a(cfg, idx):
-    """Test A. Decides on measured cells only: cap output on the low side and push floor WIP on the high side."""
+def _verdict_a_reference(cfg, idx, ref, res):
     a, c = cfg["test_a"], cfg["checks"]
     t = a["thresholds"]
-    res = {"hand_offs": {}, "missing": [], "model_checks": []}
+    out = {"role": ref["role"], "hand_offs": {}}
     for h in cfg["hand_offs"]:
-        plan = a_plan(cfg, h)
+        plan = a_plan(cfg, h, ref)
         hz = a["horizon"]
         g = lambda m, v: idx.get(("A", h, m, v, hz))  # noqa: E731
         need = [("conwip", v) for v in plan["caps"]] + [("push", v) for v in plan["rates"]]
         gone = [f"{h} {m}={v}" for m, v in need if g(m, v) is None]
         res["missing"] += gone
         one = {"plan": plan, "low": [], "high": None, "table": []}
-        res["hand_offs"][h] = one
+        out["hand_offs"][h] = one
         if gone:
             continue
         recs = [g(m, v) for m, v in need]
-        _common_checks(cfg, recs, f"A {h}", res["model_checks"])
+        _common_checks(cfg, recs, f"A {ref['name']} {h}", res["model_checks"])
         capacity = cfg["plant"]["capacity"]
         for r in plan["rates"]:
             rec = g("push", r)
@@ -273,16 +281,19 @@ def verdict_a(cfg, idx):
                                           f"{plan['reference_rate']} to {p['rate']}, real error {p['real_error']:+.1%}",
                                           est, lo, hi, t["OUTPUT_SHARE_MAX"]), measured="cap output", arithmetic="push output (A9)"))
         p = plan["high_pair"]
-        wc0, wc1 = _reps(ref_cap, "floor_wip"), _reps(g("conwip", p["cap"]), "floor_wip")
-        wr0, wr1 = _reps(ref_rate, "floor_wip"), _reps(g("push", p["rate"]), "floor_wip")
+        cap_up, rate_up = g("conwip", p["cap"]), g("push", p["rate"])
+        wc0, wc1 = _reps(ref_cap, "floor_wip"), _reps(cap_up, "floor_wip")
+        wr0, wr1 = _reps(ref_rate, "floor_wip"), _reps(rate_up, "floor_wip")
         stat = lambda c0, c1, r0, r1: _safe_share(c1 - c0, r1 - r0)  # noqa: E731
         est, lo, hi = _boot(cfg, stat, wc0, wc1, wr0, wr1)
         one["high"] = dict(_below(f"{h}: cap {plan['reference_cap']} to {p['cap']} ({p['real_error']:+.1%}) against rate "
                                   f"{plan['reference_rate']} to {p['rate']} ({p['rate_error']:+.1%})", est, lo, hi,
                                   t["WIP_SHARE_MAX"]), measured="push floor WIP", arithmetic="cap floor WIP",
-                           rate_floor_growth=_mean_ci(_reps(g("push", p["rate"]), "floor_growth")),
-                           output_change_cap=float(_reps(g("conwip", p["cap"]), "throughput").mean() / tc.mean() - 1),
-                           output_change_rate=float(_reps(g("push", p["rate"]), "throughput").mean() / tr.mean() - 1))
+                           rate=p["rate"],
+                           wip_added_cap=float(wc1.mean() - wc0.mean()), wip_added_rate=float(wr1.mean() - wr0.mean()),
+                           output_gained_cap=float(_reps(cap_up, "throughput").mean() - tc.mean()),
+                           output_gained_rate=float(_reps(rate_up, "throughput").mean() - tr.mean()),
+                           rate_floor_growth=_boot(cfg, lambda x: x, _reps(rate_up, "floor_growth")))
         for row in plan["card_rows"]:
             cap, rate = g("conwip", row["cap"]), g("push", row["rate"])
             floods = row["rate_floods"]
@@ -296,9 +307,26 @@ def verdict_a(cfg, idx):
                 "counted": False,
                 "evidence": ("rounding left the cap unchanged, so arithmetic" if row["cap_unchanged"] else "cap output measured")
                             + ("; rate floods, growth is subtraction (A2)" if floods else "; rate output A9, rate WIP measured")})
-    decisive = [x for one in res["hand_offs"].values() for x in one["low"] + ([one["high"]] if one["high"] else [])]
-    res["straddles"] = any(x["straddles"] for x in decisive)
-    res["met"] = bool(not res["missing"] and not res["model_checks"] and decisive and all(x["met"] for x in decisive))
+    low = [x for one in out["hand_offs"].values() for x in one["low"]]
+    high = [one["high"] for one in out["hand_offs"].values() if one["high"]]
+    out["low_met"] = bool(low and all(x["met"] for x in low))
+    out["high_met"] = bool(len(high) == len(cfg["hand_offs"]) and all(x["met"] for x in high))
+    out["met"] = out["low_met"] and out["high_met"]
+    out["straddles"] = any(x["straddles"] for x in low + high)
+    return out
+
+
+def verdict_a(cfg, idx):
+    """Test A. Decides on measured cells only: cap output on the low side and push floor WIP on the high side. The first
+    reference decides, and a pass there reads "replicated on a new seed". The second sets the condition on the lesson."""
+    res = {"references": {}, "missing": [], "model_checks": []}
+    for ref in cfg["test_a"]["references"]:
+        res["references"][ref["name"]] = _verdict_a_reference(cfg, idx, ref, res)
+    first, second = [res["references"][r["name"]] for r in cfg["test_a"]["references"]]
+    clean = not res["missing"] and not res["model_checks"]
+    res["straddles"] = first["straddles"]
+    res["met"] = bool(clean and first["met"])
+    res["condition_further_out_met"] = bool(clean and second["met"])
     return res
 
 
@@ -342,7 +370,7 @@ def verdict_b(cfg, idx):
             res["model_checks"].append(f"B {h}: push output does not rise with its rate")
         for r in rates:
             est, lo, hi = _boot(cfg, lambda a, s: a / s, _reps(g("push", r), "floor_wip"), _reps(g("push", r, short_h), "floor_wip"))
-            gm_, glo, ghi = _mean_ci(_reps(g("push", r), "floor_growth"))
+            gm_, glo, ghi = _boot(cfg, lambda x: x, _reps(g("push", r), "floor_growth"))
             one["settled"][r] = {"long_over_short": est, "lo": lo, "hi": hi, "floor_growth": gm_, "growth_hi": ghi,
                                  "settled": bool(hi <= t["SETTLE_RATIO_MAX"] and ghi <= t["FLOOR_GROWTH_MAX"])}
         settled = np.array([one["settled"][r]["settled"] for r in rates])
@@ -375,8 +403,10 @@ def verdict_b(cfg, idx):
                     open_band = False     # nothing above the first unsettled comparison counts
                 if open_band:
                     row["counted"] = True
-                    row["met"] = bool(lo >= t["RATIO_MIN"] and hi <= t["RATIO_MAX"])
-                    row["straddles"] = bool(lo < t["RATIO_MIN"] < hi or lo < t["RATIO_MAX"] < hi)
+                    row["not_a_saving"] = bool(lo >= t["RATIO_MIN"])
+                    row["same_curve"] = bool(hi <= t["RATIO_MAX"])
+                    row["straddles_not_a_saving"] = bool(lo < t["RATIO_MIN"] < hi)
+                    row["straddles_same_curve"] = bool(lo < t["RATIO_MAX"] < hi)
                     one["counted"] += 1
                     one["gap_counted"] += int(row["in_gap"])
                     one["reach"] = y
@@ -395,18 +425,39 @@ def verdict_b(cfg, idx):
                 one["boundary"].append({"rate": r, "horizon": hz, "output": float(_reps(rec, "throughput").mean()),
                                         "floor_wip_level_depends_on_horizon": float(_reps(rec, "floor_wip").mean()),
                                         "floor_growth": float(_reps(rec, "floor_growth").mean())})
-    counted = [row for one in res["hand_offs"].values() for row in one["caps"] if row["counted"]]
-    enough = all(one["counted"] >= t["MIN_COUNTED"] for one in res["hand_offs"].values())
-    res["straddles"] = any(row.get("straddles") for row in counted)
+    counted = {h: [row for row in one["caps"] if row["counted"]] for h, one in res["hand_offs"].items()}
+    rows = [row for h in counted for row in counted[h]]
+    clean = not res["missing"] and not res["model_checks"]
+    res["too_few_counted"] = [h for h in counted if len(counted[h]) < t["MIN_COUNTED"]]
+    for key in ("not_a_saving", "same_curve"):
+        res[f"{key}_failed_under"] = [h for h in counted if not all(row[key] for row in counted[h])]
+        res[f"{key}_met"] = bool(clean and not res["too_few_counted"] and not res[f"{key}_failed_under"])
+        res[f"{key}_straddles"] = any(row[f"straddles_{key}"] for row in rows)
+    res["straddles"] = res["not_a_saving_straddles"] or res["same_curve_straddles"]
     res["gap_closed"] = {h: bool(one["gap_counted"]) for h, one in res["hand_offs"].items()}
-    res["met"] = bool(not res["missing"] and not res["model_checks"] and enough and all(row["met"] for row in counted))
+    res["measured_ratio"] = {h: [min(r["ratio"] for r in counted[h]), max(r["ratio"] for r in counted[h])] if counted[h] else None
+                             for h in counted}
+    res["reach"] = {h: one["reach"] for h, one in res["hand_offs"].items()}
+    res["game_claim_allowed"] = bool(res["not_a_saving_met"] and all(
+        one["reach"] is not None and one["reach"] >= t["REACH_MIN_FOR_GAME_CLAIM"] for one in res["hand_offs"].values()))
+    res["met"] = bool(res["not_a_saving_met"] and res["same_curve_met"])
     return res
 
 
 def _integrity(cfg, records):
     """Problems with the records as a set. Any problem fails both tests."""
     out = []
+    expected = {(t, h, m, v, hz): wu for t, h, m, v, hz, wu in cells_of(cfg)}
+    seen = set()
     for r in records:
+        key = (r.get("test"), r.get("hand_off"), r.get("method"), r.get("value"), r.get("horizon"))
+        if key not in expected:
+            out.append(f"{r.get('cell')}: this cell is not in the file")
+        elif r.get("warmup") != expected[key]:
+            out.append(f"{r.get('cell')}: warm up {r.get('warmup')} is not the file's {expected[key]}")
+        if key in seen:
+            out.append(f"{r.get('cell')}: this cell appears twice")
+        seen.add(key)
         if r.get("seed") != cfg["seed"]:
             out.append(f"{r.get('cell')}: seed {r.get('seed')} is not the test seed")
         if r.get("replications") != cfg["replications"]:
@@ -416,13 +467,58 @@ def _integrity(cfg, records):
     return out[:10] + ([f"... and {len(out) - 10} more"] if len(out) > 10 else [])
 
 
-def verdicts(cfg, records):
-    idx = _index(records)
+def _label_high_rates(a, b):
+    """Test A reads its high side rate at its own run length. Say so where Test B's rule calls that rate unsettled."""
+    for ref in a["references"].values():
+        for h, one in ref["hand_offs"].items():
+            row = one["high"]
+            if row is None:
+                continue
+            settled = b["hand_offs"].get(h, {}).get("settled", {}).get(row["rate"])
+            row["rate_settled_by_test_b"] = None if settled is None else settled["settled"]
+            if settled is not None and not settled["settled"]:
+                row["rate_label"] = "not settled by Test B's rule, so its level reads low here, which works against the claim"
+
+
+def clauses(a, b, problems, form):
+    """Each clause of the lesson with its state and its evidence label, in every outcome."""
+    void = bool(problems)
+
+    def state(met, passed="tested"):
+        return "void, integrity failure" if void else (passed if met else "failed its test")
+    first = next(iter(a["references"].values()))
+    clean_a = not a["missing"] and not a["model_checks"]
+    return {
+        "approval_form": form,
+        "low_side_output": {"state": state(clean_a and first["low_met"], "replicated on a new seed"),
+                            "evidence": "cap output measured, push output arithmetic (A9)"},
+        "high_side_wip": {"state": state(clean_a and first["high_met"], "replicated on a new seed"),
+                          "evidence": "push floor WIP measured, cap floor WIP arithmetic, one curve with different step lengths"},
+        "flood": {"state": "not tested", "evidence": "arithmetic (A2), subtraction"},
+        "not_a_wip_saving": {"state": state(b["not_a_saving_met"]), "evidence": "measured, lower bound of Test B",
+                             "measured_ratio": b["measured_ratio"]},
+        "same_curve": {"state": state(b["same_curve_met"]), "evidence": "measured, upper bound of Test B"},
+        "condition_around_output_0_75": {"state": "void, integrity failure" if void else
+                                         ("rail also met its bars further out" if a["condition_further_out_met"]
+                                          else "rail did not meet its bars further out"),
+                                         "evidence": "measured cap output and push floor WIP, at the second reference"},
+        "panel_charts": {"state": "exploratory", "evidence": "not what Test A tests, so exploratory in every state"},
+    }
+
+
+def verdicts(cfg, records, form=None):
     problems = _integrity(cfg, records)
+    # a record with the wrong number of replications cannot be resampled, so it counts as a missing cell as well
+    idx = _index([r for r in records if len(r.get("rep_values", {}).get("throughput", [])) == cfg["replications"]])
     a, b = verdict_a(cfg, idx), verdict_b(cfg, idx)
-    return {"integrity": problems, "test_a": a, "test_b": b, "a_met": bool(a["met"] and not problems),
-            "b_met": bool(b["met"] and not problems), "straddles": {"A": a["straddles"], "B": b["straddles"]},
-            "note": "A straddling test is not met. These tests have no rerun."}
+    _label_high_rates(a, b)
+    return {"integrity": problems, "approval_form": form, "test_a": a, "test_b": b,
+            "a_met": bool(a["met"] and not problems), "b_met": bool(b["met"] and not problems),
+            "not_a_saving_met": bool(b["not_a_saving_met"] and not problems),
+            "same_curve_met": bool(b["same_curve_met"] and not problems),
+            "game_claim_allowed": bool(b["game_claim_allowed"] and not problems),
+            "straddles": {"A": a["straddles"], "B": b["straddles"]}, "clauses": clauses(a, b, problems, form),
+            "note": "A straddling test is not met. No rerun. Any later change is a new exploratory test, with both results reported."}
 
 
 # ----------------------------------------------------------------------------------------------------------
@@ -445,10 +541,28 @@ def approval_hash(doc_text, tests_bytes, code_bytes):
     return h.hexdigest()[:16]
 
 
+def _approval_lines(above):
+    """Every approval line above the results marker, as (form, hash)."""
+    return ([(FORM_APPROVED, h) for _, h in APPROVED_LINE.findall(above)]
+            + [(FORM_ASSUMED, h) for h in ASSUMED_LINE.findall(above)])
+
+
+def approval_form(doc=None):
+    """Which form the committed doc's approval line takes, or None."""
+    doc = os.path.abspath(doc or DOC_PATH)
+    r = _git(["show", f"HEAD:./{os.path.basename(doc)}"], os.path.dirname(doc))
+    if r.returncode != 0:
+        return None
+    found = _approval_lines(r.stdout.decode("utf-8").split(RESULTS_MARKER, 1)[0])
+    return found[0][0] if len(found) == 1 else None
+
+
 def approval_problem(doc=None, tests=None, code=None):
     """None when the tests are approved, otherwise why not. Fails closed, and checks with git and not the working files:
     the committed doc holds exactly one positive approval line and no draft marker, the committed doc body, numbers and
-    code have that hash, and none has an uncommitted change. The guard cannot tell who wrote the line. Only Sagar adds it."""
+    code have that hash, and none has an uncommitted change. Two forms count, and the result file records which applied:
+    "APPROVED by Sagar", which only he adds, and "ASSUMED under Sagar's instruction of 2026-10-31, not read by him".
+    The guard cannot tell who wrote either."""
     doc = os.path.abspath(doc or DOC_PATH)
     tests = os.path.abspath(tests or TESTS_PATH)
     code = [os.path.abspath(p) for p in code] if code is not None else [os.path.join(HERE, n) for n in CODE_FILES]
@@ -466,9 +580,9 @@ def approval_problem(doc=None, tests=None, code=None):
         above = text.split(RESULTS_MARKER, 1)[0]
         if DRAFT_MARKER in above:
             return "the committed doc still says it awaits Sagar's approval"
-        found = APPROVED_LINE.findall(above)
+        found = _approval_lines(above)
         if len(found) != 1:
-            return "the committed doc has no single positive approval line from Sagar"
+            return "the committed doc has no single positive approval line"
         if approval_hash(text, shown[tests], [shown[p] for p in code]) != found[0][1]:
             return "the approval line's hash is not the hash of the committed doc body, numbers and code"
         st = _git(["status", "--porcelain", "--untracked-files=all", "--", *paths], os.path.dirname(doc))
@@ -493,7 +607,9 @@ def current_approval_hash():
     return approval_hash(text, tests, code)
 
 
-def approval_line(today=None):
+def approval_line(today=None, assumed=False):
+    if assumed:
+        return f"**Status: ASSUMED under Sagar's instruction of 2026-10-31, not read by him, guard rail files sha256 {current_approval_hash()}**"
     return (f"**Status: APPROVED by Sagar on {today or datetime.date.today().isoformat()}, "
             f"guard rail files sha256 {current_approval_hash()}**")
 
@@ -529,22 +645,25 @@ def numbers_table(cfg):
 
 
 def pairs_table(cfg):
-    lines = ["| Hand off | Nominal error | Cards after rounding | Real card error | Rate at the same nominal error | Rate above capacity? |",
-             "| --- | --- | --- | --- | --- | --- |"]
-    for h in cfg["hand_offs"]:
-        for r in a_plan(cfg, h)["card_rows"]:
-            lines.append(f"| {h.capitalize()} | {_signed(r['nominal'])} | {r['cap']}{' (unchanged)' if r['cap_unchanged'] else ''} | "
-                         f"{_signed(r['real_card_error'])} | {r['rate']} | {'Yes, subtraction' if r['rate_floods'] else 'No, measured'} |")
-    lines += ["", "| Hand off | Side | Card step | Real card error | Rate step | Rate error | Measured | Arithmetic |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
-    for h in cfg["hand_offs"]:
-        p = a_plan(cfg, h)
-        for q in p["low_pairs"]:
-            lines.append(f"| {h.capitalize()} | Low, decides | {p['reference_cap']} to {q['cap']} | {_signed(q['real_error'])} | "
-                         f"{p['reference_rate']} to {q['rate']} | {_signed(q['real_error'])} | Cap output | Rate output (A9) |")
-        q = p["high_pair"]
-        lines.append(f"| {h.capitalize()} | High, decides | {p['reference_cap']} to {q['cap']} | {_signed(q['real_error'])} | "
-                     f"{p['reference_rate']} to {q['rate']} | {_signed(q['rate_error'])} | Rate floor WIP | Cap floor WIP (equals the cap) |")
+    lines = ["| Reference | Hand off | Nominal error | Cards after rounding | Real card error | Rate at the same nominal error | Rate above capacity? |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
+    refs = cfg["test_a"]["references"]
+    for ref in refs:
+        for h in cfg["hand_offs"]:
+            for r in a_plan(cfg, h, ref)["card_rows"]:
+                lines.append(f"| {ref['rate']} | {h.capitalize()} | {_signed(r['nominal'])} | {r['cap']}{' (unchanged)' if r['cap_unchanged'] else ''} | "
+                             f"{_signed(r['real_card_error'])} | {r['rate']} | {'Yes, subtraction' if r['rate_floods'] else 'No, measured'} |")
+    lines += ["", "| Reference | Hand off | Side | Card step | Real card error | Rate step | Rate error | Measured | Arithmetic |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for ref in refs:
+        for h in cfg["hand_offs"]:
+            p = a_plan(cfg, h, ref)
+            for q in p["low_pairs"]:
+                lines.append(f"| {ref['rate']} | {h.capitalize()} | Low | {p['reference_cap']} to {q['cap']} | {_signed(q['real_error'])} | "
+                             f"{p['reference_rate']} to {q['rate']} | {_signed(q['real_error'])} | Cap output | Rate output (A9) |")
+            q = p["high_pair"]
+            lines.append(f"| {ref['rate']} | {h.capitalize()} | High | {p['reference_cap']} to {q['cap']} | {_signed(q['real_error'])} | "
+                         f"{p['reference_rate']} to {q['rate']} | {_signed(q['rate_error'])} | Rate floor WIP | Cap floor WIP (equals the cap) |")
     return "\n".join(lines)
 
 
@@ -552,19 +671,22 @@ def prose_values(cfg):
     a, b = cfg["test_a"], cfg["test_b"]
     ta, tb = a["thresholds"], b["thresholds"]
     hz = dict(b["horizons"])
+    first, second = a["references"]
     return {
         "seed": str(cfg["seed"]), "reps": str(cfg["replications"]), "resamples": f"{cfg['bootstrap_resamples']:,}",
-        "orders": str(cfg["plant"]["order_rate"]), "ref_rate": str(a["reference_rate"]),
-        "ref_cap_literal": str(a["reference_cap"]["literal"]), "ref_cap_none": str(a["reference_cap"]["none"]),
+        "orders": str(cfg["plant"]["order_rate"]), "ref_rate": str(first["rate"]),
+        "ref_cap_literal": str(first["cap"]["literal"]), "ref_cap_none": str(first["cap"]["none"]),
+        "ref2_rate": str(second["rate"]), "ref2_cap_literal": str(second["cap"]["literal"]), "ref2_cap_none": str(second["cap"]["none"]),
         "errors": ", ".join(_pct(e) for e in a["errors"]), "output_share": str(ta["OUTPUT_SHARE_MAX"]),
-        "wip_share": str(ta["WIP_SHARE_MAX"]), "high_rate": str(_rate(a["reference_rate"] * (1 + a["high_side_rate_error"]))),
+        "wip_share": str(ta["WIP_SHARE_MAX"]), "high_rate": str(_rate(first["rate"] * (1 + a["high_side_rate_error"]))),
+        "high_rate2": str(_rate(second["rate"] * (1 + a["high_side_rate_error"]))),
         "high_error": _pct(a["high_side_rate_error"]), "a_horizon": f"{a['horizon']:,}", "a_warmup": f"{a['warmup']:,}",
         "rate_first": str(b["rates"][0]), "rate_last": str(b["rates"][-1]), "cap_first": str(b["caps"][0]),
-        "cap_last": str(b["caps"][-1]), "band_low": str(b["output_band"][0]), "band_high": str(b["output_band"][1]),
+        "band_low": str(b["output_band"][0]), "band_high": str(b["output_band"][1]),
         "gap_low": str(b["gap_band"][0]), "gap_high": str(b["gap_band"][1]), "ratio_min": str(tb["RATIO_MIN"]),
         "ratio_max": str(tb["RATIO_MAX"]), "settle": str(tb["SETTLE_RATIO_MAX"]), "growth": str(tb["FLOOR_GROWTH_MAX"]),
-        "min_counted": str(tb["MIN_COUNTED"]), "long": f"{b['decide_horizon']:,}", "long_warmup": f"{hz[b['decide_horizon']]:,}",
-        "short": f"{b['settle_against_horizon']:,}", "game": f"{b['horizons'][0][0]:,}",
+        "min_counted": str(tb["MIN_COUNTED"]), "reach_min": str(tb["REACH_MIN_FOR_GAME_CLAIM"]),
+        "long": f"{b['decide_horizon']:,}", "short": f"{b['settle_against_horizon']:,}", "game": f"{b['horizons'][0][0]:,}",
         "extra_caps": ", ".join(str(c) for c in b["caps"] if c > 20), "boundary": " and ".join(str(r) for r in b["report_only_rates"]),
     }
 
@@ -616,6 +738,15 @@ def _refuse(msg):
     sys.exit(2)
 
 
+def model_checks_problem():
+    """Report mode's precondition: both check suites pass on the files under the hash. Not in a test of this function."""
+    for name in CHECK_SUITES:
+        r = subprocess.run([sys.executable, os.path.join(HERE, name)], capture_output=True, check=False)
+        if r.returncode != 0:
+            return f"{name} did not pass, so no result can be used"
+    return None
+
+
 def report_problem(cfg, out, pending=None):
     """A reason to refuse a report run, or None."""
     why = approval_problem() if pending is None else pending
@@ -634,10 +765,10 @@ def main(argv=None):
     ap.add_argument("--numbers", action="store_true", help="print the numbers, or with --write refresh the doc")
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--reworded", action="store_true", help="with --numbers: record that the sentences were reread")
-    ap.add_argument("--approval-line", action="store_true", help="print the line Sagar pastes into the doc to approve")
+    ap.add_argument("--approval-line", action="store_true", help="print the approval line for the doc as it stands")
+    ap.add_argument("--assumed", action="store_true", help="with --approval-line: print the assumed form, not read by Sagar")
     ap.add_argument("--test", choices=("a", "b", "all"))
     ap.add_argument("--mode", choices=("smoke", "report"), default="smoke")
-    ap.add_argument("--out", help="report mode only")
     a = ap.parse_args(argv)
     cfg = load_tests()
     if a.numbers:
@@ -659,7 +790,7 @@ def main(argv=None):
         why = prose_problem()
         if why:
             _refuse(why + ". Reread and reword the doc, then run --numbers --reworded")
-        print(approval_line())
+        print(approval_line(assumed=a.assumed))
         return
     if a.list:
         for which, name in (("a", "Test A"), ("b", "Test B")):
@@ -670,30 +801,31 @@ def main(argv=None):
     cells = cells_of(cfg, a.test)
     cache = {}
     if a.mode == "smoke":
-        if a.out:
-            _refuse("a smoke run writes no file")
         step = max(1, len(cells) // SMOKE_CELLS)
         for c in cells[::step][:SMOKE_CELLS]:
             run_cell(cfg, c[:4] + (SMOKE_HORIZON, SMOKE_WARMUP), SMOKE_SEED, SMOKE_REPS, cache)
             print(f"ok {cell_name(c)}")     # no numbers in smoke mode
         return
-    out = a.out or RESULTS_PATH
-    why = report_problem(cfg, out)
+    if a.test != "all":
+        _refuse("report mode runs --test all and nothing less")
+    why = report_problem(cfg, RESULTS_PATH) or model_checks_problem()
     if why:
         _refuse(why)
+    form = approval_form()
     records = [run_cell(cfg, c, cfg["seed"], cfg["replications"], cache) for c in cells]
     r = _git(["rev-parse", "HEAD"], HERE)
     payload = {"command": "python3 probe/guard_rail_sweeps.py " + " ".join(argv if argv is not None else sys.argv[1:]),
                "seed": cfg["seed"], "replications": cfg["replications"],
                "generated_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                "commit": r.stdout.decode().strip() if r.returncode == 0 else None, "approval_hash": current_approval_hash(),
-               "cells": records}
-    if a.test == "all":
-        payload["verdicts"] = verdicts(cfg, records)
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    with open(out, "x", encoding="utf-8") as fh:
+               "approval_form": form, "cells": records, "verdicts": verdicts(cfg, records, form)}
+    os.makedirs(os.path.dirname(RESULTS_PATH), exist_ok=True)
+    partial = RESULTS_PATH + ".partial"     # a crash leaves only this, which a later full run replaces
+    with open(partial, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, indent=1)
-    print("wrote", out)
+    os.link(partial, RESULTS_PATH)          # raises if a result is there, so a result is never overwritten
+    os.remove(partial)
+    print("wrote", RESULTS_PATH)
 
 
 if __name__ == "__main__":

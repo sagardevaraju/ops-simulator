@@ -22,6 +22,8 @@ export function settings(over: Partial<RunSettings> = {}): RunSettings {
     handOff: "literal",
     mode: "batch",
     params: {},
+    planCapacityPpm: 1_000_000,
+    planErrorPpm: null,
     ...over,
   };
 }

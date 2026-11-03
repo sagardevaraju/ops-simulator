@@ -54,16 +54,17 @@ The loop doesn't stop at these. It takes the recommended option, records it as a
 
 | Point | What the loop does | What stays owed by Sagar |
 | --- | --- | --- |
-| Guard rail tests | Records the approval as assumed, then runs the sweeps | He may change them. A change after the sweeps needs a new seed |
-| Engine batch | Merges once CI and the review pass | The hand check. Traces stay `checkedBySagar: false` until he does it |
-| Server access tests | Merges once CI and the review pass | Reading them |
+| Guard rail tests | Records the approval in the form "ASSUMED under Sagar's instruction of 2026-10-31, not read by him", then runs the sweeps. The result file and the deck say so | He may read them. A later change is a new exploratory test with both results reported, never a rerun |
+| Open design choices, such as the hidden capacity form and objective numbers | Takes the reviewed recommendation and marks it assumed in the document | He may overrule them |
+| Engine batch | Merges once CI and the review pass, recording the merge as not reviewed by him | The hand check. Traces stay `checkedBySagar: false`, and stay out of the deck's correctness list, until he does it |
+| Server access tests | Merges once CI and the review pass, recording the merge as not reviewed by him | Reading them |
 | Trial readiness | Records the evidence and stops the loop | His judgment of look and feel, and what the trial covers |
 
 The loop still stops for anything outside this project, hosting or deploys, accounts, or making the repository public, and when a check fails twice for the same reason.
 
 ## Guard rail tests
 
-The lesson is exploratory until these pass. If they fail, the game teaches only what the recorded data shows, with the lesson labelled as exploratory, and the loop stops to ask him.
+The lesson is exploratory until these pass. If they fail, the game teaches only what the recorded data shows, the lesson says it failed its test, and the loop stops to ask him.
 
 ## Risks
 
