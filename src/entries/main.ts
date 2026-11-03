@@ -6,6 +6,7 @@ import "uplot/dist/uPlot.min.css";
 import "../ui/styles.css";
 import { h } from "../ui/dom";
 import { experimentsScreen } from "../ui/experiments";
+import { handPlayScreen } from "../ui/handPlay";
 import { homeScreen } from "../ui/home";
 import type { Screen } from "../ui/screen";
 import { testTabScreen } from "../ui/testTab";
@@ -130,6 +131,7 @@ function screenFor(hash: string): Screen {
   if (parts.length === 0) return homeScreen();
   if (parts[0] === "experiments" && parts.length <= 2) return experimentsScreen(parts[1] ? decodeURIComponent(parts[1]) : undefined);
   if (parts[0] === "checks" && parts.length === 1) return testTabScreen();
+  if (parts[0] === "play" && parts.length === 1) return handPlayScreen();
   return notFound(path);
 }
 

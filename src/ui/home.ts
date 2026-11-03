@@ -24,6 +24,7 @@ export function homeScreen(): Screen {
         { class: "lede" },
         "When you cannot be sure what your line can really do, should you set a release rate or cap the work on the floor? This simulator runs both on the same plant, so you can see what each mistake costs.",
       ),
+      h("div", { class: "btn-group" }, h("a", { class: "btn btn-primary btn-lg", href: "#/play" }, "Start playing")),
     ),
 
     h(
@@ -111,7 +112,7 @@ export function homeScreen(): Screen {
             {},
             `${NAMED_SETTINGS.length} named settings the deck cites, on the record's seed, with 95% intervals. A level is shown only once it has settled, and a growing queue shows its growth rate.`,
           ),
-          h("span", { class: "btn btn-primary tile-action" }, "Open the experiments"),
+          h("span", { class: "btn tile-action" }, "Open the experiments"),
         ),
         h(
           "a",
