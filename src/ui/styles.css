@@ -2162,3 +2162,619 @@ details[open] > summary::before {
     animation: none;
   }
 }
+
+/* ---------- App shell and screens ----------
+   Added with the first real screens. Everything below uses the tokens above, so a theme or token
+   change carries through. Phone rules are set aside for now, as docs/local_trial_plan.md says, so
+   these are written and checked at desktop widths. */
+
+.app {
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--s-4);
+  top: -4rem;
+  z-index: 10;
+  padding: var(--s-2) var(--s-4);
+  background: var(--surface);
+  color: var(--ink);
+  border: 2px solid var(--focus);
+  border-radius: var(--r-2);
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.skip-link:focus {
+  top: var(--s-2);
+}
+
+.app-header {
+  background: var(--surface);
+  border-bottom: 2px solid var(--ink);
+}
+
+.app-header-inner,
+.app-footer-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+  display: flex;
+  align-items: center;
+  gap: var(--s-6);
+}
+
+.app-header-inner {
+  min-height: 3.75rem;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+  color: var(--ink);
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-stretch: 104%;
+  font-size: var(--text-md);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.brand-sub {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* A kraft crate on an ink plate: the floor's job, stamped small */
+.brand-mark {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--r-1);
+  background: var(--ink);
+  position: relative;
+  flex: none;
+}
+
+.brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0.375rem;
+  border-radius: 2px;
+  background: var(--crate);
+  box-shadow: inset 0 0 0 1.5px var(--crate-edge);
+}
+
+.app-nav {
+  display: flex;
+  gap: var(--s-1);
+  margin-right: auto;
+}
+
+.app-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3.75rem;
+  padding: 0 var(--s-3);
+  color: var(--muted);
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+}
+
+.app-nav a:hover {
+  color: var(--ink);
+  border-bottom-color: var(--border-strong);
+}
+
+.app-nav a[aria-current="page"] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+/* A disabled segment keeps its radio hidden, since input:disabled above would show it at half opacity */
+.seg input:disabled {
+  opacity: 0;
+  cursor: not-allowed;
+}
+
+.seg label:has(input:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.choice:has(input:disabled) {
+  cursor: not-allowed;
+  color: var(--muted);
+}
+
+.seg-sm label {
+  min-height: 1.875rem;
+  padding: 0.2rem var(--s-3);
+  font-size: var(--text-xs);
+}
+
+.app-footer {
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.app-footer-inner {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-6);
+  padding-top: var(--s-5);
+  padding-bottom: var(--s-6);
+}
+
+/* The app's pages share the header's width, so every left edge lines up. */
+.app main.shell {
+  max-width: 1320px;
+}
+
+.page-head h1:focus {
+  outline: none;
+}
+
+.page-head h1:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+/* Home */
+
+.home-head {
+  padding: var(--s-6) 0 var(--s-2);
+}
+
+.home-head .lede {
+  max-width: 60ch;
+}
+
+.lesson-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: var(--s-4);
+  align-items: start;
+}
+
+.lesson .display {
+  max-width: none;
+}
+
+.facts-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--s-2);
+}
+
+.facts-list li {
+  display: flex;
+  gap: var(--s-3);
+  align-items: baseline;
+  justify-content: space-between;
+  padding: var(--s-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.facts-list li .tag {
+  flex: none;
+}
+
+.tile {
+  color: var(--ink);
+  text-decoration: none;
+  display: grid;
+  align-content: start;
+  gap: var(--s-3);
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+
+.tile:hover {
+  border-color: var(--border-strong);
+}
+
+.tile p {
+  color: var(--muted);
+}
+
+.tile .nameplate {
+  justify-self: start;
+}
+
+.tile-action {
+  justify-self: start;
+  margin-top: var(--s-2);
+}
+
+.evidence-key {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--s-3) var(--s-5);
+  margin: 0;
+  align-items: baseline;
+}
+
+.evidence-key dd {
+  margin: 0;
+  color: var(--muted);
+  max-width: var(--measure);
+}
+
+/* Experiments */
+
+.exp-layout {
+  display: grid;
+  grid-template-columns: 15.5rem minmax(0, 1fr);
+  gap: var(--s-8);
+  align-items: start;
+}
+
+.setting-list {
+  position: sticky;
+  top: var(--s-4);
+  display: grid;
+  gap: var(--s-2);
+}
+
+.setting-list-head {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  padding-bottom: var(--s-2);
+  border-bottom: 2px solid var(--ink);
+}
+
+.setting-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.setting-list a {
+  display: grid;
+  gap: 2px;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-2);
+  border-left: 3px solid transparent;
+  color: var(--ink);
+  text-decoration: none;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+
+.setting-list a:hover {
+  background: var(--raised);
+}
+
+.setting-list a[aria-current="page"] {
+  background: var(--surface);
+  border-left-color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.setting-id {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.setting-title {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.setting-list a[aria-current="page"] .setting-title {
+  color: var(--ink);
+}
+
+.page-head .nameplate {
+  justify-self: start;
+}
+
+.reading p {
+  max-width: 80ch;
+}
+
+/* Each field is an inline size container, which has no width of its own, so the grid gives it one. */
+.run-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: var(--s-4) var(--s-6);
+}
+
+.run-foot {
+  border-top: 1px solid var(--border);
+  padding-top: var(--s-4);
+}
+
+.run-summary {
+  max-width: 64ch;
+}
+
+.chart-grid {
+  display: grid;
+  gap: var(--s-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+}
+
+.skeleton-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.chart-grid .chart-readout {
+  min-height: 4.2em;
+}
+
+.legend-toggles {
+  gap: var(--s-2) var(--s-3);
+}
+
+.legend-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  cursor: pointer;
+  padding: 2px var(--s-1);
+  border-radius: var(--r-1);
+}
+
+/* Show and hide is a quiet control, so its checked state is ink and the signal stays for the one primary action */
+.legend-toggle input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+}
+
+.legend-toggle input[type="checkbox"]:checked {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.legend-toggle input[type="checkbox"]:checked::before {
+  background: var(--surface);
+}
+
+.legend-toggle:has(input:not(:checked)) {
+  color: var(--muted);
+}
+
+.legend-toggle:has(input:not(:checked)) .swatch,
+.legend-toggle:has(input:not(:checked)) .legend-marker {
+  opacity: 0.35;
+}
+
+.legend-marker {
+  color: var(--series, currentColor);
+  flex: none;
+}
+
+.legend .swatch-pattern {
+  border-top: 0;
+  height: 2.5px;
+  background: repeating-linear-gradient(to right, currentColor 0 var(--on), transparent var(--on) calc(var(--on) + var(--off)));
+  width: 2.2em;
+}
+
+table.results-wide td {
+  vertical-align: top;
+}
+
+table.results-wide td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+table.results-wide td.num .interval {
+  max-width: 24ch;
+  white-space: normal;
+}
+
+.figure {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  justify-content: flex-end;
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.figure .tag {
+  font-size: 0.6875rem;
+  padding: 0.25em 0.45em;
+}
+
+.state {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+.state-growing {
+  color: var(--amber);
+}
+
+.state-unsettled {
+  color: var(--muted);
+  font-style: italic;
+}
+
+table.results-wide tbody th[scope="row"] {
+  text-align: left;
+  font-weight: 400;
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+table.results-wide tbody tr.has-note > th,
+table.results-wide tbody tr.has-note > td {
+  border-bottom: 0;
+}
+
+table.results-wide tr.row-note td {
+  padding-top: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+table.results-wide tr.group-head th {
+  text-align: left;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-sm);
+  padding: var(--s-4) var(--s-3) var(--s-2);
+  border-bottom: 1.5px solid var(--border-strong);
+}
+
+table.results-wide .flag {
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.results-details > summary {
+  font-size: var(--text-md);
+}
+
+.results-details[open] > summary {
+  margin-bottom: var(--s-2);
+}
+
+.state-key {
+  align-content: start;
+}
+
+.state-key-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s-3);
+  align-items: start;
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--border);
+}
+
+.run-record {
+  max-width: 90ch;
+}
+
+/* Checks */
+
+.tiers {
+  align-items: start;
+}
+
+.tier h3 {
+  font-size: var(--text-md);
+}
+
+.tier-result {
+  font-size: var(--text-md);
+}
+
+.check > header {
+  margin-bottom: var(--s-1);
+}
+
+.check > header h3 {
+  font-size: var(--text-md);
+  max-width: 70ch;
+}
+
+.check .status {
+  flex: none;
+}
+
+.check-tags {
+  gap: var(--s-1) var(--s-2);
+}
+
+.check p {
+  max-width: 100ch;
+}
+
+table.cases td {
+  vertical-align: top;
+}
+
+table.cases td:nth-child(2),
+table.cases td:nth-child(3) {
+  max-width: 28rem;
+}
+
+table.cases td .interval {
+  margin-left: 0;
+  margin-top: var(--s-1);
+}
+
+table.cases tr.is-failing td {
+  background: var(--down-fill);
+}
+
+.mono-ish {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.case-name {
+  font-weight: 600;
+}
+
+.first-run {
+  border-style: dashed;
+}
+
+@media (forced-colors: active) {
+  .legend-marker,
+  .legend .swatch-pattern,
+  .brand-mark {
+    forced-color-adjust: none;
+  }
+
+  .app-nav a[aria-current="page"],
+  .setting-list a[aria-current="page"] {
+    border-color: Highlight;
+  }
+}
+
+/* Below 1100 px the setting list sits above the screen rather than beside it. */
+@media (max-width: 1100px) {
+  .exp-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setting-list {
+    position: static;
+  }
+
+  .setting-list ul {
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .lesson-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .brand-sub {
+    display: none;
+  }
+}

@@ -3,8 +3,8 @@
  * carries that cell's name, so a number can be traced to its recorded twin and rerun alone.
  * tests/experiments/settings.test.ts compares every cell with probe/results/gate_model.json.
  *
- * Only CONWIP and push exist so far. E4 to E6 ship later, and E7 and E8 wait for their recorded tests
- * in docs/guard_rail_tests.md, whose seed stays unused until Sagar approves them.
+ * Only CONWIP and push exist so far. E4 to E6 ship later. E7 and E8 are the recorded tests in
+ * docs/guard_rail_tests.md, which ran on the Python gate model and are not named settings here.
  */
 import { CURRENT_VERSIONS, baseScenario, plainStation } from "../core/scenario";
 import type { HandOff, Orders, Params, ReleasePacing, Scenario, StationSettings } from "../core/types";
@@ -264,7 +264,7 @@ export const NAMED_SETTINGS: readonly NamedSetting[] = [
     id: "GuardRail",
     title: "The guard rail comparison",
     question: "A rate and a cap against the planner's error, at orders of 1.1 times plan, the decision game's load and baselines. Not Test A or Test B.",
-    evidence: "exploratory until docs/guard_rail_tests.md has run",
+    evidence: "exploratory in every state, since the recorded tests in docs/guard_rail_tests.md check errors around a stated reference and not these curves",
     seed: RECORD_SEED,
     replications: REPLICATIONS,
     skipsValidator: false,
