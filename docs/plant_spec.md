@@ -44,7 +44,7 @@ A field that is out of range or not a whole number throws `plant_index_out_of_ra
 | 0 | Service | 1 and up | 0 and up | Did this station's machine make progress this round |
 | 1 | Breakdowns | 1 and up | 0 and up | Does an outage start. Off unless a scenario sets it |
 | 2 | Orders | 0 | 0 and up | Random order pattern only |
-| 3 | Hidden capacity | 0 | 0 | One figure per attempt. `replication` is forced to 0, so intervals hold capacity fixed (inferred) |
+| 3 | Hidden capacity | 0 | 0 | One figure per attempt, the planner's error under the plan form. `replication` is forced to 0, so intervals hold it fixed (inferred) |
 | 4 | Release pacing | 0 | 0 and up | Random release pacing only, as in `probe/gate_model.py` |
 
 Ids are only ever added, so existing values do not move (inferred).
@@ -70,7 +70,11 @@ The stored setting is `successPpm` and `k`. To set a capacity, `successPpm` = ca
 
 ## Hidden capacity
 
-`capacityPpm = low + floor(value x (high - low + 1) / 1,000,000)`, a uniform whole number within the stated error range (inferred). The product stays below 2^53. The line's figure sets every station: `successPpm = capacityPpm x k`, in place of the scenario's per station value.
+**Changed to the plan form, assumed under Sagar's instruction of 2026-10-31, as relayed, and not decided by him.** The earlier form scaled every station's success chance, which moves SCV with capacity. The recorded gate tests and the guard rail tests hold the plant fixed and move the planner's figure, so the game now does the same.
+
+The hidden value is the planner's error, one signed figure per attempt from stream 3: `errorPpm = low + floor(value x (high - low + 1) / 1,000,000)`, a uniform whole number within `capacityError`, for example minus 200,000 to plus 200,000. Stations keep the scenario's own values. The earlier success chance form stays available as `capacityForm: "success"` for E2b and the deck's robustness row. The plan figure is `planCapacityPpm = floor(lineCapacityPpm x 1,000,000 / (1,000,000 + errorPpm))`, where `lineCapacityPpm` is the lowest `successPpm / k`. With a capacity error, orders arrive at `floor(loadAtPlanPpm x planCapacityPpm / 1,000,000)` per attempt, and a rate decision given as a share of plan releases at `floor(shareOfPlanPpm x planCapacityPpm / 1,000,000)`. All products stay below 2^53. The stream's values do not change, so `plantVersion` stays 1. The engine change list is in the design, under "Gate outputs required before Stage 3".
+
+**How the engine computes it, and how it compares with the gate.** Every step is a whole number floor, since hashed state must be whole numbers. `probe/gate_sweeps.py` works in floating point and rounds once to the nearest part per million, so a plan form figure, order rate or release rate can differ from the gate's by 1 or 2 parts per million. For example, at 0.80 and an error of plus 5%, the plan figure is 761,904 here and 761,905 in the gate, and at load 0.95 the order rate is 723,808 here and 723,810 there. So plan form cells are compared with the gate statistically, never round for round. At k above 1, `successPpm / k` is not floored first, so the plan figure is `floor(successPpm x 1,000,000 / (k x (1,000,000 + errorPpm)))`, exact in whole numbers. An error near minus 1,000,000 makes the plan figure huge, so a product can pass 2^53, and the engine then refuses with `invalid_settings` rather than lose precision. A random order rate above 1,000,000, which a negative error can produce, is also refused with `invalid_settings` when the run starts. The validator should check both over the whole error range, before any attempt.
 
 **Each attempt has its own secret seed.** In a session, the server draws a new random seed for each attempt, when the session starts and on `startNextAttempt`, and never uses a value from the scenario, since anyone with the scenario's code can read that. Reveal publishes only the revealed attempt's seed, so it says nothing about later attempts. Every group in a session shares each attempt's seed. Solo play uses the scenario's `decisionSeed` with the attempt number in the key (inferred). **If the server fails before reveal,** the attempt seed cannot be reached, so the admin's local comparison uses the scenario's `decisionSeed` or a seed the admin types, and the screen says this is not the session's hidden seed.
 
@@ -91,5 +95,5 @@ A down station makes no progress, and that is the only effect. An empty down mac
 ## Points for Sagar
 
 1.  **Decided by Sagar, 2026-10-31:** the validator's limit of 100,000 rounds stays for scenarios people type. The built in course robustness check runs 200,000 by calling the engine directly and skips the validator. The plant's limit stays at 1,000,000, so the plant never blocks either. This resolves contradiction 3 in `docs/module_contract.md`.
-2.  **Decided by Sagar, 2026-10-31:** hidden capacity is one figure for the line, not one per station, since the recorded gate tests use a balanced line. The form stays provisional until the gate.
+2.  **Decided by Sagar, 2026-10-31:** hidden capacity is one figure for the line, not one per station, since the recorded gate tests use a balanced line. The gate is closed, and the form is now the plan form in "Hidden capacity", assumed under his instruction of 2026-10-31.
 3.  **Decided by Sagar, 2026-10-31:** an empty broken machine can load its next job. The slides cover only a job already in the machine, and the gate model already behaves this way.

@@ -687,22 +687,98 @@ describe("settings from a scenario", () => {
     guidedRounds: 2,
     decision: null,
   };
-  it("passes settings through with no capacity error", () => {
+  const balanced = [station(800000), station(800000), station(800000)];
+  const planForm: Scenario = {
+    ...scenario,
+    stations: balanced,
+    capacityError: { lowPpm: -200000, highPpm: 200000 },
+    orders: { pattern: "steady", ratePpm: 0, loadAtPlanPpm: 950000 },
+  };
+
+  it("passes settings through with no capacity error, with the scenario's own plan figure", () => {
     const run = runSettings(scenario, { seed: 7, attempt: 1, replication: 2 });
     expect(run).toMatchObject({ plantVersion: 1, seed: 7, attempt: 1, replication: 2, handOff: "none", lineLength: 3 });
     expect(run.stations).toBe(scenario.stations);
+    expect(run.orders).toBe(scenario.orders);
+    expect(run.planCapacityPpm).toBe(800000);
+    expect(run.planErrorPpm).toBeNull();
   });
-  it("applies one hidden figure to every station as successPpm = capacity x k", () => {
-    const hidden = { ...scenario, capacityError: { lowPpm: 300000, highPpm: 400000 } };
+
+  it("plan form, the default: the plant stays put and the planner's figure moves, by hand", () => {
+    // Seed 7, attempt 2 draws value 159,673, so the error is -136,131 and the plan is 926,066 (plant.test.ts).
+    const run = runSettings(planForm, { seed: 7, attempt: 2, replication: 5 });
+    expect(run.stations).toBe(balanced);
+    expect(run.planErrorPpm).toBe(-136131);
+    expect(run.planCapacityPpm).toBe(926066);
+    // Orders at floor(950,000 x 926,066 / 1,000,000) = floor(879,762.7).
+    expect(run.orders).toEqual({ pattern: "steady", ratePpm: 879762, loadAtPlanPpm: 950000 });
+    expect(runSettings({ ...planForm, capacityForm: "plan" }, { seed: 7, attempt: 2, replication: 5 })).toEqual(run);
+  });
+
+  it("plan form: attempts move the figure, replications do not", () => {
+    const at = (attempt: number, replication: number) => runSettings(planForm, { seed: 7, attempt, replication });
+    expect(at(2, 0)).toMatchObject({ planErrorPpm: -136131, planCapacityPpm: 926066 });
+    const figures = new Set([0, 1, 2, 3, 4, 5].map((attempt) => at(attempt, 0).planCapacityPpm));
+    expect(figures.size).toBeGreaterThan(1);
+  });
+
+  it("plan form: a rate given as a share of plan becomes releaseRatePpm, by hand", () => {
+    const push = { ...planForm, method: "push", params: { onArrival: 0 } };
+    const run = runSettings(push, { seed: 7, attempt: 2, replication: 0, shareOfPlanPpm: 900000 });
+    // floor(900,000 x 926,066 / 1,000,000) = floor(833,459.4).
+    expect(run.params).toEqual({ onArrival: 0, releaseRatePpm: 833459 });
+    expect(runSettings(push, { seed: 7, attempt: 2, replication: 0, shareOfPlanPpm: 1000000 }).params.releaseRatePpm).toBe(926066);
+    // With no capacity error, the share is of the scenario's own plan figure, 800,000.
+    const fixed = { ...push, capacityError: null };
+    expect(runSettings(fixed, { seed: 7, attempt: 2, replication: 0, shareOfPlanPpm: 900000 }).params.releaseRatePpm).toBe(720000);
+  });
+
+  it("plan form: refuses orders with no load at plan, bad shares, and products past whole number precision", () => {
+    const noLoad = { ...planForm, orders: { pattern: "steady", ratePpm: 500000 } } as Scenario;
+    expect(() => runSettings(noLoad, { seed: 7, attempt: 2, replication: 0 })).toThrow(errorCode("invalid_settings"));
+    expect(() => runSettings(planForm, { seed: 7, attempt: 2, replication: 0, shareOfPlanPpm: -1 })).toThrow(errorCode("invalid_settings"));
+    // An error near minus 1,000,000 makes the plan huge, about 800,000 x 1,000,000.
+    const extreme = { ...planForm, capacityError: { lowPpm: -999999, highPpm: -999999 }, orders: { ...planForm.orders, loadAtPlanPpm: 1000000000 } };
+    expect(() => runSettings(extreme, { seed: 7, attempt: 2, replication: 0 })).toThrow(errorCode("invalid_settings"));
+    // With no order stream, load at plan is not needed.
+    const none = { ...planForm, orders: { pattern: "none", ratePpm: 0 } } as Scenario;
+    expect(runSettings(none, { seed: 7, attempt: 2, replication: 0 }).orders).toBe(none.orders);
+  });
+
+  it("plan form: a random rate above 1,000,000 is refused when the run starts", () => {
+    // Error -200,000 gives plan 1,000,000, and load 1.2 then gives a random rate of 1,200,000.
+    const fast = { ...planForm, capacityError: { lowPpm: -200000, highPpm: -200000 }, orders: { pattern: "random", ratePpm: 0, loadAtPlanPpm: 1200000 } } as Scenario;
+    const run = runSettings(fast, { seed: 7, attempt: 2, replication: 0 });
+    expect(run.orders.ratePpm).toBe(1200000);
+    expect(() => createInitialState(conwip, run)).toThrow(errorCode("invalid_settings"));
+  });
+
+  it("success form: the hidden figure sets every station as successPpm = capacity x k, as before", () => {
+    const success: Scenario = { ...scenario, capacityForm: "success", capacityError: { lowPpm: 300000, highPpm: 400000 } };
     const capacity = hiddenCapacityPpm(1, 7, 2, 300000, 400000);
-    const run = runSettings(hidden, { seed: 7, attempt: 2, replication: 5 });
+    // 300000 + floor(159,673 x 100,001 / 1,000,000) = 300000 + 15,967.
+    expect(capacity).toBe(315967);
+    const run = runSettings(success, { seed: 7, attempt: 2, replication: 5 });
     expect(run.stations.map((row) => row.successPpm)).toEqual([capacity * 2, capacity, capacity]);
+    expect(run.planCapacityPpm).toBe(800000);
+    expect(run.planErrorPpm).toBeNull();
     // Attempts differ, replications do not, since intervals hold capacity fixed.
-    expect(runSettings(hidden, { seed: 7, attempt: 2, replication: 0 }).stations).toEqual(run.stations);
-    expect(runSettings(hidden, { seed: 7, attempt: 3, replication: 5 }).stations).not.toEqual(run.stations);
+    expect(runSettings(success, { seed: 7, attempt: 2, replication: 0 }).stations).toEqual(run.stations);
+    expect(runSettings(success, { seed: 7, attempt: 3, replication: 5 }).stations).not.toEqual(run.stations);
   });
-  it("refuses a hidden figure that needs a chance above 1,000,000", () => {
-    const hidden = { ...scenario, capacityError: { lowPpm: 900000, highPpm: 950000 } };
+
+  it("success form: orders at load at plan use the scenario's plan figure", () => {
+    const success: Scenario = {
+      ...scenario,
+      capacityForm: "success",
+      capacityError: { lowPpm: 300000, highPpm: 400000 },
+      orders: { pattern: "steady", ratePpm: 0, loadAtPlanPpm: 950000 },
+    };
+    expect(runSettings(success, { seed: 7, attempt: 2, replication: 0 }).orders.ratePpm).toBe(760000);
+  });
+
+  it("success form: refuses a hidden figure that needs a chance above 1,000,000", () => {
+    const hidden: Scenario = { ...scenario, capacityForm: "success", capacityError: { lowPpm: 900000, highPpm: 950000 } };
     expect(() => runSettings(hidden, { seed: 7, attempt: 0, replication: 0 })).toThrow(errorCode("invalid_settings"));
   });
 });

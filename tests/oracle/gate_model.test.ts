@@ -54,6 +54,8 @@ function cellSettings(cell: Cell): RunSettings {
     handOff: cell.handOff,
     mode: "batch",
     params,
+    planCapacityPpm: 1_000_000,
+    planErrorPpm: null,
   };
 }
 

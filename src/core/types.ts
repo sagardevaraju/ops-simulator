@@ -136,7 +136,12 @@ export type Station = StationSettings;
 export type BreakdownWindow = { station: number; fromRound: number; rounds: number };
 
 export type OrderPattern = "none" | "steady" | "random";
-export type Orders = { pattern: OrderPattern; ratePpm: number };
+/**
+ * With a capacity error, ratePpm is set for each attempt as loadAtPlanPpm x the plan figure,
+ * so loadAtPlanPpm is needed then. Otherwise ratePpm is used as given.
+ */
+export type Orders = { pattern: OrderPattern; ratePpm: number; loadAtPlanPpm?: number };
+export type CapacityForm = "plan" | "success";
 export type ReleasePacing = "even" | "random";
 
 export type PlantSettings = {
@@ -156,6 +161,10 @@ export type RunSettings = PlantSettings & {
   handOff: HandOff;
   mode: Mode;
   params: Params;
+  /** The planner's figure for this attempt, jobs a round in parts per million. Never hashed. */
+  planCapacityPpm: number;
+  /** The signed planner's error drawn for this attempt, null with no capacity error or under the success form. */
+  planErrorPpm: number | null;
 };
 
 export type Versions = { app: number; engine: number; plant: number; methods: number };
@@ -174,7 +183,14 @@ export type Scenario = {
   decisionSeed: number;
   stations: StationSettings[];
   breakdownWindows: BreakdownWindow[];
+  /** plan by default. success scales every station instead, for E2b and the deck's robustness row. */
+  capacityForm?: CapacityForm;
+  /**
+   * Under the plan form, the signed planner's error range, at least minus 999,999. Under the success
+   * form, the range of the hidden line capacity itself, as before.
+   */
   capacityError: { lowPpm: number; highPpm: number } | null;
+  /** Ignored under the plan form when capacityError is set, since each attempt derives its own. */
   planCapacityPpm: number;
   orders: Orders;
   releasePacing: ReleasePacing;
