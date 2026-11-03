@@ -44,7 +44,7 @@ The page is a placeholder until the build starts.
 | --- | --- |
 | `npm run dev` | Runs the site locally |
 | `npm run typecheck` | Type checks all code, tests and config files |
-| `npm run build` | Type checks and builds the site |
+| `npm run build` | Type checks and builds the site, then compiles the two function files to `.tmp/functions` as plain ESM. `npm run test:api` compiles them again and loads the output under Node |
 | `npm run preview` | Serves the built site |
 | `npm test` | Runs core, method and oracle tests |
 | `npm run test:coverage` | The same, with the 90% branch coverage check on core and methods |
