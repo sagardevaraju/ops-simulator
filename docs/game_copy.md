@@ -1,0 +1,102 @@
+# Game copy
+
+Every word a player sees on the start screen and in the decision game, in one place so it can be read and changed before it reaches the code. Words in braces are filled in from the run. The voice is a friendly instructor talking out loud: short sentences, "you", everyday words. The copy was checked with the humanizer skill. A real term appears only when the game is teaching it, and it is explained the first time.
+
+Words used throughout:
+
+* **Job:** one piece of work moving down the line.
+* **Jobs waiting on the floor:** every job that has started and not yet shipped. Never "floor WIP".
+* **Ship each round:** how many jobs leave the line each round. Never "throughput".
+* **Pace:** how fast you let new jobs onto the floor. **Cards:** the passes that cap the floor.
+* **The plan:** what your planner says the line can make. The line itself never changes. The plan is what may be off.
+
+## Start screen
+
+* Small label: Push and Pull Production Control Simulator
+* Heading: Run a small factory line and see how many jobs you can ship.
+* Line under it: Your planner tells you how much the line can make. The planner might be wrong. You choose how to feed the line, then you see what happens.
+* Button: Start playing
+* Note: About five minutes. Everything runs in your browser.
+
+## Step 1: Here's your line
+
+* Three machines in a row. Every job goes through all three, then ships.
+* Your planner says how many jobs the line can make each round. We'll call that 100%.
+* But the planner can be off by up to 20%, too high or too low. You won't find out which until the end.
+* Customers order a little more than the plan, 110% of it. So there's always more work waiting than the plan says the line can handle.
+* A round is one tick of the clock. Each run lasts 5,000 rounds.
+* **Your goal:** ship at least 90% of what the line could really ship, and keep 12 jobs or fewer waiting on the floor.
+* Button: Make your call
+
+## Step 2: Make your call
+
+* You can feed the line in one of two ways. Pick one.
+* **Set a pace.** New jobs go onto the floor at a steady pace. You choose how fast, as a share of the plan.
+* **Cap the floor.** You hand out a fixed number of cards. A job needs a card to start and gives it back when it ships. So the floor never holds more jobs than you have cards.
+* Pace slider: Pace, {90%} of the plan
+* Cards slider: Cards, {12}
+* Now guess what will happen. Your guesses don't change the run. They're just for you.
+* How much will you ship each round, as a share of the plan? {%}
+* Will the pile of jobs on the floor level off, or keep climbing? Levels off. Keeps climbing.
+* About how many jobs will be waiting on the floor? {jobs}
+* Hint with cards: With {12} cards it can't be more than {12}.
+* Button: Run the line
+* While it runs: Running your line 200 times with different luck, plus four other ways to feed it. {12} of {25} done.
+* Button while running: Stop
+
+## Step 3: What happened
+
+* Big line: The plan was {12%} too high. / The plan was {12%} too low. / The plan was right on.
+* Under it: So the line could really do less than the plan said. / So the line could really do more than the plan said.
+* You shipped {95%} of the plan each round. You guessed {100%}.
+* Jobs waiting on the floor: {11.8}, and it leveled off. You guessed {12}.
+* Jobs waiting on the floor: still climbing, about {20} more every 100 rounds. Any count would only tell you how long we ran it.
+* Jobs waiting on the floor: we couldn't tell. After 5,000 rounds it hadn't clearly leveled off or kept climbing.
+* Customers waited {15} rounds on average, from order to shipping. / Customers waited longer and longer. The wait is still climbing.
+* Goal met: You hit the goal.
+* Goal missed: You missed the goal. {reasons}
+  * You shipped {85%} of what the line could really ship, short of 90%.
+  * The floor kept filling up.
+  * More than 12 jobs were waiting on the floor.
+  * Orders piled up outside the line.
+  * Too close to call, so it doesn't count as met.
+* Your guesses scored {82} out of 100.
+* Note: These are averages over 200 runs of this same line, each with different luck. The range shows where most runs landed.
+* Heading: How other choices did on this same line
+* Rows: A pace at the plan. Let every order straight in. 7 cards. 12 cards.
+* Columns: Shipped each round. Jobs waiting on the floor. Customer wait.
+* Button: Try the other way on this line
+
+## Step 4: Try the other way
+
+* Same line, same plan, same luck. This time feed it the other way. You don't need to guess this round.
+* Button: Run it
+* Heading when done: Your two tries, side by side
+* Button: See what a wrong guess costs
+
+## Step 5: What a wrong guess costs
+
+* While it runs: Running both ways with a 20% mistake, on this same line.
+* Intro: Nobody knows their line exactly. So we took a sensible starting point for each way and made it 20% wrong, once too low and once too high.
+* Cards, 20% too few: you ship {3%} less.
+* Cards, 20% too many: {2} more jobs wait on the floor, and that's where it stops.
+* Pace, 20% too slow: you ship {20%} less.
+* Pace, 20% too fast: the floor keeps filling up, about {10} more jobs every 100 rounds.
+* Big line: A card cap is a guard rail.
+* Under it: When you're not sure what your line can do, a cap keeps a bad guess small. Too few cards cost you a little output, and too many add a few jobs before the cap stops them. A pace has nothing like that. Set it too slow and every missing bit of pace is output you lose. Set it too fast and the floor just keeps filling.
+* When this plan didn't show it: This time a fast pace didn't flood the floor, because the plan was low and the line had room to spare. Try a new plan and you'll likely see it.
+* Note: We tested this idea on 200 fresh runs, for a busy line like this one that ships about three quarters of a job each round and has more orders than it can make. On a quieter line the gap is smaller.
+* Button: Try a new plan
+
+## Your tries so far
+
+* Heading: Your tries
+* Each: Plan {12%} high, {12 cards}, goal met. / goal missed.
+* Before the first: Your tries will show up here.
+
+## When something goes wrong
+
+* Heading: The run stopped before it finished
+* Nothing is lost. Your tries so far are still here. Try again, and if it keeps happening, reload the page.
+* Button: Try again
+* Stopped by you: You stopped the run. Nothing from it is shown. Run it again when you're ready.
