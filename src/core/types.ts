@@ -201,7 +201,13 @@ export type Scenario = {
   /** Gate output, so its parts stay open until the gate settles them. */
   decision: {
     menu: unknown;
-    objective: { floorWipLimit: number; customerWaitTarget: number };
+    /**
+     * Floor WIP at most the limit, output at least this share of the ceiling, and, where orders are
+     * below true capacity, an outside backlog growing by at most this many jobs a round.
+     */
+    objective: { floorWipLimit: number; outputShareMin: number; backlogGrowthMax: number };
+    /** The floor settles when the upper end of its growth interval is at most this, jobs a round. */
+    settleGrowthMax: number;
     predicted: unknown;
     baselines: unknown;
     timeBudget: unknown;

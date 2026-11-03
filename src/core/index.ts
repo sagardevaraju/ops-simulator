@@ -6,3 +6,7 @@ export * from "./plant";
 export * from "./replay";
 export * from "./rng";
 export type * from "./types";
+export * from "./scenario";
+export * from "./stats";
+export * from "./validator";
+export * from "./methodCatalog";
