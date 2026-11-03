@@ -44,7 +44,7 @@ A field that is out of range or not a whole number throws `plant_index_out_of_ra
 | 0 | Service | 1 and up | 0 and up | Did this station's machine make progress this round |
 | 1 | Breakdowns | 1 and up | 0 and up | Does an outage start. Off unless a scenario sets it |
 | 2 | Orders | 0 | 0 and up | Random order pattern only |
-| 3 | Hidden capacity | 0 | 0 | One figure per attempt. `replication` is forced to 0, so intervals hold capacity fixed (inferred) |
+| 3 | Hidden capacity | 0 | 0 | One figure per attempt, the planner's error under the plan form. `replication` is forced to 0, so intervals hold it fixed (inferred) |
 | 4 | Release pacing | 0 | 0 and up | Random release pacing only, as in `probe/gate_model.py` |
 
 Ids are only ever added, so existing values do not move (inferred).
@@ -70,7 +70,9 @@ The stored setting is `successPpm` and `k`. To set a capacity, `successPpm` = ca
 
 ## Hidden capacity
 
-`capacityPpm = low + floor(value x (high - low + 1) / 1,000,000)`, a uniform whole number within the stated error range (inferred). The product stays below 2^53. The line's figure sets every station: `successPpm = capacityPpm x k`, in place of the scenario's per station value.
+**Changed to the plan form, assumed under Sagar's instruction of 2026-10-31, as relayed, and not decided by him.** The earlier form scaled every station's success chance, which moves SCV with capacity. The recorded gate tests and the guard rail tests hold the plant fixed and move the planner's figure, so the game now does the same.
+
+The hidden value is the planner's error, one signed figure per attempt from stream 3: `errorPpm = low + floor(value x (high - low + 1) / 1,000,000)`, a uniform whole number within `capacityError`, for example minus 200,000 to plus 200,000. Stations keep the scenario's own values. The plan figure is `planCapacityPpm = floor(lineCapacityPpm x 1,000,000 / (1,000,000 + errorPpm))`, where `lineCapacityPpm` is the lowest `successPpm / k`. With a capacity error, orders arrive at `floor(loadAtPlanPpm x planCapacityPpm / 1,000,000)` per attempt, and a rate decision given as a share of plan releases at `floor(shareOfPlanPpm x planCapacityPpm / 1,000,000)`. All products stay below 2^53. The stream's values do not change, so `plantVersion` stays 1. The engine change list is in the design, under "Gate outputs required before Stage 3".
 
 **Each attempt has its own secret seed.** In a session, the server draws a new random seed for each attempt, when the session starts and on `startNextAttempt`, and never uses a value from the scenario, since anyone with the scenario's code can read that. Reveal publishes only the revealed attempt's seed, so it says nothing about later attempts. Every group in a session shares each attempt's seed. Solo play uses the scenario's `decisionSeed` with the attempt number in the key (inferred). **If the server fails before reveal,** the attempt seed cannot be reached, so the admin's local comparison uses the scenario's `decisionSeed` or a seed the admin types, and the screen says this is not the session's hidden seed.
 

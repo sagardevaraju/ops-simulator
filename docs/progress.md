@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-11-03, review findings fixed in the guard rail tests and the design
+
+Section A of `docs/reviews/open_findings_2026-11-01.md` (on `build/engine`), items 1 to 16. Values are assumed under Sagar's instruction of 2026-10-31, as relayed, and not decided by him. The tests accept an assumed approval line, and none is committed. No guard rail cell has run. The plant spec and data model now use the plan form, and the engine change list is in the design. The engine itself is unchanged. These merges are not reviewed by Sagar.
+
 ## 2026-10-31, item 46 folded in and guard rail tests drafted
 
 The gate outputs, the spec changes and the known changes below are in the design. "Plan check after the gate" there names what went stale. The classmate tests are cut. A fresh reviewer's check of the plan is still due before item 8.

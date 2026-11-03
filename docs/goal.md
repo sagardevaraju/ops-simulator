@@ -20,7 +20,7 @@ Each pass:
 2.  Take the next item whose dependencies are met, on a branch.
 3.  Build it, using the relevant skills, with Sonnet or above for code.
 4.  Run `npm run build`, `npm run lint`, `npm test` and the probes. Have a fresh Opus agent review it. Fix what the review confirms.
-5.  Open a pull request. Merge it into `main` once CI passes and the review has no open blockers or major findings, unless the list below makes it his review first. Merging never deploys: `vercel.json` turns off automatic deployment.
+5.  Open a pull request. Merge it into `main` once CI passes and an independent Opus review has no open blockers or major findings. Under Sagar's instruction of 2026-10-31 ("assume approved and continue towards the goal"), the reviews listed below as his are assumed, and each such merge is recorded in `docs/progress.md` as not reviewed by him. Merging never deploys: `vercel.json` turns off automatic deployment.
 6.  Record the result and what comes next in `docs/progress.md`.
 
 Stop and ask Sagar when:
@@ -45,14 +45,14 @@ The loop prepares the material and waits. It does not act for him, and it does n
 
 | Step | When |
 | --- | --- |
-| Hand check the first 8 rounds of each method | Nov 4 |
-| Review the engine and hand traces before their pull requests merge, until item 42 passes | From Nov 10 |
-| Review access tests for the server foundation before they merge (items 17 to 21) | By Nov 15 |
+| Hand check the first 8 rounds of each method. Still owed, and not assumed. Hand traces stay out of the deck's correctness list until he has done it | Nov 4 |
+| Review the engine and hand traces before their pull requests merge, until item 42 passes. Assumed under his instruction of 2026-10-31: merges follow CI and an independent Opus review, recorded as not reviewed by him | From Nov 10 |
+| Review access tests for the server foundation before they merge (items 17 to 21). Assumed under his instruction of 2026-10-31, the same way | By Nov 15 |
 | Approve item 3's specs | Nov 4 |
 | Create the Vercel and Turso accounts and settings (item 45) | Nov 10 |
 | Approve the recorded gate tests before the sweeps run | Before Nov 10 |
 | Call go or no go at the gate | Done 2026-10-31, no go |
-| Approve `docs/guard_rail_tests.md` before those tests run, and decide the decision game values marked open or proposed in the design | When ready, it does not hold Stage 3 |
+| Approve `docs/guard_rail_tests.md` before those tests run, and decide the decision game values marked assumed in the design. Under his instruction of 2026-10-31 these may be assumed with the doc's assumed approval line, which says it was not read by him | When ready, it does not hold Stage 3 |
 | Name the reference phone, and compare hashes and frame rate on real Safari and that phone | Nov 12 and Nov 21 |
 | Judge whether it looks and feels fun | Nov 21 onward |
 | Approve each deploy that shows the game, check dashboards, and switch rooms off at 50% of any limit | Daily once functions go live |
