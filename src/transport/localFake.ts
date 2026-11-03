@@ -15,6 +15,7 @@
  *   5. The session version and the activity throttle are not kept, as nothing reads them yet.
  *   6. Calls run one at a time, so it cannot show a race between two sends.
  *   7. A join must carry a token, which polling.ts always sends. The server also accepts none.
+ *   8. adminManage answers not_found. The world's removeGroup, lockJoins and newClassCode stand in.
  * Routes that later items build answer not_found here too, as they do on the server for now.
  */
 import type { Action, Scenario, Versions } from "../core/types.js";
@@ -23,15 +24,14 @@ import type { TokenStore } from "./polling.js";
 import { memoryTokenStore, withCodeToken, withoutSeat } from "./polling.js";
 import {
   actingStation, parseSince, playIsOver, playUntil, CODE_ALPHABET, CODE_LENGTH, cleanNickname, isCodeFormat, isRoomScenario, MAX_ACTIONS_PER_GROUP,
-  MAX_GROUPS_PER_SESSION, MAX_MEMBER_ROWS_PER_GROUP, newPlayerToken, normalizeCode, parseClientAction, phaseAllows,
+  MAX_GROUP_ROWS_PER_SESSION, MAX_GROUPS_PER_SESSION, newPlayerToken, normalizeCode, parseClientAction, phaseAllows,
   POLL_PAGE_ACTIONS, POLL_PAGE_CHAT, sameAction, sameVersions, scenarioIsValid, SEATS_PER_GROUP,
   stationsAfterJoin,
-  type ChatMessage, type ErrorCode, type GroupDecision, type Joined, type LookupResult, type Phase, type PollUpdate,
+  type AdminManaged, type ChatMessage, type ErrorCode, type GroupDecision, type Joined, type LookupResult, type Phase, type PollUpdate,
   type Result, type ServerErrorCode, type SessionCreated, type Since, type Transport,
 } from "./transport.js";
 
 const MAX_SESSIONS = 2;
-const MAX_GROUP_ROWS = 3 * MAX_GROUPS_PER_SESSION;
 
 type FakeMember = { token: string; seat: number; nickname: string; stations: number[]; left: boolean };
 type FakeGroup = {
@@ -40,7 +40,7 @@ type FakeGroup = {
 };
 type FakeSession = {
   id: string; classCode: string; scenario: Scenario; seeds: Record<string, number>; phase: Phase; attempt: number;
-  revealedAttempt: number | null; createdAt: number; expiresAt: number; lastActivityAt: number; playStartedAt: number | null;
+  revealedAttempt: number | null; createdAt: number; expiresAt: number; lastActivityAt: number; playStartedAt: number | null; joinsLocked: boolean;
   decisions: { attempt: number; decision: GroupDecision }[];
 };
 
@@ -118,6 +118,27 @@ export class LocalFakeWorld {
   }
 
   // What the admin routes will do once they exist. Tests and demos drive these directly.
+
+  /** Everyone in it leaves and it locks, as admin/manage removeGroup does. */
+  removeGroup(groupId: string): void {
+    const group = this.groups.get(groupId);
+    if (!group) return;
+    for (const m of group.members) if (!m.left) { m.left = true; m.stations = []; }
+    group.locked = true;
+    group.version++;
+  }
+
+  lockJoins(sessionId: string, locked: boolean): void {
+    const session = this.sessions.get(sessionId);
+    if (session) session.joinsLocked = locked;
+  }
+
+  newClassCode(sessionId: string): string | null {
+    const session = this.sessions.get(sessionId);
+    if (!session) return null;
+    session.classCode = randomCode();
+    return session.classCode;
+  }
 
   lockGroup(groupId: string, locked = true): void {
     const group = this.groups.get(groupId);
@@ -264,7 +285,7 @@ class LocalFakeClient implements Transport {
       const session: FakeSession = {
         id: crypto.randomUUID(), classCode: randomCode(), scenario, seeds: { "1": randomSeed() },
         phase: scenario.guidedRounds > 0 ? "guided" : "decision", attempt: 1, revealedAttempt: null,
-        createdAt: now, expiresAt: next3amCentral(now), lastActivityAt: 0, playStartedAt: null, decisions: [],
+        createdAt: now, expiresAt: next3amCentral(now), lastActivityAt: 0, playStartedAt: null, joinsLocked: false, decisions: [],
       };
       this.world.sessions.set(session.id, session);
       return yes({ sessionId: session.id, classCode: session.classCode, adminLink: `/#admin=${newPlayerToken()}`, expiresAt: session.expiresAt, playUntil: playUntil(session.playStartedAt) });
@@ -276,12 +297,13 @@ class LocalFakeClient implements Transport {
       groupId: group.id, groupCode: group.code, groupNumber: group.number, seat: member.seat, stations: member.stations,
       scenario: session.scenario, versions: session.scenario.versions, handPlaySeed: session.scenario.handPlaySeed,
       phase: session.phase, attempt: session.attempt, version: group.version,
+      playUntil: playUntil(session.playStartedAt ?? this.world.now()),
     };
   }
 
   private seatIn(group: FakeGroup, token: string, name: string): Result<FakeMember> {
     const active = group.members.filter((m) => !m.left);
-    if (active.length >= SEATS_PER_GROUP || group.members.length >= MAX_MEMBER_ROWS_PER_GROUP) return refuse("group_full");
+    if (active.length >= SEATS_PER_GROUP) return refuse("group_full");
     let seat = 1;
     while (active.some((m) => m.seat === seat)) seat++;
     const hands = stationsAfterJoin(new Map(active.map((m) => [m.seat, m.stations])), seat);
@@ -297,8 +319,10 @@ class LocalFakeClient implements Transport {
     if (!isCodeFormat(normal)) return Promise.resolve({ ok: false, code: "wrong_format" });
     const token = this.tokens.get().byCode[normal] ?? newPlayerToken();
     this.tokens.set(withCodeToken(this.tokens.get(), normal, token));
+    let heldSeat: string | null = null;
     const done = (result: Result<Joined>): Result<Joined> => {
-      if (result.ok) this.tokens.set({ ...this.tokens.get(), seat: { token, code: normal } });
+      const seatToken = heldSeat ?? token;
+      if (result.ok) this.tokens.set({ ...withCodeToken(this.tokens.get(), normal, seatToken), seat: { token: seatToken, code: normal } });
       return result;
     };
     const work = (): Result<Joined> => {
@@ -314,17 +338,24 @@ class LocalFakeClient implements Transport {
         if (found.group && found.group.id !== group.id) return refuse("wrong_group");
         return yes(this.placed(session, group, mine));
       }
+      // Entering the group code of the seat this browser holds returns that seat.
+      const seatToken = this.tokens.get().seat?.token;
+      const inHeldSeat = found.group?.members.find((m) => m.token === seatToken && !m.left);
+      if (found.group && inHeldSeat) {
+        heldSeat = inHeldSeat.token;
+        return yes(this.placed(session, found.group, inHeldSeat));
+      }
       if (session.phase === "ended" || playIsOver(session.playStartedAt, this.world.now())) return refuse("session_ended");
       if (!this.world.roomsOn) return refuse("rooms_off");
       if (!sameVersions(session.scenario.versions, this.versions)) return refuse("wrong_version");
-      if (found.group?.locked) return refuse("group_locked");
+      if (session.joinsLocked || found.group?.locked) return refuse("group_locked");
 
       const groups = this.world.groupsOf(session.id);
       const activeGroups = groups.filter((g) => g.members.some((m) => !m.left)).length;
       let group = found.group;
       if (!group) {
         // A class code always starts a new group. An emptied group is never handed to strangers.
-        if (activeGroups >= MAX_GROUPS_PER_SESSION || groups.length >= MAX_GROUP_ROWS) return refuse("session_full");
+        if (activeGroups >= MAX_GROUPS_PER_SESSION || groups.length >= MAX_GROUP_ROWS_PER_SESSION) return refuse("session_full");
         group = {
           id: crypto.randomUUID(), code: randomCode(), number: groups.length + 1, sessionId: session.id, version: 0, flagged: 0,
           locked: false, actions: [], chat: [], members: [], committed: new Set(),
@@ -439,7 +470,7 @@ class LocalFakeClient implements Transport {
   reveal() { return this.notBuilt<never>(); }
   adminLogin() { return this.notBuilt<void>(); }
   adminSummary() { return this.notBuilt<never>(); }
-  adminManage() { return this.notBuilt<void>(); }
+  adminManage() { return this.notBuilt<AdminManaged>(); }
   saveResults() { return this.notBuilt<{ id: string }>(); }
   readResults() { return this.notBuilt<never>(); }
   deleteResults() { return this.notBuilt<void>(); }

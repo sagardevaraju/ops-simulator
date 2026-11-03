@@ -4,13 +4,6 @@ import { HOUR_MS, type Db } from "./db.js";
 import { Refusal, type Deps } from "./http.js";
 
 export const MAX_FAILURES_PER_WINDOW = 10;
-/**
- * Groups one address may have started in one session that still have a player. A class behind
- * one campus address, 40 students in pairs, needs 20, and this leaves 10 of the 30 to others (inferred).
- */
-export const MAX_CLASS_JOINS_PER_ADDRESS = 20;
-/** Member rows one address may make in one group, so one person joining and leaving cannot fill it (inferred). */
-export const MAX_MEMBER_ROWS_PER_ADDRESS = 6;
 const WINDOW_MS = 60_000;
 /** sessions.last_activity_at moves at most this often. The session version is not throttled. */
 export const ACTIVITY_THROTTLE_MS = 5_000;
@@ -25,7 +18,7 @@ export function clientAddress(request: Request): string {
 }
 
 /** Keyed, since a plain hash of a 32 bit address can be reversed. */
-export function addressKey(request: Request, deps: Deps, scope = ""): string {
+function addressKey(request: Request, deps: Deps, scope = ""): string {
   return createHmac("sha256", deps.instructorCode).update(`${clientAddress(request)}|${scope}`).digest("hex");
 }
 

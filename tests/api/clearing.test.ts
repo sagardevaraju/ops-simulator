@@ -4,6 +4,7 @@
  */
 import { readFileSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { createClient } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearExpired, countOrphans, handleClear, sessionDeletes } from "../../api/cron/clear";
 import { effectiveExpiry, foreignKeysEnforced, next3amCentral, centralMonth } from "../../src/server/db";
@@ -88,6 +89,22 @@ describe("the schema", () => {
       const out = execFileSync(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/apply_schema.ts", `file:${path}`], { encoding: "utf8" });
       expect(out).toContain("12 tables");
     }
+    rmSync(path, { force: true });
+  });
+
+  it("the script rebuilds a local file left by an older schema, rather than breaking on it", async () => {
+    const path = `.tmp/api/old_${String(process.pid)}.db`;
+    const old = createClient({ url: `file:${path}` });
+    await old.executeMultiple("CREATE TABLE sessions (id TEXT PRIMARY KEY, class_code TEXT); INSERT INTO sessions VALUES ('s', 'C'); PRAGMA user_version = 1;");
+    old.close();
+    const out = execFileSync(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/apply_schema.ts", `file:${path}`], { encoding: "utf8" });
+    expect(out).toContain("12 tables");
+    const fresh = createClient({ url: `file:${path}` });
+    const columns = (await fresh.execute("PRAGMA table_info(sessions)")).rows.map((r) => String(r["name"]));
+    expect(columns).toContain("joins_locked");
+    expect((await fresh.execute("SELECT COUNT(*) AS n FROM sessions")).rows[0]?.["n"]).toBe(0);
+    expect((await fresh.execute("PRAGMA user_version")).rows[0]?.["user_version"]).toBeGreaterThanOrEqual(2);
+    fresh.close();
     rmSync(path, { force: true });
   });
 

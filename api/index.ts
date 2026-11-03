@@ -10,6 +10,7 @@ import { join } from "../src/server/routes/join.js";
 import { sendAction } from "../src/server/routes/action.js";
 import { poll } from "../src/server/routes/poll.js";
 import { leave } from "../src/server/routes/leave.js";
+import { adminManage } from "../src/server/routes/admin.js";
 
 type Handler = (request: Request, deps: Deps) => Promise<Response>;
 
@@ -20,6 +21,7 @@ const routes: Record<string, { method: "GET" | "POST"; handler: Handler }> = {
   action: { method: "POST", handler: sendAction },
   poll: { method: "GET", handler: poll },
   leave: { method: "POST", handler: leave },
+  "admin/manage": { method: "POST", handler: adminManage },
 };
 
 function routeName(url: URL): string {

@@ -35,11 +35,20 @@ export type Joined = {
   phase: Phase;
   attempt: number;
   version: number;
+  /** The end of play time. Set once play has started, which a join always has. */
+  playUntil: number | null;
 };
 /** What the join route sends. The transport keeps the token and hands the screens a Joined. */
 export type JoinResponse = Joined & { playerToken: string };
 /** The join request. playerToken is made by the client, so a retry or a reload finds the same seat. */
-export type JoinRequest = { code: string; nickname: string; versions: Versions; playerToken: string };
+export type JoinRequest = {
+  code: string;
+  nickname: string;
+  versions: Versions;
+  playerToken: string;
+  /** The seat this browser already holds, so rejoining that seat's group by its group code returns the same seat. */
+  heldToken?: string;
+};
 
 export type ChatMessage = { id: number; seat: number | null; nickname: string; text: string; createdAt: number };
 export type GroupDecision = { groupNumber: number; method: string; value: number; prediction: number[] };
@@ -69,7 +78,13 @@ export type AdminCommand =
   | { kind: "lock"; groupId: string; locked: boolean }
   | { kind: "startDecision" }
   | { kind: "startNextAttempt" }
-  | { kind: "endSession" };
+  | { kind: "endSession" }
+  // Recovery controls, built on the server first.
+  | { kind: "removeGroup"; groupId: string }
+  | { kind: "lockJoins"; locked: boolean }
+  | { kind: "newClassCode" };
+/** newClassCode answers with the new code. Other commands answer with null. */
+export type AdminManaged = { classCode: string | null };
 
 /** Owned by items 26 and 32, which build these routes. */
 export type GroupSummary = { groupId: string; number: number; summary: Summary | null; hash: number | null; flagged: boolean };
@@ -88,7 +103,7 @@ export interface Transport {
   reveal(): Promise<Result<Revealed>>;
   adminLogin(token: string): Promise<Result<void>>;
   adminSummary(sessionVersion: number): Promise<Result<GroupSummary[] | null>>;
-  adminManage(command: AdminCommand): Promise<Result<void>>;
+  adminManage(command: AdminCommand): Promise<Result<AdminManaged>>;
   saveResults(rows: SavedResult[]): Promise<Result<{ id: string }>>;
   readResults(instructorCode: string): Promise<Result<SavedResult[]>>;
   deleteResults(instructorCode: string, id: string): Promise<Result<void>>;
@@ -111,7 +126,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   not_admin: "Only the session admin can do that.",
   rooms_off: "Rooms are switched off right now. Solo play still works.",
   removed_from_group: "You are no longer in this group.",
-  group_locked: "This group is locked and is not taking new players.",
+  group_locked: "This group or session is not taking new players.",
   cron_secret_required: "This route needs its secret.",
   code_not_active: "This code is not active, it may have expired.",
   not_found: "That was not found.",
@@ -209,8 +224,8 @@ export const PLAY_LIMIT_MS = 90 * 60_000;
  * at one round every 30 seconds is 180 rounds, or about 3,600 actions. 5,000 leaves room.
  */
 export const MAX_ACTIONS_PER_GROUP = 5_000;
-/** Bounds join and leave churn in one group, with at most 6 rows from any one address on the server (inferred). */
-export const MAX_MEMBER_ROWS_PER_GROUP = 18;
+/** Group rows a session may store, active or not, so starting and leaving groups cannot fill the database (inferred). */
+export const MAX_GROUP_ROWS_PER_SESSION = 500;
 /** One poll returns at most this many actions or chat messages, and says when more wait. */
 export const POLL_PAGE_ACTIONS = 500;
 export const POLL_PAGE_CHAT = 200;

@@ -6,7 +6,7 @@
 import type { Action, Scenario, Versions } from "../core/types.js";
 import {
   isCodeFormat, newPlayerToken, normalizeCode,
-  type AdminCommand, type ErrorCode, type GroupSummary, type Joined, type JoinRequest, type JoinResponse, type LookupResult, type PollUpdate,
+  type AdminCommand, type AdminManaged, type ErrorCode, type GroupSummary, type Joined, type JoinRequest, type JoinResponse, type LookupResult, type PollUpdate,
   type Result, type Revealed, type SavedResult, type SessionCreated, type Since, type Transport,
 } from "./transport.js";
 
@@ -138,12 +138,16 @@ export class PollingTransport implements Transport {
     if (!isCodeFormat(normal)) return { ok: false, code: "wrong_format" };
     // The code's token is kept before sending, so a lost reply or a reload sends it again and gets
     // the same seat. The seat in use is replaced only once this join succeeds.
-    const playerToken = this.tokens.get().byCode[normal] ?? newPlayerToken();
-    this.tokens.set(withCodeToken(this.tokens.get(), normal, playerToken));
+    // The seat already held goes along too, so entering that seat's group code returns the same seat.
+    const held = this.tokens.get();
+    const playerToken = held.byCode[normal] ?? newPlayerToken();
+    this.tokens.set(withCodeToken(held, normal, playerToken));
     const request: JoinRequest = { code: normal, nickname, versions: this.versions, playerToken };
+    if (held.seat) request.heldToken = held.seat.token;
     const result = await this.send<JoinResponse>("POST", "join", request, {});
     if (!result.ok) return result;
-    this.tokens.set({ ...this.tokens.get(), seat: { token: playerToken, code: normal } });
+    const seatToken = result.value.playerToken;
+    this.tokens.set({ ...withCodeToken(this.tokens.get(), normal, seatToken), seat: { token: seatToken, code: normal } });
     const joined: Partial<JoinResponse> = { ...result.value };
     delete joined.playerToken;
     return { ok: true, value: joined as Joined };
@@ -188,7 +192,7 @@ export class PollingTransport implements Transport {
     return this.send<GroupSummary[] | null>("POST", "admin/summary", { sessionVersion }, {});
   }
   adminManage(command: AdminCommand) {
-    return this.done(this.send("POST", "admin/manage", command, {}));
+    return this.send<AdminManaged>("POST", "admin/manage", command, {});
   }
   saveResults(rows: SavedResult[]) {
     return this.send<{ id: string }>("POST", "results", { rows }, {});

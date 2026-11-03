@@ -1,13 +1,15 @@
 /**
- * Applies db/schema.sql to one database, safe to run twice.
+ * Applies db/schema.sql to one database.
  *
  *   npm run db:apply -- file:.tmp/dev.db
  *
- * The target must be named on the command line, so it never picks up a production
- * address from the environment by accident. A remote target also reads TURSO_TOKEN
- * and needs --remote. Imports only the client, so plain node can run it.
+ * There are no migrations yet, because no real database exists. So a local file is deleted and
+ * built again from scratch, which also clears a file left by an older schema. A remote database
+ * needs --remote, and is refused if it was built from another schema version, since adding to it
+ * in place could break it. The target must be named on the command line, so it never picks up a
+ * production address from the environment by accident. Imports only the client, so plain node can run it.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@libsql/client";
@@ -26,8 +28,22 @@ if (!isLocal && !args.includes("--remote")) {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sql = readFileSync(join(here, "..", "db", "schema.sql"), "utf8");
+const wanted = Number(sql.match(/PRAGMA user_version = (\d+);/)?.[1] ?? 0);
+
+if (url.startsWith("file:")) {
+  const path = url.slice("file:".length);
+  for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(path + suffix, { force: true });
+}
 const client = createClient(isLocal ? { url } : { url, authToken: process.env["TURSO_TOKEN"] ?? "" });
+if (!isLocal) {
+  const found = Number((await client.execute("PRAGMA user_version")).rows[0]?.["user_version"] ?? 0);
+  const tables = Number((await client.execute("SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table'")).rows[0]?.["n"] ?? 0);
+  if (tables > 0 && found !== wanted) {
+    console.error(`Refusing ${url}: it holds schema version ${String(found)}, and this is version ${String(wanted)}. There are no migrations yet.`);
+    process.exit(1);
+  }
+}
 await client.executeMultiple(sql);
 const tables = await client.execute("SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
-console.log(`Applied schema to ${url}, ${String(tables.rows[0]?.["n"])} tables.`);
+console.log(`Applied schema version ${String(wanted)} to ${url}, ${String(tables.rows[0]?.["n"])} tables.`);
 client.close();

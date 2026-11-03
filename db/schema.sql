@@ -1,6 +1,8 @@
 -- Item 17, the schema in docs/data_model.md. Times are whole milliseconds since 1970, UTC.
 -- No foreign key cascades, so a missed child row raises an error and does not vanish silently.
--- Safe to apply twice.
+-- Safe to apply twice to the same version. There are no migrations yet, since no real database
+-- exists: scripts/apply_schema.ts recreates a local file from scratch. The version below must go
+-- up with any change, and the script refuses a remote database built from another version.
 
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
@@ -17,6 +19,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_activity_at INTEGER NOT NULL,
   -- The first join. Play time runs from here, so a session made before class is not cut short. Null until then.
   play_started_at INTEGER,
+  -- Set by the admin to stop all new joins. Players already in keep playing.
+  joins_locked INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
@@ -36,8 +40,6 @@ CREATE TABLE IF NOT EXISTS groups (
   -- The seat whose action carried the out of sync flag, or 0. Clears when that seat sends a clean action.
   flagged INTEGER NOT NULL DEFAULT 0 CHECK (flagged BETWEEN 0 AND 3),
   locked INTEGER NOT NULL DEFAULT 0,
-  -- Keyed hash of the address whose class code join started it, for the cap per address.
-  started_by TEXT,
   last_activity_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS groups_group_code ON groups (group_code);
@@ -51,9 +53,7 @@ CREATE TABLE IF NOT EXISTS members (
   seat INTEGER NOT NULL CHECK (seat BETWEEN 1 AND 3),
   stations TEXT NOT NULL,
   left_at INTEGER,
-  last_chat_at INTEGER,
-  -- Keyed hash of the joining address, so one address cannot use up a group's rows.
-  joined_from TEXT
+  last_chat_at INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS members_token_hash ON members (token_hash);
 CREATE UNIQUE INDEX IF NOT EXISTS members_active_seat ON members (group_id, seat) WHERE left_at IS NULL;
@@ -149,3 +149,5 @@ CREATE TABLE IF NOT EXISTS failed_lookups (
   PRIMARY KEY (address_hash, kind, window_start)
 );
 CREATE INDEX IF NOT EXISTS failed_lookups_expires_at ON failed_lookups (expires_at);
+
+PRAGMA user_version = 2;

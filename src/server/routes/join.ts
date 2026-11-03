@@ -3,11 +3,13 @@
  * A group is never handed to strangers, so an emptied group is not reused. It simply stops counting
  * toward the 30. The client sends its own player token, so a retry after a lost reply, or a reload,
  * finds the same seat. Every limit is checked inside the same batch as the insert, so parallel
- * joins cannot slip past one. Never returns an attempt seed. Server only.
+ * joins cannot slip past one. The limits are kept simple, for an honest class with an instructor
+ * watching: 30 groups with a player, 3 seats, and 500 stored group rows. Never returns an attempt
+ * seed. Server only.
  */
 import type { Scenario, Versions } from "../../core/types.js";
 import {
-  cleanNickname, isPlayerToken, MAX_GROUPS_PER_SESSION, MAX_MEMBER_ROWS_PER_GROUP, playIsOver, sameVersions,
+  cleanNickname, isPlayerToken, MAX_GROUP_ROWS_PER_SESSION, MAX_GROUPS_PER_SESSION, playIsOver, playUntil, sameVersions,
   SEATS_PER_GROUP, stationsAfterJoin,
   type JoinResponse,
 } from "../../transport/transport.js";
@@ -15,28 +17,22 @@ import { findPlayer, hashToken, newToken, type PlayerView } from "../auth.js";
 import { resolveCode, type ResolvedCode } from "../codes.js";
 import { isUniqueViolation, type Stmt } from "../db.js";
 import { readBody, Refusal, reply, type Deps } from "../http.js";
-import { addressKey, failedGuess, MAX_CLASS_JOINS_PER_ADDRESS, MAX_MEMBER_ROWS_PER_ADDRESS, requireRoomsOn, ROOMS_ON_SQL } from "../limits.js";
+import { failedGuess, requireRoomsOn, ROOMS_ON_SQL } from "../limits.js";
 
 type SessionCode = Extract<ResolvedCode, { kind: "class" | "group" }>;
-type NewMember = { id: string; token: string; tokenHash: string; nickname: string; from: string };
+type NewMember = { id: string; token: string; tokenHash: string; nickname: string };
 type Placed = { groupId: string; groupCode: string; groupNumber: number; seat: number; stations: number[]; version: number };
 
-/** Stored rows may hold no more groups than this per session, so churn stays bounded (inferred). */
-export const MAX_GROUP_ROWS_PER_SESSION = 3 * MAX_GROUPS_PER_SESSION;
 const TRIES = 5;
 
 /** SQL true while the session can take a player. Every insert below carries it, so nothing lands after End session or the nightly clear. */
-const SESSION_LIVE = `EXISTS (SELECT 1 FROM sessions WHERE id = ? AND phase <> 'ended') AND ${ROOMS_ON_SQL}`;
+const SESSION_LIVE = `EXISTS (SELECT 1 FROM sessions WHERE id = ? AND phase <> 'ended' AND joins_locked = 0) AND ${ROOMS_ON_SQL}`;
 const ACTIVE_IN = (group: string) => `(SELECT COUNT(*) FROM members WHERE group_id = ${group} AND left_at IS NULL)`;
-const ROWS_IN = (group: string) => `(SELECT COUNT(*) FROM members WHERE group_id = ${group})`;
 /** Groups in a session with a player in them. Only these count toward the 30. */
 const ACTIVE_GROUPS = `(SELECT COUNT(DISTINCT m.group_id) FROM members m JOIN groups g ON g.id = m.group_id WHERE g.session_id = ? AND m.left_at IS NULL)`;
-/** Groups one address started in a session that still have a player. */
-const STARTED_BY = `(SELECT COUNT(*) FROM groups g WHERE g.session_id = ? AND g.started_by = ?
-  AND EXISTS (SELECT 1 FROM members m WHERE m.group_id = g.id AND m.left_at IS NULL))`;
 
-const MEMBER_INSERT = "INSERT INTO members (id, group_id, nickname, token_hash, seat, stations, joined_from) SELECT ?, ?, ?, ?, ?, ?, ?";
-const memberValues = (m: NewMember, groupId: string, seat: number, stations: number[]) => [m.id, groupId, m.nickname, m.tokenHash, seat, JSON.stringify(stations), m.from];
+const MEMBER_INSERT = "INSERT INTO members (id, group_id, nickname, token_hash, seat, stations) SELECT ?, ?, ?, ?, ?, ?";
+const memberValues = (m: NewMember, groupId: string, seat: number, stations: number[]) => [m.id, groupId, m.nickname, m.tokenHash, seat, JSON.stringify(stations)];
 const PLACED_SQL = "SELECT g.id, g.group_code, g.number, g.version, m.seat, m.stations FROM members m JOIN groups g ON g.id = m.group_id WHERE m.id = ?";
 const JOINED = "EXISTS (SELECT 1 FROM members WHERE id = ?)";
 
@@ -66,7 +62,7 @@ async function recheck(found: SessionCode, deps: Deps): Promise<void> {
   if (!again || again.kind === "scenario") throw new Refusal("code_not_active");
   if (again.phase === "ended" || playIsOver(again.playStartedAt, deps.now())) throw new Refusal("session_ended");
   await requireRoomsOn(deps.db);
-  if (again.kind === "group" && again.locked) throw new Refusal("group_locked");
+  if (again.joinsLocked || (again.kind === "group" && again.locked)) throw new Refusal("group_locked");
 }
 
 async function startGroup(found: SessionCode, member: NewMember, deps: Deps): Promise<Placed> {
@@ -78,14 +74,12 @@ async function startGroup(found: SessionCode, member: NewMember, deps: Deps): Pr
     try {
       results = await deps.db.writeAll([
         {
-          sql: `INSERT INTO groups (id, session_id, group_code, number, started_by, last_activity_at)
-                SELECT ?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM groups WHERE session_id = ?), ?, ?
-                WHERE ${SESSION_LIVE} AND ${ACTIVE_GROUPS} < ? AND (SELECT COUNT(*) FROM groups WHERE session_id = ?) < ?
-                  AND ${STARTED_BY} < ?`,
+          sql: `INSERT INTO groups (id, session_id, group_code, number, last_activity_at)
+                SELECT ?, ?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM groups WHERE session_id = ?), ?
+                WHERE ${SESSION_LIVE} AND ${ACTIVE_GROUPS} < ? AND (SELECT COUNT(*) FROM groups WHERE session_id = ?) < ?`,
           args: [
-            groupId, found.sessionId, groupCode, found.sessionId, member.from, deps.now(),
+            groupId, found.sessionId, groupCode, found.sessionId, deps.now(),
             found.sessionId, found.sessionId, MAX_GROUPS_PER_SESSION, found.sessionId, MAX_GROUP_ROWS_PER_SESSION,
-            found.sessionId, member.from, MAX_CLASS_JOINS_PER_ADDRESS,
           ],
         },
         { sql: `INSERT INTO codes (code, kind, target_id, expires_at) SELECT ?, 'group', ?, NULL WHERE ${made}`, args: [groupCode, groupId, groupId] },
@@ -100,36 +94,29 @@ async function startGroup(found: SessionCode, member: NewMember, deps: Deps): Pr
     const row = results[results.length - 1]?.[0];
     if (row) return toPlaced(row);
     await recheck(found, deps);
-    const used = await deps.db.read(`SELECT ${STARTED_BY} AS n`, [found.sessionId, member.from]);
-    if (Number(used[0]?.["n"] ?? 0) >= MAX_CLASS_JOINS_PER_ADDRESS) throw new Refusal("rate_limited");
     throw new Refusal("session_full");
   }
   throw new Refusal("session_full");
 }
 
 /**
- * Takes the lowest free seat. The insert holds only if the group's active and total row counts are
- * still those read, so every limit on the group's own rows, including the 6 per address, was
- * checked on current rows, and a lost race reads again. A group nobody is in counts toward the 30
- * again once someone joins it, and other groups can change that count, so it is checked in the insert.
+ * Takes the lowest free seat. The insert holds only if the group's active count is still the one
+ * read, so a lost race reads again. A group nobody is in counts toward the 30 again once someone
+ * joins it, and other groups can change that count, so it is checked in the insert.
  */
 async function joinGroup(found: SessionCode, member: NewMember, deps: Deps): Promise<Placed> {
   const groupId = String(found.groupId);
   for (let tries = 0; tries < TRIES; tries++) {
     const [groupRows, memberRows, activeGroupRows] = await deps.db.readAll([
       { sql: "SELECT locked FROM groups WHERE id = ?", args: [groupId] },
-      { sql: "SELECT id, seat, stations, left_at, joined_from FROM members WHERE group_id = ?", args: [groupId] },
+      { sql: "SELECT id, seat, stations FROM members WHERE group_id = ? AND left_at IS NULL", args: [groupId] },
       { sql: `SELECT ${ACTIVE_GROUPS} AS n`, args: [found.sessionId] },
     ]);
     const group = groupRows?.[0];
     if (!group) throw new Refusal("code_not_active");
     if (Number(group["locked"]) === 1) throw new Refusal("group_locked");
-    const all = memberRows ?? [];
-    const active = all.filter((m) => m["left_at"] === null);
-    const fromHere = all.filter((m) => m["joined_from"] === member.from).length;
-    if (active.length >= SEATS_PER_GROUP || all.length >= MAX_MEMBER_ROWS_PER_GROUP || fromHere >= MAX_MEMBER_ROWS_PER_ADDRESS) {
-      throw new Refusal("group_full");
-    }
+    const active = memberRows ?? [];
+    if (active.length >= SEATS_PER_GROUP) throw new Refusal("group_full");
     if (active.length === 0 && Number(activeGroupRows?.[0]?.["n"]) >= MAX_GROUPS_PER_SESSION) throw new Refusal("session_full");
     const current = new Map(active.map((m) => [Number(m["seat"]), JSON.parse(String(m["stations"])) as number[]]));
     let seat = 1;
@@ -139,11 +126,11 @@ async function joinGroup(found: SessionCode, member: NewMember, deps: Deps): Pro
       const results = await deps.db.writeAll([
         {
           sql: `${MEMBER_INSERT} WHERE ${SESSION_LIVE} AND EXISTS (SELECT 1 FROM groups WHERE id = ? AND locked = 0)
-                AND ${ACTIVE_IN("?")} = ? AND ${ROWS_IN("?")} = ?
+                AND ${ACTIVE_IN("?")} = ?
                 AND (${ACTIVE_IN("?")} > 0 OR ${ACTIVE_GROUPS} < ?)`,
           args: [
             ...memberValues(member, groupId, seat, hands.get(seat) ?? []), found.sessionId, groupId,
-            groupId, active.length, groupId, all.length,
+            groupId, active.length,
             groupId, found.sessionId, MAX_GROUPS_PER_SESSION,
           ],
         },
@@ -188,7 +175,7 @@ export async function join(request: Request, deps: Deps): Promise<Response> {
   // A scenario code "never joins a group".
   if (!found || found.kind === "scenario") return failedGuess(request, deps, "join");
 
-  const finish = (placed: Placed): Response => {
+  const finish = (placed: Placed, sentToken = token): Response => {
     const scenario = JSON.parse(found.scenarioCopy) as Scenario;
     const response: JoinResponse = {
       ...placed,
@@ -197,21 +184,28 @@ export async function join(request: Request, deps: Deps): Promise<Response> {
       handPlaySeed: scenario.handPlaySeed,
       phase: found.phase,
       attempt: found.attempt,
-      playerToken: token,
+      // A join always starts play time if it had not started, so this is never null here.
+      playUntil: playUntil(found.playStartedAt ?? deps.now()),
+      playerToken: sentToken,
     };
     return reply(response);
   };
 
   const held = await findPlayer(deps.db, token);
   if (held) return finish(await rejoin(held, found, deps));
+  // Entering a group code for the group this browser already sits in returns that seat, not a second one.
+  if (found.kind === "group" && isPlayerToken(body["heldToken"])) {
+    const seat = await findPlayer(deps.db, body["heldToken"]);
+    if (seat && seat.left_at === null && seat.group_id === found.groupId) return finish(await rejoin(seat, found, deps), body["heldToken"]);
+  }
 
   if (found.phase === "ended" || playIsOver(found.playStartedAt, deps.now())) throw new Refusal("session_ended");
   await requireRoomsOn(deps.db);
   const versions = JSON.parse(found.versions) as Versions;
   if (body["versions"] !== undefined && !sameVersions(versions, body["versions"])) throw new Refusal("wrong_version");
-  if (found.kind === "group" && found.locked) throw new Refusal("group_locked");
+  if (found.joinsLocked || (found.kind === "group" && found.locked)) throw new Refusal("group_locked");
 
-  const member: NewMember = { id: crypto.randomUUID(), token, tokenHash: hashToken(token), nickname, from: addressKey(request, deps) };
+  const member: NewMember = { id: crypto.randomUUID(), token, tokenHash: hashToken(token), nickname };
   try {
     return finish(found.kind === "class" ? await startGroup(found, member, deps) : await joinGroup(found, member, deps));
   } catch (error) {

@@ -51,7 +51,7 @@ The page is a placeholder until the build starts.
 | `npm run lint` | Runs ESLint and checks import boundaries |
 | `npm run test:e2e` | Runs browser tests, after `npx playwright install`. It reports no tests until the first ones exist |
 | `npm run test:api` | Runs server tests through a local harness, on a throwaway libSQL file in `.tmp/`, with no server, account or network. Real hosting behavior waits for the hosting spike |
-| `npm run db:apply -- file:.tmp/dev.db` | Applies `db/schema.sql`. The target must be named, and a remote one also needs `--remote` |
+| `npm run db:apply -- file:.tmp/dev.db` | Rebuilds a local database from `db/schema.sql`, deleting the old file, since there are no migrations yet. The target must be named, and a remote one also needs `--remote` and the same schema version |
 
 The load test script arrives with its item in the plan, and runs by hand only.
 

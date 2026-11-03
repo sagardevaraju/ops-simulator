@@ -422,6 +422,20 @@ describe.each([
     expect(await world.client().join(adaJoined.groupCode, "Back")).toEqual(refused("session_full"));
   });
 
+  it("entering your own group's code keeps your seat, with no second one", async () => {
+    const { ada, adaJoined } = await start();
+    const again = value(await ada.join(adaJoined.groupCode, "Ada"));
+    expect([again.groupId, again.seat]).toEqual([adaJoined.groupId, 1]);
+    const bo = value(await world.client().join(adaJoined.groupCode, "Bo"));
+    expect(bo.seat).toBe(2);
+    expect((await ada.sendAction(action(1, { station: 1 }))).ok).toBe(true);
+  });
+
+  it("join carries playUntil, 90 minutes from the first join", async () => {
+    const { adaJoined } = await start();
+    expect(adaJoined.playUntil).toBe(START_TIME + 90 * MINUTE);
+  });
+
   it("the action cap has its own code", async () => {
     const { ada } = await start();
     expect(await ada.sendAction(action(5_001))).toEqual(refused("action_limit_reached"));
@@ -479,7 +493,7 @@ describe.each([
     const settings = scenario();
     for (const call of [
       client.status(), client.sendChat("hi"), client.commit({ method: "conwip", value: 1, prediction: [] }), client.reveal(),
-      client.adminLogin("x"), client.adminSummary(0), client.adminManage({ kind: "endSession" }), client.saveResults([]),
+      client.adminLogin("x"), client.adminSummary(0), client.saveResults([]),
       client.readResults("x"), client.deleteResults("x", "y"), client.saveScenario("x", settings, true), client.deleteScenario("x", "y"),
       client.setRooms("x", true),
     ]) {

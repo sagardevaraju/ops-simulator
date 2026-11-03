@@ -26,6 +26,7 @@ export type ResolvedCode =
       locked: boolean;
       createdAt: number;
       playStartedAt: number | null;
+      joinsLocked: boolean;
     };
 
 /**
@@ -38,7 +39,7 @@ export async function resolveCode(db: Db, raw: string, now: number): Promise<Res
     await db.read(
       `SELECT c.kind, c.target_id, c.expires_at AS code_expires_at, sc.settings, sc.expires_at AS scenario_expires_at,
               g.id AS group_id, g.locked,
-              s.id AS session_id, s.phase, s.scenario_copy, s.versions, s.attempt, s.expires_at, s.last_activity_at, s.created_at, s.play_started_at
+              s.id AS session_id, s.phase, s.scenario_copy, s.versions, s.attempt, s.expires_at, s.last_activity_at, s.created_at, s.play_started_at, s.joins_locked
        FROM codes c
        LEFT JOIN scenarios sc ON c.kind = 'scenario' AND sc.code = c.code
        LEFT JOIN groups g ON c.kind = 'group' AND g.id = c.target_id
@@ -77,5 +78,6 @@ export async function resolveCode(db: Db, raw: string, now: number): Promise<Res
     locked: Number(row["locked"] ?? 0) === 1,
     createdAt: expiry.created_at,
     playStartedAt: row["play_started_at"] === null ? null : Number(row["play_started_at"]),
+    joinsLocked: Number(row["joins_locked"] ?? 0) === 1,
   };
 }

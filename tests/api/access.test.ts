@@ -15,8 +15,7 @@ import { clearExpired, countOrphans, handleClear } from "../../api/cron/clear";
 import { dispatch } from "../../api/index";
 import { requireAdmin, ADMIN_COOKIE } from "../../src/server/auth";
 import { ERROR_STATUS, Refusal } from "../../src/server/http";
-import { MAX_CLASS_JOINS_PER_ADDRESS, MAX_MEMBER_ROWS_PER_ADDRESS } from "../../src/server/limits";
-import { ERROR_MESSAGES, MAX_ACTIONS_PER_GROUP, MAX_GROUPS_PER_SESSION, MAX_MEMBER_ROWS_PER_GROUP, POLL_PAGE_ACTIONS, type Joined, type JoinResponse, type PollUpdate, type Revealed } from "../../src/transport/transport";
+import { ERROR_MESSAGES, MAX_ACTIONS_PER_GROUP, MAX_GROUP_ROWS_PER_SESSION, MAX_GROUPS_PER_SESSION, POLL_PAGE_ACTIONS, type Joined, type JoinResponse, type PollUpdate, type Revealed } from "../../src/transport/transport";
 import { endSession } from "../../src/server/routes/session";
 import { HOUR, INSTRUCTOR_CODE, makeHarness, MINUTE, scenario, START_TIME, VERSIONS, type ApiReply, type Harness } from "../helpers/api_harness";
 
@@ -505,22 +504,6 @@ describe("joining: capacity and locks", () => {
     expect(late.groupNumber).toBe(MAX_GROUPS_PER_SESSION + 1);
   });
 
-  it("parallel class joins from one address still stop at 20, since the cap is checked inside the insert", async () => {
-    const session = await newSession();
-    const replies = await Promise.all(Array.from({ length: 30 }, (_, i) => h.post("join", { address: "203.0.113.70", body: { code: session.classCode, nickname: `P${String(i)}` } })));
-    expect(replies.filter((r) => r.status === 200)).toHaveLength(MAX_CLASS_JOINS_PER_ADDRESS);
-    expect(replies.filter((r) => r.status === 429)).toHaveLength(30 - MAX_CLASS_JOINS_PER_ADDRESS);
-  });
-
-  it("the cap of 20 counts only that address's groups that still have a player", async () => {
-    const session = await newSession();
-    const campus = "203.0.113.80";
-    const mine: JoinResponse[] = [];
-    for (let i = 0; i < MAX_CLASS_JOINS_PER_ADDRESS; i++) mine.push(await join(session.classCode, `P${String(i)}`, campus));
-    await h.post("leave", { token: mine[0]?.playerToken });
-    expect((await h.post("join", { address: campus, body: { code: session.classCode, nickname: "Back" } })).status).toBe(200);
-  });
-
   it("joining an emptied group by its code brings it back into the 30, so the cap applies there too", async () => {
     const session = await newSession();
     const players: JoinResponse[] = [];
@@ -547,17 +530,6 @@ describe("joining: capacity and locks", () => {
     expectRefused(await h.post("join", { address: "198.18.1.2", body: { code: gone?.groupCode, nickname: "Back" } }), "session_full");
     const active = await h.db.read("SELECT COUNT(DISTINCT group_id) AS n FROM members WHERE left_at IS NULL");
     expect(active[0]?.["n"]).toBe(MAX_GROUPS_PER_SESSION);
-  });
-
-  it("one address may start at most 20 groups in a session, which a class of 40 in pairs needs, and other addresses still can", async () => {
-    const session = await newSession();
-    const campus = "203.0.113.50";
-    for (let i = 0; i < MAX_CLASS_JOINS_PER_ADDRESS; i++) await join(session.classCode, `P${String(i)}`, campus);
-    expectRefused(await h.post("join", { address: campus, body: { code: session.classCode, nickname: "One more" } }), "rate_limited");
-    expect((await h.post("join", { address: "203.0.113.51", body: { code: session.classCode, nickname: "Elsewhere" } })).status).toBe(200);
-    // A group code is not capped, so classmates at the same address still fill their groups.
-    const first = (await h.db.read("SELECT group_code FROM groups WHERE number = 1"))[0];
-    expect((await h.post("join", { address: campus, body: { code: first?.["group_code"], nickname: "Partner" } })).status).toBe(200);
   });
 
   it("many joining at once still stop at the limits, with no seat or number given twice", async () => {
@@ -979,9 +951,9 @@ describe("admin only access", () => {
     expect(await refusedBy(adminRequest({}))).toBe("missing_token");
   });
 
-  it("admin routes are not reachable yet, for a player or anyone else", async () => {
+  it("admin routes not built yet are not reachable, for a player or anyone else", async () => {
     const { ada } = await newGroup();
-    for (const route of ["admin/summary", "admin/manage", "admin/login", "reveal", "commit", "chat", "results"]) {
+    for (const route of ["admin/summary", "admin/login", "reveal", "commit", "chat", "results"]) {
       expectRefused(await h.post(route, { token: ada.playerToken }), "not_found");
     }
   });
@@ -1144,26 +1116,6 @@ describe("rooms off", () => {
 });
 
 describe("bounds on one group", () => {
-  it("one address joining and leaving can make only 6 rows in a group, so others can still join", async () => {
-    const { ada } = await newGroup();
-    const pest = "203.0.113.90";
-    for (let i = 0; i < MAX_MEMBER_ROWS_PER_ADDRESS; i++) {
-      const p = await join(ada.groupCode, `Pest${String(i)}`, pest);
-      await h.post("leave", { token: p.playerToken });
-    }
-    expectRefused(await h.post("join", { address: pest, body: { code: ada.groupCode, nickname: "Again" } }), "group_full");
-    expect((await h.post("join", { address: "203.0.113.91", body: { code: ada.groupCode, nickname: "Classmate" } })).status).toBe(200);
-  });
-
-  it(`the group's rows stop at ${String(MAX_MEMBER_ROWS_PER_GROUP)} in all`, async () => {
-    const { ada } = await newGroup();
-    for (let i = 1; i < MAX_MEMBER_ROWS_PER_GROUP; i++) {
-      const p = await join(ada.groupCode, `P${String(i)}`);
-      await h.post("leave", { token: p.playerToken });
-    }
-    expectRefused(await h.post("join", { address: "198.18.0.1", body: { code: ada.groupCode, nickname: "One too many" } }), "group_full");
-  });
-
   it(`actions stop at ${String(MAX_ACTIONS_PER_GROUP)}`, async () => {
     const { ada } = await newGroup();
     await h.db.write("UPDATE groups SET last_seq = ? WHERE id = ?", [MAX_ACTIONS_PER_GROUP, ada.groupId]);
@@ -1274,6 +1226,111 @@ describe("poll paging", () => {
     expect(second.actions.map((a) => a.seq)).toEqual(Array.from({ length: 100 }, (_, i) => POLL_PAGE_ACTIONS + 1 + i));
     expect(second.more).toBe(false);
     expect(second.version).toBe(ada.version + 1);
+  });
+});
+
+describe("admin recovery controls", () => {
+  const manage = (session: Session, command: Record<string, unknown>) => h.post("admin/manage", { adminCookie: session.adminToken, body: command });
+
+  it("need the admin cookie: a player token is not_admin, a wrong cookie is invalid_admin_token", async () => {
+    const { session, ada } = await newGroup();
+    expectRefused(await h.post("admin/manage", { token: ada.playerToken, body: { kind: "lockJoins", locked: true } }), "not_admin");
+    expectRefused(await h.post("admin/manage", { adminCookie: "wrong", body: { kind: "lockJoins", locked: true } }), "invalid_admin_token");
+    expectRefused(await manage(session, { kind: "noSuchCommand" }), "invalid_request");
+  });
+
+  it("remove a group: its players are out, its code is closed, and it frees a place in the 30", async () => {
+    const session = await newSession();
+    const players: JoinResponse[] = [];
+    for (let i = 0; i < MAX_GROUPS_PER_SESSION; i++) players.push(await join(session.classCode, `P${String(i)}`));
+    const bad = players[5];
+    if (!bad) throw new Error("no player");
+    expect((await manage(session, { kind: "removeGroup", groupId: bad.groupId })).body).toEqual({ classCode: null });
+    expectRefused(await poll(bad.playerToken, bad.groupId), "removed_from_group");
+    expectRefused(await send(bad.playerToken, endTurn(1)), "removed_from_group");
+    expectRefused(await h.post("join", { body: { code: bad.groupCode, nickname: "Back" } }), "group_locked");
+    expect((await h.post("join", { body: { code: session.classCode, nickname: "Late" } })).status).toBe(200);
+  });
+
+  it("cannot remove a group from another session", async () => {
+    const first = await newGroup();
+    const second = await newGroup();
+    expectRefused(await manage(first.session, { kind: "removeGroup", groupId: second.ada.groupId }), "wrong_group");
+  });
+
+  it("lock joins: no new player by either code, players in keep playing, a held seat still reloads, and unlock reopens", async () => {
+    const { session, ada } = await newGroup();
+    await manage(session, { kind: "lockJoins", locked: true });
+    expectRefused(await h.post("join", { body: { code: session.classCode, nickname: "Bo" } }), "group_locked");
+    expectRefused(await h.post("join", { body: { code: ada.groupCode, nickname: "Bo" } }), "group_locked");
+    expect((await send(ada.playerToken, endTurn(1))).status).toBe(200);
+    expect((await h.post("join", { body: { code: session.classCode, nickname: "Ada", playerToken: ada.playerToken } })).status).toBe(200);
+    await manage(session, { kind: "lockJoins", locked: false });
+    expect((await h.post("join", { body: { code: ada.groupCode, nickname: "Bo" } })).status).toBe(200);
+  });
+
+  it("a fresh class code cancels the old one, and group codes and seats are untouched", async () => {
+    const { session, ada } = await newGroup();
+    const fresh = await manage(session, { kind: "newClassCode" });
+    const code = String(fresh.body["classCode"]);
+    expect(code).not.toBe(session.classCode);
+    expectRefused(await h.post("lookup", { body: { code: session.classCode } }), "code_not_active");
+    expect((await h.post("lookup", { body: { code } })).body).toEqual({ kind: "class" });
+    expect((await h.post("join", { body: { code, nickname: "Bo" } })).status).toBe(200);
+    expect((await h.post("join", { body: { code: ada.groupCode, nickname: "Cy" } })).status).toBe(200);
+    expect((await poll(ada.playerToken, ada.groupId)).status).toBe(200);
+    expect(await countOrphans(h.db)).toBe(0);
+  });
+
+  it("End session through the route, and nothing else works on an ended session", async () => {
+    const { session, ada } = await newGroup();
+    await manage(session, { kind: "endSession" });
+    expect((await poll(ada.playerToken, ada.groupId)).body).toMatchObject({ phase: "ended" });
+    expectRefused(await manage(session, { kind: "newClassCode" }), "session_ended");
+  });
+});
+
+describe("one player, one seat", () => {
+  it("entering the group code of the seat this browser holds returns that seat, not a second one", async () => {
+    const session = await newSession();
+    const ada = await join(session.classCode, "Ada");
+    const fresh = "Fresh_token_for_group_code_9xYz";
+    const again = await h.post("join", { body: { code: ada.groupCode, nickname: "Ada", playerToken: fresh, heldToken: ada.playerToken } });
+    expect(again.body).toMatchObject({ seat: 1, groupId: ada.groupId, playerToken: ada.playerToken });
+    expect(await h.db.read("SELECT id FROM members")).toHaveLength(1);
+  });
+
+  it("a held seat in another group does not stop a join elsewhere", async () => {
+    const session = await newSession();
+    const ada = await join(session.classCode, "Ada");
+    const other = await join(session.classCode, "Bo");
+    const reply = await h.post("join", { body: { code: other.groupCode, nickname: "Ada", heldToken: ada.playerToken } });
+    expect(reply.body).toMatchObject({ groupId: other.groupId, seat: 2 });
+  });
+});
+
+describe("stored group rows", () => {
+  it(`a session stores at most ${String(MAX_GROUP_ROWS_PER_SESSION)} group rows, so starting and leaving cannot fill the database`, async () => {
+    const session = await newSession();
+    const rows = Array.from({ length: MAX_GROUP_ROWS_PER_SESSION }, (_, i) => ({
+      sql: "INSERT INTO groups (id, session_id, group_code, number, last_activity_at) VALUES (?, ?, ?, ?, 0)",
+      args: [`old${String(i)}`, session.sessionId, `OLD${String(i)}`, i + 1],
+    }));
+    await h.db.writeAll(rows);
+    expectRefused(await h.post("join", { body: { code: session.classCode, nickname: "Late" } }), "session_full");
+  });
+});
+
+describe("playUntil", () => {
+  it("is null in the create reply, and set in every join reply once play has started", async () => {
+    const created = await h.post("session", { token: INSTRUCTOR_CODE, body: { settings: scenario() } });
+    expect(created.body["playUntil"]).toBeNull();
+    h.time.now += 10 * MINUTE;
+    const ada = await join(String(created.body["classCode"]));
+    expect(ada.playUntil).toBe(START_TIME + 10 * MINUTE + 90 * MINUTE);
+    h.time.now += 5 * MINUTE;
+    const bo = await join(ada.groupCode, "Bo");
+    expect(bo.playUntil).toBe(ada.playUntil);
   });
 });
 
