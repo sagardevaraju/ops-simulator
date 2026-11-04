@@ -174,16 +174,38 @@ export function packer(p: Palette): Machine {
 
 // ---------- Jobs and cards ----------
 
-let made: { palette: Palette; crate: THREE.Group; card: THREE.MeshStandardMaterial } | null = null;
+/**
+ * How a card looks: CONWIP's plain blue card, a 1 card kanban card with its owner's number on it
+ * ("R" for the raw loop), or a 2 card kanban production card (pink, "P") or move card (blue, "M").
+ * The letter or number repeats the colour, so the two kinds read apart without colour too.
+ */
+export type CardLook = "C" | "P" | "M" | `K${number}`;
 
-function cardMaterial(p: Palette): THREE.MeshStandardMaterial {
+/** Production cards are pink, everything else is the blue card stock. */
+export const PRODUCTION_PINK = "#e86fb8";
+
+export function cardLookOf(card: { type: string; owner: number } | null): CardLook | null {
+  if (!card) return null;
+  if (card.type === "K") return `K${card.owner}`;
+  return card.type === "P" || card.type === "M" ? card.type : "C";
+}
+
+let made: { palette: Palette; crate: THREE.Group } | null = null;
+const cardMaterials = new Map<string, THREE.MeshStandardMaterial>();
+
+function cardMaterial(p: Palette, look: CardLook): THREE.MeshStandardMaterial {
+  const key = `${p.name}.${look}`;
+  const known = cardMaterials.get(key);
+  if (known) return known;
+  const color = look === "P" ? PRODUCTION_PINK : p.card;
+  const mark = look === "C" ? null : look.startsWith("K") ? (look === "K0" ? "R" : look.slice(1)) : look;
   const t = texture(
     canvas(128, 192, (g, W, H) => {
       g.fillStyle = "#ffffff";
       g.beginPath();
       g.roundRect(0, 0, W, H, 16);
       g.fill();
-      g.fillStyle = p.card;
+      g.fillStyle = color;
       g.beginPath();
       g.roundRect(8, 8, W - 16, H - 16, 11);
       g.fill();
@@ -191,13 +213,23 @@ function cardMaterial(p: Palette): THREE.MeshStandardMaterial {
       g.beginPath();
       g.arc(W / 2, 34, 11, 0, Math.PI * 2);
       g.fill();
-      g.fillRect(26, 84, W - 52, 16);
-      g.globalAlpha = 0.75;
-      g.fillRect(26, 116, W - 70, 10);
-      g.fillRect(26, 138, W - 86, 10);
+      if (mark) {
+        // A big mark, readable from the camera at the size a card stands on a crate.
+        g.font = "900 96px Archivo, sans-serif";
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(mark, W / 2, 124);
+      } else {
+        g.fillRect(26, 84, W - 52, 16);
+        g.globalAlpha = 0.75;
+        g.fillRect(26, 116, W - 70, 10);
+        g.fillRect(26, 138, W - 86, 10);
+      }
     }),
   );
-  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.45 });
+  const material = new THREE.MeshStandardMaterial({ map: t, roughness: 0.45 });
+  cardMaterials.set(key, material);
+  return material;
 }
 
 function parts(p: Palette) {
@@ -209,14 +241,14 @@ function parts(p: Palette) {
   mesh(box(s + 0.03, 0.12, s + 0.03, 0.03), band, 0, 0.24, 0, o);
   mesh(box(s + 0.03, 0.12, s + 0.03, 0.03), band, 0, s - 0.24, 0, o);
   mesh(box(0.26, 0.02, s + 0.02, 0.01), mat(p.crateTop, { roughness: 0.5 }), 0, s + 0.005, 0, o);
-  made = { palette: p, crate: o, card: cardMaterial(p) };
+  made = { palette: p, crate: o };
   return made;
 }
 
-/** A card: a stiff blue tag with a white edge. The same object stands on a job and waits in the cabinet. */
-export function cardTag(p: Palette): THREE.Group {
+/** A card: a stiff tag with a white edge. The same object stands on a job and waits in the cabinet. */
+export function cardTag(p: Palette, look: CardLook = "C"): THREE.Group {
   const g = new THREE.Group();
-  const face = new THREE.Mesh(box(0.8, 1.16, 0.05, 0.05), parts(p).card);
+  const face = new THREE.Mesh(box(0.8, 1.16, 0.05, 0.05), cardMaterial(p, look));
   face.castShadow = true;
   face.position.y = 0.58;
   g.add(face);
@@ -224,21 +256,29 @@ export function cardTag(p: Palette): THREE.Group {
 }
 
 /** A job: a kraft crate, with its card standing in a clip at the front when it has one. */
-export function crate(p: Palette, withCard: boolean): THREE.Group {
+export function crate(p: Palette, look: CardLook | null): THREE.Group {
   const g = parts(p).crate.clone();
-  if (withCard) {
+  if (look) {
     const holder = new THREE.Group();
     // The card stands out of the crate like a flag, leaning back toward the camera so it reads from above.
     holder.position.set(0, CRATE - 0.05, CRATE / 2 - 0.2);
     holder.rotation.y = -0.26;
     block(holder, 0.86, 0.16, 0.14, p.char, 0, 0.05, 0, 0.03);
-    const tag = cardTag(p);
+    const tag = cardTag(p, look);
     tag.position.y = 0.08;
     tag.rotation.x = -0.42;
     holder.add(tag);
     holder.name = "card";
     g.add(holder);
   }
+  return g;
+}
+
+/** A low steel table for a station's finished pile under 2 card kanban. */
+export function outboundTable(p: Palette, width: number): THREE.Group {
+  const g = new THREE.Group();
+  block(g, width, 0.12, 1.6, p.name === "night" ? 0x3a4556 : p.steelLight, 0, 0.36, 0, 0.03);
+  for (const x of [-width / 2 + 0.12, width / 2 - 0.12]) for (const z of [-0.65, 0.65]) block(g, 0.1, 0.36, 0.1, p.char, x, 0.18, z, 0.02);
   return g;
 }
 

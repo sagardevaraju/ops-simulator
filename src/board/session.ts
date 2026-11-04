@@ -1,17 +1,34 @@
 /**
- * One hand played CONWIP game, item 30. Every outcome comes from the engine: finish, start and
- * release go through applyAction in src/core/replay.ts, and the hand off step runs the module's own
- * transfer hook through the engine, then records the result as the free moves the log allows. This
- * file never decides a rule. It only keeps the player's board at the end of each turn, so Check
- * round (src/board/checkRound.ts) can compare it with a clean copy.
+ * One hand played game in any of the five modes, item 30. Every outcome comes from the engine:
+ * finish, start and release go through applyAction in src/core/replay.ts, and the hand off step runs
+ * the module's own transfer hook through the engine, then records the result as the free moves the
+ * log allows. This file never decides a rule. It only keeps the player's board at the end of each
+ * turn, so Check round (src/board/checkRound.ts) can compare it with a clean copy.
  */
 import { HOLD_RELEASE, holdPress, isDown, noEmit, summarize, transferStation } from "../core/engine";
 import { EngineError } from "../core/errors";
 import { PLANT_VERSION, PPM } from "../core/plant";
 import { applyAction, hashState, startHandGame, type HandGame } from "../core/replay";
 import { plainStation } from "../core/scenario";
-import type { ActionBody, Module, MoveAction, RuleEvent, RunSettings, State, Summary } from "../core/types";
-import { conwip } from "../methods";
+import type { ActionBody, CardRef, Module, MoveAction, Params, RuleEvent, RunSettings, State, Summary } from "../core/types";
+import { conwip, kanban1, kanban2, mrp, push } from "../methods";
+
+/** The five ways to run the line in hand play, by module id. */
+export type ModeId = "push" | "conwip" | "kanban1" | "kanban2" | "mrp";
+export const MODE_IDS: readonly ModeId[] = ["push", "conwip", "kanban1", "kanban2", "mrp"];
+
+const MODULES: Record<ModeId, Module> = { push, conwip, kanban1, kanban2, mrp };
+
+/** Each module's slide values, which the validator requires for hand play. */
+function slideParams(module: Module): Params {
+  const params: Record<string, number | number[]> = {};
+  for (const spec of module.params) params[spec.id] = spec.slide;
+  return params;
+}
+
+export function modeModule(mode: ModeId): Module {
+  return MODULES[mode];
+}
 
 export type StepKind = "finish" | "start" | "transfer" | "release";
 
@@ -24,7 +41,8 @@ export type Outcome =
   | { kind: "started"; station: number }
   | { kind: "busy"; station: number }
   | { kind: "nothingWaiting"; station: number }
-  | { kind: "shipped"; station: number; count: number; cards: number }
+  | { kind: "shipped"; station: number; count: number; cards: number; collected: number }
+  | { kind: "collected"; station: number; count: number }
   | { kind: "nothingToPass"; station: number }
   | { kind: "released"; withCard: boolean; freeLeft: number }
   | { kind: "turnOver"; from: number; next: number; round: number }
@@ -46,8 +64,8 @@ export type HoldStatus = "up" | "goingDown" | "held" | "comingUp";
 /** The holder in a solo game. A group game uses the seat number. */
 export const SOLO_HOLDER = 1;
 
-/** The tutorial plant: three stations at capacity 1, no random breakdowns, the slide start with 7 cards. */
-export function handSettings(seed = 1, cards = 7): RunSettings {
+/** The tutorial plant: three stations at capacity 1, no random breakdowns, the slide start at the slide's settings. */
+export function handSettings(seed = 1, mode: ModeId = "conwip"): RunSettings {
   return {
     plantVersion: PLANT_VERSION,
     seed,
@@ -60,7 +78,7 @@ export function handSettings(seed = 1, cards = 7): RunSettings {
     lineLength: 3,
     handOff: "literal",
     mode: "slide",
-    params: { cards },
+    params: slideParams(MODULES[mode]),
     planCapacityPpm: PPM,
     planErrorPpm: null,
   };
@@ -76,7 +94,8 @@ export function turnOf(index: number): { round: number; station: number } {
 }
 
 export class HandSession {
-  readonly module: Module = conwip;
+  readonly mode: ModeId;
+  readonly module: Module;
   readonly settings: RunSettings;
   game: HandGame;
   /** The player's board at the end of each finished turn, by turn index. */
@@ -87,7 +106,9 @@ export class HandSession {
   /** Rule events from the last action, for the board's words. */
   lastEvents: RuleEvent[] = [];
 
-  constructor(settings: RunSettings = handSettings()) {
+  constructor(mode: ModeId = "conwip", settings: RunSettings = handSettings(1, mode)) {
+    this.mode = mode;
+    this.module = MODULES[mode];
     this.settings = settings;
     this.game = startHandGame(this.module, settings);
   }
@@ -108,13 +129,39 @@ export class HandSession {
     return turnIndex(this.round, this.active);
   }
 
+  /** Every card in the game, 0 for a mode with no cards. */
   get totalCards(): number {
-    const cards = this.settings.params.cards;
-    return typeof cards === "number" ? cards : 0;
+    let total = 0;
+    for (const spec of this.module.params) {
+      if (spec.unit !== "cards") continue;
+      const value = this.settings.params[spec.id];
+      total += Array.isArray(value) ? value.reduce((sum, n) => sum + n, 0) : (value ?? 0);
+    }
+    return total;
   }
 
+  /** The cards in the loop that brings new jobs in: CONWIP's cards, the raw cards, or Station 1's move cards. */
+  get releaseCards(): number {
+    if (this.mode === "conwip") return this.totalCards;
+    const loop = this.mode === "kanban1" ? this.settings.params.cards : this.mode === "kanban2" ? this.settings.params.move : null;
+    return Array.isArray(loop) ? loop[0]! : 0;
+  }
+
+  /** Free cards in the release box, the cards Station 1 brings new jobs in with. */
   get freeCards(): number {
     return this.module.releaseBox ? this.state.boxes[this.module.releaseBox] ?? 0 : 0;
+  }
+
+  /** Free cards in a box, 0 when the mode has no such box. */
+  boxCards(box: string): number {
+    return this.state.boxes[box] ?? 0;
+  }
+
+  /** MRP's planned release for a round, 0 after the plan ends and in every other mode. */
+  planFor(round: number): number {
+    if (this.mode !== "mrp") return 0;
+    const plan = this.settings.params.schedule;
+    return Array.isArray(plan) ? (plan[round - 1] ?? 0) : 0;
   }
 
   /** Shipped and jobs on the floor at the end of each finished round. */
@@ -232,29 +279,68 @@ export class HandSession {
     const events: RuleEvent[] = [];
     const target = transferStation(before, this.module, station, (event) => events.push(event));
     if (hashState(target) === hashState(before)) return { kind: "nothingToPass", station };
-    const moves = shippingMoves(before, target, station);
+    const moves = handOffMoves(before, target, station);
     for (const move of moves) this.apply(move);
     if (hashState(this.state) !== hashState(target)) {
       throw new EngineError("invariant_broken", `hand off at station ${station} did not reach the engine's board`);
     }
     this.lastEvents = events;
-    const cards = moves.filter((m) => m.token === "card").length;
-    return { kind: "shipped", station, count: target.shipped - before.shipped, cards };
+    const count = target.shipped - before.shipped;
+    const collected = (target.zones[`inbound.${station}`]?.length ?? 0) - (before.zones[`inbound.${station}`]?.length ?? 0);
+    if (count === 0) return { kind: "collected", station, count: collected };
+    const cards = moves.filter((m) => m.token === "card" && m.toZone.startsWith("box.") && m.fromZone === `outbound.${station}`).length;
+    return { kind: "shipped", station, count, cards, collected };
   }
 
   /** One new job into Station 1's pile, taking a free card if there is one. */
   releaseOne(): Outcome {
     this.begin("release");
     const free = this.freeCards;
+    if (this.releaseBase === null) this.releaseBase = this.state;
     this.apply({ kind: "release", count: 1 });
+    this.releasedThisTurn++;
     return { kind: "released", withCard: free > 0, freeLeft: this.freeCards };
   }
 
-  /** How many jobs the method's own release rule brings in from this board. */
+  /**
+   * How many more jobs the method's own release rule brings in this turn. It asks the module about
+   * the board as it was before this turn's first release, less the jobs already brought in, so a
+   * release rule that counts rounds, as push and MRP do, is not asked again after each job.
+   */
   ruleReleaseCount(): number {
-    const next = this.module.release(this.state, null, { value: null }, noEmit);
-    return next.nextJobId - this.state.nextJobId;
+    return Math.max(0, this.ruleReleaseTotal() - this.releasedThisTurn);
   }
+
+  /** How many jobs the release rule brings in this turn in all, from the board before this turn's first release. */
+  ruleReleaseTotal(): number {
+    const base = this.releaseBase ?? this.state;
+    const next = this.module.release(base, null, { value: null }, noEmit);
+    return next.nextJobId - base.nextJobId;
+  }
+
+  /** Jobs brought in by hand so far this turn. */
+  get releasedSoFar(): number {
+    return this.releasedThisTurn;
+  }
+
+  /** True for a mode whose jobs carry cards. */
+  get hasCards(): boolean {
+    return this.module.releaseBox !== null;
+  }
+
+  /** Jobs on the floor with no card, which only a mistake makes in a mode with cards. */
+  bareJobs(): number {
+    return this.hasCards ? Object.values(this.state.jobs).filter((job) => job.card === null).length : 0;
+  }
+
+  /** Jobs on the floor. */
+  floorJobs(): number {
+    return this.state.nextJobId - 1 - this.state.shipped;
+  }
+
+  /** Jobs brought in by hand this turn, and the board before the first of them. */
+  private releasedThisTurn = 0;
+  private releaseBase: State | null = null;
 
   endTurn(): Outcome {
     const from = this.active;
@@ -264,6 +350,8 @@ export class HandSession {
     this.apply({ kind: "endTurn", station: from });
     this.pressed.clear();
     this.autoCursor = 0;
+    this.releasedThisTurn = 0;
+    this.releaseBase = null;
     if (from > 1) return { kind: "turnOver", from, next: this.active, round };
     const lastRoundEnd = round >= 2 ? this.turnEnds[turnIndex(round - 1, 1)]!.shipped : 0;
     return { kind: "roundOver", round, shippedThisRound: this.state.shipped - lastRoundEnd };
@@ -345,6 +433,8 @@ export class HandSession {
     this.presses = this.presses.filter((p) => p.turn < first);
     this.pressed.clear();
     this.autoCursor = 0;
+    this.releasedThisTurn = 0;
+    this.releaseBase = null;
     return { kind: "rewound", toRound };
   }
 }
@@ -360,25 +450,33 @@ function holdPressThroughEngine(game: HandGame, station: number, rounds: number,
 }
 
 /**
- * The free moves that turn the board before a hand off into the board after it, for a hand off
- * that only ships. Each shipped job gives up its card to the box that gained one, then ships.
+ * The free moves that turn the board before a hand off into the board after it. A shipped job gives
+ * up its card to the card's own box, then ships. A collected job, under 2 card, leaves its card in
+ * the card's own box, takes its new card from the new card's box while still on the pile, then moves
+ * on with it. Jobs go lowest id first in each pile, as the engine takes them, so each free move picks
+ * the same job the engine did. The caller checks the result against the engine's board.
  */
-function shippingMoves(before: State, after: State, station: number): MoveAction[] {
+function handOffMoves(before: State, after: State, station: number): MoveAction[] {
   const moves: MoveAction[] = [];
-  const gained = Object.keys(after.boxes).filter((box) => (after.boxes[box] ?? 0) > (before.boxes[box] ?? 0));
+  const cardMove = (fromZone: string, toZone: string, card: CardRef): MoveAction => ({ kind: "move", station, fromZone, toZone, token: "card", cardType: card.type, owner: card.owner });
   for (const [zone, ids] of Object.entries(before.zones)) {
     for (const id of ids) {
-      if (after.jobs[id]) {
-        if (!after.zones[zone]?.includes(id)) throw new EngineError("invalid_settings", "this hand off moves jobs between piles, which hand play does not record yet");
+      const was = before.jobs[id]!.card;
+      if (!after.jobs[id]) {
+        if (was) moves.push(cardMove(zone, `box.${was.type}.${was.owner}`, was));
+        moves.push({ kind: "move", station, fromZone: zone, toZone: "shipped", token: "job" });
         continue;
       }
-      const card = before.jobs[id]!.card;
-      if (card) {
-        const box = gained.find((b) => b === `box.${card.type}.${card.owner}`) ?? gained[0];
-        if (!box) throw new EngineError("invariant_broken", "a card left a shipped job but no box gained one");
-        moves.push({ kind: "move", station, fromZone: zone, toZone: box, token: "card", cardType: card.type, owner: card.owner });
+      const to = Object.keys(after.zones).find((z) => after.zones[z]!.includes(id));
+      if (to === zone) continue;
+      if (!to) throw new EngineError("invariant_broken", `job ${id} is not on the board after the hand off`);
+      const now = after.jobs[id]!.card;
+      const same = was && now && was.type === now.type && was.owner === now.owner;
+      if (!same) {
+        if (was) moves.push(cardMove(zone, `box.${was.type}.${was.owner}`, was));
+        if (now) moves.push(cardMove(`box.${now.type}.${now.owner}`, zone, now));
       }
-      moves.push({ kind: "move", station, fromZone: zone, toZone: "shipped", token: "job" });
+      moves.push({ kind: "move", station, fromZone: zone, toZone: to, token: "job" });
     }
   }
   return moves;

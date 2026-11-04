@@ -101,3 +101,17 @@ Words used throughout:
 * Nothing is lost. Your tries so far are still here. Try again, and if it keeps happening, reload the page.
 * Button: Try again
 * Stopped by you: You stopped the run. Nothing from it is shown. Run it again when you're ready.
+
+## Hand play: the five ways to run the line
+
+Added 2026-11-04. The words live in `MODE_COPY`, `RULE_WORDS`, `outcomeWords` and `HOLD_WORDS` in `src/board/copy.ts`, and the level end lessons in `src/board/summary.ts`. The `humanizer` skill was not available, so the copy had a manual pass and the reviewers' read. ASSUMED under Sagar's instruction of 2026-10-31, not read by him.
+
+* Picker heading: Pick how to run the line
+* **Push:** New jobs go in at a steady pace, whatever is on the floor. Intro: Station 1 brings in one new job every round, no matter what. Nobody checks whether the line can keep up. That's push: the plan sets the pace, and the floor takes whatever comes.
+* **CONWIP:** A fixed number of cards caps how many jobs are on the floor. Intro unchanged from before.
+* **1 card Kanban:** Each station has its own cards, and starts a job only with one of them. Intro: Every station keeps its own cards. To start a job, a station puts one of its own cards on it. That card comes home when the next station takes the job. Station 1 also has raw cards. Each free raw card brings one new job in from raw stock.
+* **2 card Kanban:** Production cards let a station make a job. Move cards let it fetch one. Intro: Each station has two kinds of cards. A pink production card lets it start a job. A blue move card lets it fetch a finished job from the station before it.
+* **MRP:** A plan made in advance says how many jobs to start each round. Intro: There are no cards here. A plan made in advance tells Station 1 how many new jobs to bring in each round: 4, 2, 2, 1, 4, 4, 4 and 4. The plan doesn't look at the floor.
+* Each mode lists its rules under "Each turn, in order", four plain lines, and its goal.
+* Take down switch: Take down, Keep it up (a hold still waiting), Bring up, Back up next round. Flag over the machine: Goes down next round, Down, Down, back up next round.
+* Level end lessons, said only when the player's own rounds show them: 1 card's half pace and why, 2 card's slow down from round 10 and Station 1's one production card, MRP's pile in front of Station 1, push's pile behind a machine taken down.
