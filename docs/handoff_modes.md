@@ -60,9 +60,9 @@ Branch `build/modes`, made from `origin/build/ui` at `be384a8`. Built on 2026-11
 | `8e3a770` | Run the hand play session in all five modes |
 | `eba8f37` | Add the mode picker and take down switches to hand play |
 | `bbc4b81` | Show the 1 card, 2 card and MRP traces on the hidden checks page |
-| `5d3bcb1` | Screenshots from the browser tests |
+| `4f7ac84` | Screenshots from the browser tests |
 | `4162d65` | Take machines down from one panel, and keep the coach in the slide order |
-| The last commit | A skipped step the rules called for stays due, the flat board's empty button, test fixes, this handoff and the screenshots |
+| `023ff67` | A skipped step the rules called for stays due, the flat board's empty button, test fixes, this handoff and the screenshots |
 
 ## Test lines
 
