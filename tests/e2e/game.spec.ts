@@ -79,7 +79,7 @@ for (const theme of THEMES) {
 }
 
 test("stopping a run goes back to your call and says so", async ({ page }, info) => {
-  await open(page, "#/play", 1280, "light");
+  await open(page, "#/decide", 1280, "light");
   await page.getByRole("button", { name: "Make your call" }).click();
   await page.getByLabel("How much will you ship each round, as a share of the plan?").fill("100");
   await page.getByText("Keeps climbing").click();
@@ -93,7 +93,7 @@ test("stopping a run goes back to your call and says so", async ({ page }, info)
 
 test("your line at 1280 in both themes", async ({ page }, info) => {
   for (const theme of THEMES) {
-    await open(page, "#/play", 1280, theme);
+    await open(page, "#/decide", 1280, theme);
     await expect(page.locator("main h1")).toHaveText("Here's your line");
     await checkStep(page, info, `game-1-your-line-1280-${theme}`);
   }

@@ -7,6 +7,7 @@ import "../ui/styles.css";
 import { h } from "../ui/dom";
 import { experimentsScreen } from "../ui/experiments";
 import { decisionGameScreen } from "../ui/decisionGame";
+import { handPlayScreen } from "../ui/handPlay";
 import { homeScreen } from "../ui/home";
 import type { Screen } from "../ui/screen";
 import { testTabScreen } from "../ui/testTab";
@@ -129,7 +130,8 @@ function screenFor(hash: string): Screen {
   const parts = path.split("/").filter(Boolean);
   if (parts.length === 0) return homeScreen();
   if (parts[0] === "experiments" && parts.length <= 2) return experimentsScreen(parts[1] ? decodeURIComponent(parts[1]) : undefined);
-  if (parts[0] === "play" && parts.length === 1) return decisionGameScreen();
+  if (parts[0] === "play" && parts.length === 1) return handPlayScreen();
+  if (parts[0] === "decide" && parts.length === 1) return decisionGameScreen();
   if (parts[0] === "_checks" && parts.length === 1) return testTabScreen();
   return notFound(path);
 }

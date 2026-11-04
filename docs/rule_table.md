@@ -62,3 +62,13 @@ That is 25 pennies against capacity for 8. This is taken as deliberate, not an e
 **Teaching use:** hand play follows the literal rules, because slide 29 asks whether a lack of cards ever stopped you from acting. Under literal rules, Stations 1, 2 and 3 each need at least 2 cards in 1 card, because of two separate reasons: the turn order 3, 2, 1 holds up Stations 1 and 2, and Station 3 starts before it frees its card. The raw loop needs only 1. `probe/round_contract.py` checks this at capacity 1 with no randomness. Changing only the turn order or only when cards are freed rarely helps, because each fixes different loops. So the app must never imply that CONWIP doubles output. Random behavior is still to be tested at the gate.
 
 **Reading:** slide 31 says "free move cards" although the same slide says there is one card type. This table reads it as free cards.
+
+## Check round in hand play
+
+`Check round` follows "Check round" in `docs/module_contract.md`. These refinements are not on any slide. They decide which rule a finding cites and when it counts as a mistake, and are in `src/board/checkRound.ts`.
+
+| Rule | Source |
+| --- | --- |
+| When Station 1 brings in a different number of jobs than the rules allow, a finding at Station 1's inbound pile or a card box cites the release rule, not start, although start also touches the pile | Inferred |
+| When the rules bring in no job and the player brings one in anyway, no release event fires, so the finding cites the method's own release rule, such as `CW.release` | Inferred, approved by Sagar on 2026-11-04 |
+| A job brought in beyond what the rules allow is a mistake on the turn it happens, even while that turn is still open, since no later step can undo it. Other differences on the open turn stay "still to do" | Inferred, approved by Sagar on 2026-11-04 |
