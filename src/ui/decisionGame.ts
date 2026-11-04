@@ -5,6 +5,7 @@
  * each way, and move to a new plan. Everything runs in this browser through the batch runner in a
  * worker, on the local fake with no server. The words come from docs/game_copy.md.
  */
+import { Stage, webglAvailable, type BoardView } from "../board/three/stage";
 import { BatchCancelled, runExperiment, type CellResult } from "../experiments/runner";
 import { gear, h } from "./dom";
 import { floorArt } from "./floor";
@@ -22,8 +23,9 @@ import {
   per100Words,
   percent,
   percentRange,
-  planChip,
+  planErrorPct,
   planHeadline,
+  roundsOnFloor,
   sameLever,
   scoreOf,
   type Lever,
@@ -75,25 +77,94 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "rail", label: "What a wrong guess costs" },
 ];
 
-function stepper(step: Step): HTMLElement {
+/**
+ * The step bar. A done step is a button back to it, with everything you chose kept. While a run is
+ * going, nothing in it can be pressed, so a run never lands on a step you've left.
+ */
+function stepper(step: Step, back: ((to: Step) => void) | null): HTMLElement {
   const current = step === "compare" ? "other" : step;
   const index = STEPS.findIndex((s) => s.id === current);
   return h(
     "ol",
     { class: "stepper", "aria-label": "Steps" },
-    STEPS.map((s, i) => h("li", { class: i < index ? "is-done" : i === index ? "is-current" : null, "aria-current": i === index ? "step" : null }, h("span", { class: "stepper-n" }, i + 1), s.label)),
+    STEPS.map((s, i) => {
+      const parts = [h("span", { class: "stepper-n" }, i + 1), h("span", {}, s.label)];
+      const done = i < index;
+      return h(
+        "li",
+        { class: done ? "is-done" : i === index ? "is-current" : null, "aria-current": i === index ? "step" : null },
+        done && back ? h("button", { class: "stepper-btn", type: "button", onclick: () => back(s.id) }, parts) : parts,
+      );
+    }),
   );
 }
 
-function triesStrip(g: Game): HTMLElement {
+/** How far off the plan ran, for a try's card. */
+function planRan(plan: Plan): string {
+  const e = Math.round(planErrorPct(plan));
+  return e === 0 ? "Plan was right on" : e > 0 ? `Plan ran ${e}% high` : `Plan ran ${-e}% low`;
+}
+
+/** The tries you've run, one small card each, or null before the first. */
+function triesStrip(g: Game): HTMLElement | null {
   const items = g.attempts
     .filter((a) => a.first && a.results.has(leverId(a.first.lever)))
     .map((a, i) => {
       const outcome = outcomeOf(a.plan, a.first!.lever, a.results.get(leverId(a.first!.lever))!);
-      const word = outcome.goal.verdict === "met" ? "goal met" : outcome.goal.verdict === "edge" ? "too close to call" : "goal missed";
-      return h("li", { class: `try try-${outcome.goal.verdict}` }, h("span", { class: "try-n" }, i + 1), `${planChip(a.plan)}, ${leverShort(a.first!.lever)}, ${word}`);
+      const verdict = outcome.goal.verdict;
+      const lamp = verdict === "met" ? "andon-run" : verdict === "edge" ? "andon-amber" : "andon-down";
+      const word = verdict === "met" ? "Goal met" : verdict === "edge" ? "Too close to call" : "Goal missed";
+      return h(
+        "li",
+        { class: `try try-${verdict}` },
+        h("span", { class: "try-head" }, `Try ${i + 1}: ${leverShort(a.first!.lever)}`),
+        h("span", { class: "try-plan" }, planRan(a.plan)),
+        h("span", { class: `andon ${lamp} try-goal` }, word),
+      );
     });
-  return h("aside", { class: "tries", "aria-label": "Your tries" }, h("h2", { class: "tries-head" }, "Your tries"), items.length ? h("ol", {}, items) : h("p", { class: "muted small" }, "Your tries will show up here."));
+  if (items.length === 0) return null;
+  return h(
+    "aside",
+    { class: "tries", "aria-label": "Your tries" },
+    h("h2", { class: "tries-head" }, "Your tries"),
+    h("p", { class: "tries-goal" }, "Your goal: ship 90% of what the line could, 12 or fewer waiting."),
+    h("ol", {}, items),
+  );
+}
+
+/** The line as Play first shows it: three machines at work and a few jobs waiting, with no cards and nothing shipped yet. */
+const STILL_VIEW: BoardView = {
+  zones: {
+    "inbound.1": [1, 2, 3].map((id) => ({ id, card: null })),
+    "machine.1": [{ id: 4, card: null }],
+    "inbound.2": [5, 6].map((id) => ({ id, card: null })),
+    "machine.2": [{ id: 7, card: null }],
+    "inbound.3": [{ id: 8, card: null }],
+    "machine.3": [{ id: 9, card: null }],
+  },
+  freeCards: 0,
+  totalCards: 0,
+  shipped: 0,
+  active: null,
+  status: { 1: "working", 2: "working", 3: "working" },
+};
+
+/**
+ * The same 3D line as Play, drawn once and still: a push floor, so no card post and no card lane,
+ * and no words over it. Without WebGL it is the flat drawing. Decorative, since the words say it.
+ */
+function lineStill(): { root: HTMLElement; destroy(): void } {
+  if (!webglAvailable()) return { root: h("div", { class: "floor-frame", "aria-hidden": "true" }, floorArt()), destroy() {} };
+  const root = h("div", { class: "decide-still", "aria-hidden": "true" });
+  const query = new URLSearchParams(location.search);
+  const lite = query.get("quality") === "full" ? false : navigator.webdriver || query.get("quality") === "lite";
+  const stage = new Stage(root, { lite, still: true, view: "standard", board: { releaseSlots: 0, releaseLook: "C", cardLane: false, outboundPiles: false } });
+  stage.setMargins({ top: 12, bottom: 12, left: 12, right: 12 });
+  stage.show(STILL_VIEW, false);
+  // One frame and stop. The board only gets a size once the page shows it, so it draws again then.
+  root.addEventListener("stagefit", () => stage.freeze());
+  stage.freeze();
+  return { root, destroy: () => stage.destroy() };
 }
 
 function leverHow(kind: "pace" | "cards"): string {
@@ -103,7 +174,7 @@ function leverHow(kind: "pace" | "cards"): string {
 }
 
 /** One result in plain sentences. */
-function resultLines(outcome: Outcome, prediction: Prediction | null): HTMLElement {
+function resultLines(lever: Lever, outcome: Outcome, prediction: Prediction | null): HTMLElement {
   const lines: Node[] = [];
   const range = percentRange(outcome.shippedPct);
   lines.push(
@@ -144,7 +215,10 @@ function resultLines(outcome: Outcome, prediction: Prediction | null): HTMLEleme
       wait.kind === "settled"
         ? h("span", { class: "result-value" }, h("strong", { class: "num" }, `${Math.round(wait.rounds.mean)} rounds`), " on average, from order to shipping.")
         : wait.kind === "climbing"
-          ? h("span", { class: "result-value" }, h("strong", { class: "climbing" }, "Still climbing."), " Customers waited longer and longer.")
+          ? // A floor full to its cards, as the count above shows it, holds steady, so the wait that climbs is orders queuing outside it.
+            lever.kind === "cards" && floor.kind === "settled" && jobs(floor.jobs.mean) === jobs(lever.cards)
+            ? h("span", { class: "result-value" }, h("strong", { class: "climbing" }, "Still climbing."), " Orders piled up outside the floor, because customers order 110% of the plan. Inside, jobs moved fast.")
+            : h("span", { class: "result-value" }, h("strong", { class: "climbing" }, "Still climbing."), " Customers waited longer and longer.")
           : h("span", { class: "result-value" }, h("strong", {}, "We couldn't tell."), " The wait hadn't clearly settled."),
     ),
   );
@@ -167,12 +241,19 @@ function waitCell(outcome: Outcome): string {
   return w.kind === "settled" ? `${Math.round(w.rounds.mean)} rounds` : w.kind === "climbing" ? "still climbing" : "couldn't tell";
 }
 
-function compareTable(caption: string, rows: { name: string; you?: boolean; outcome: Outcome }[]): HTMLElement {
+/** Little's Law's time on the floor, to one decimal, or the floor's own state when it has no steady time. */
+function floorTimeCell(plan: Plan, outcome: Outcome): string {
+  const rounds = roundsOnFloor(plan, outcome);
+  if (rounds !== null) return `${rounds.toFixed(1)} rounds`;
+  return outcome.floor.kind === "climbing" ? "still climbing" : "couldn't tell";
+}
+
+function compareTable(caption: string, plan: Plan, rows: { name: string; you?: boolean; outcome: Outcome }[]): HTMLElement {
   return h(
     "table",
     { class: "results compare" },
     h("caption", { class: "visually-hidden" }, caption),
-    h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Way to feed the line"), h("th", { scope: "col", class: "num" }, "Shipped each round"), h("th", { scope: "col", class: "num" }, "Jobs waiting on the floor"), h("th", { scope: "col", class: "num" }, "Customer wait"))),
+    h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Way to feed the line"), h("th", { scope: "col", class: "num" }, "Shipped each round"), h("th", { scope: "col", class: "num" }, "Jobs waiting on the floor"), h("th", { scope: "col", class: "num" }, "Rounds a job spends on the floor"), h("th", { scope: "col", class: "num" }, "Customer wait"))),
     h(
       "tbody",
       {},
@@ -183,6 +264,7 @@ function compareTable(caption: string, rows: { name: string; you?: boolean; outc
           h("th", { scope: "row" }, r.name, r.you ? h("span", { class: "you-mark" }, " (you)") : null),
           h("td", { class: "num" }, `${percent(r.outcome.shippedPct.mean)} of plan`),
           h("td", { class: r.outcome.floor.kind === "climbing" ? "num climbing" : "num" }, floorCell(r.outcome)),
+          h("td", { class: r.outcome.floor.kind === "climbing" ? "num climbing" : "num", "data-little": "" }, floorTimeCell(plan, r.outcome)),
           h("td", { class: r.outcome.wait.kind === "climbing" ? "num climbing" : "num" }, waitCell(r.outcome)),
         ),
       ),
@@ -200,6 +282,17 @@ export function decisionGameScreen(): Screen {
   const host = h("div", { class: "decide-step" });
   let controller: AbortController | null = null;
   let leaving = false;
+  /** The 3D still on screen, if any, so it is let go when the step changes. */
+  let still: { root: HTMLElement; destroy(): void } | null = null;
+  const freshStill = () => {
+    still?.destroy();
+    still = lineStill();
+    return still.root;
+  };
+  const dropStill = () => {
+    still?.destroy();
+    still = null;
+  };
 
   const attempt = () => g.attempts[g.attempts.length - 1]!;
 
@@ -222,17 +315,19 @@ export function decisionGameScreen(): Screen {
     const bar = h("progress", { max: missing.length, value: 0, "aria-label": "Progress" });
     const status = h("span", {}, `${words} 0 of ${missing.length} done.`);
     const stop = h("button", { class: "btn", type: "button", onclick: () => controller?.abort() }, "Stop");
+    dropStill();
     host.replaceChildren(
+      h("h1", { id: "running-h", tabindex: "-1", class: "step-title" }, "Running the line"),
       h(
         "section",
         { class: "plate stack decide-running", "aria-labelledby": "running-h" },
-        h("h1", { id: "running-h", tabindex: "-1", class: "step-title" }, "Running the line"),
         h("div", { class: "loading-note", role: "status" }, gear(), status),
         bar,
         h("div", { class: "row row-between" }, h("span", { class: "muted small" }, `Each run is ${GAME.horizon.toLocaleString("en-US")} rounds, repeated ${GAME.replications} times with different luck.`), stop),
-        h("div", { class: "stack-tight", "aria-hidden": "true" }, h("span", { class: "skeleton", style: "height: 3rem; width: 55%" }), h("span", { class: "skeleton", style: "height: 8rem" })),
+        freshStill(),
       ),
     );
+    stepHost.replaceChildren(stepper(g.step, null));
     stop.focus();
     try {
       const outcome = await runExperiment(
@@ -265,6 +360,8 @@ export function decisionGameScreen(): Screen {
         const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
         const retry = h("button", { class: "btn btn-primary", type: "button", onclick: () => void runLevers(levers, words, back, next) }, "Try again");
         const heading = h("h1", { tabindex: "-1", class: "step-title" }, "The run stopped before it finished");
+        dropStill();
+        stepHost.replaceChildren(stepper(g.step, go));
         host.replaceChildren(
           h(
             "div",
@@ -288,7 +385,7 @@ export function decisionGameScreen(): Screen {
       "div",
       { class: "step-body stack" },
       h("p", { class: "lede" }, "Three machines in a row. Every job goes through all three, then ships."),
-      h("div", { class: "floor-frame", "aria-hidden": "true" }, floorArt()),
+      freshStill(),
       h(
         "div",
         { class: "brief-points" },
@@ -439,7 +536,7 @@ export function decisionGameScreen(): Screen {
       const lever: Lever = d.kind === "pace" ? { kind: "pace", pct: d.pct } : { kind: "cards", cards: d.cards };
       attempt().first = { lever, prediction: { shippedPct: shippedValue, settles: d.settles === "yes", floorJobs: d.settles === "yes" ? floorValue : null } };
       attempt().second = null;
-      void runLevers([lever, ...BASELINES], "Running your line 200 times with different luck, plus four other ways to feed it.", "decide", "reveal");
+      void runLevers([lever, ...BASELINES], "Running your call, then four other ways to feed the same line.", "decide", "reveal");
     });
     return [h("h1", { tabindex: "-1", class: "step-title" }, "Make your call"), form];
   };
@@ -458,9 +555,15 @@ export function decisionGameScreen(): Screen {
         "div",
         { class: "step-body stack" },
         h("p", { class: "lede" }, headline.under),
-        h("div", { class: "plate stack" }, resultLines(outcome, first.prediction), goalBox(outcome), h("p", { class: "score" }, "Your guesses scored ", h("strong", { class: "num" }, String(score.score)), " out of 100.")),
+        h("div", { class: "plate stack" }, resultLines(first.lever, outcome, first.prediction), goalBox(outcome), h("p", { class: "score" }, "Your guesses scored ", h("strong", { class: "num" }, String(score.score)), " out of 100.")),
         h("p", { class: "small muted honest" }, "These are averages over 200 runs of this same line, each with different luck. The range shows where most runs landed."),
-        h("section", { class: "stack-tight", "aria-labelledby": "others-h" }, h("h2", { id: "others-h" }, "How other choices did on this same line"), compareTable("Your choice and four other ways to feed the same line, on the same luck", rows)),
+        h(
+          "section",
+          { class: "stack-tight", "aria-labelledby": "others-h" },
+          h("h2", { id: "others-h" }, "How other choices did on this same line"),
+          compareTable("Your choice and four other ways to feed the same line, on the same luck", a.plan, rows),
+          h("p", { class: "little-law" }, "Every extra card adds a job to the floor, and every job on the floor waits for the ones ahead of it. Output barely moves. Waiting does."),
+        ),
         h("div", { class: "row" }, h("button", { class: "btn btn-primary btn-lg", type: "button", onclick: () => go("other") }, "Try the other way on this line")),
       ),
     ];
@@ -492,7 +595,7 @@ export function decisionGameScreen(): Screen {
                 void runLevers([lever], "Running it 200 times on the same luck.", "other", "compare");
               },
             },
-            "Run it",
+            "Run the other way",
           ),
         ),
       ),
@@ -514,11 +617,11 @@ export function decisionGameScreen(): Screen {
         h("p", { class: "lede" }, `${planHeadline(a.plan).big} Here's how each way did on it.`),
         h(
           "div",
-          { class: "grid-2" },
+          { class: "grid-2 cards-aligned" },
           [
             [first, o1, "Your first call"],
             [second, o2, "The other way"],
-          ].map(([lever, outcome, title]) => h("div", { class: "plate stack" }, h("h2", {}, title as string, h("span", { class: "muted" }, `: ${leverWords(lever as Lever)}`)), resultLines(outcome as Outcome, null), goalBox(outcome as Outcome))),
+          ].map(([lever, outcome, title]) => h("div", { class: "plate stack" }, h("h2", {}, title as string, h("span", { class: "muted" }, `: ${leverWords(lever as Lever)}`)), resultLines(lever as Lever, outcome as Outcome, null), goalBox(outcome as Outcome))),
         ),
         h(
           "div",
@@ -538,8 +641,20 @@ export function decisionGameScreen(): Screen {
     const share = (o: Outcome) => Math.round(o.ceilingShare.mean * 100);
     const floorWords = (o: Outcome) =>
       o.floor.kind === "settled" ? `${jobs(o.floor.jobs.mean)} jobs waiting, leveled off.` : o.floor.kind === "climbing" ? `Jobs waiting: still climbing, ${per100Words(o.floor.per100.mean)}.` : "Jobs waiting: we couldn't tell.";
+    // Each row's bar is its share of what the line could ship. A floor still climbing gets an amber dashed bar under it.
     const row = (title: string, o: Outcome) =>
-      h("li", {}, h("span", { class: "rail-what" }, title), h("span", { class: "rail-cost" }, `Ships ${share(o)}% of what the line could. `, h("span", { class: o.floor.kind === "climbing" ? "climbing" : null }, floorWords(o))));
+      h(
+        "li",
+        {},
+        h("span", { class: "rail-what" }, title),
+        h("span", { class: "rail-cost" }, `Ships ${share(o)}% of what the line could. `, h("span", { class: o.floor.kind === "climbing" ? "climbing" : null }, floorWords(o))),
+        h(
+          "span",
+          { class: "rail-bars", "aria-hidden": "true" },
+          h("span", { class: "rail-bar" }, h("span", { style: `width: ${Math.min(100, Math.max(0, share(o)))}%` })),
+          o.floor.kind === "climbing" ? h("span", { class: "rail-bar rail-bar-climbing" }) : null,
+        ),
+      );
     const cardsName = (l: Lever) => (l.kind === "cards" ? `${l.cards} cards` : "");
 
     // What this plan showed, said from the runs themselves rather than assumed.
@@ -562,10 +677,11 @@ export function decisionGameScreen(): Screen {
       h(
         "div",
         { class: "step-body stack" },
+        h("p", { class: "display rail-lede" }, "A card cap is a guard rail."),
         h("p", { class: "lede" }, `Nobody knows their line exactly. So we took a sensible starting point for each way, a pace at the plan and ${cardsName(rail.cards[1])}, and made it 20% wrong, once too low and once too high. Same line, same luck.`),
         h(
           "div",
-          { class: "grid-2" },
+          { class: "grid-2 cards-aligned" },
           h(
             "div",
             { class: "plate stack-tight rail-card" },
@@ -584,7 +700,6 @@ export function decisionGameScreen(): Screen {
         h(
           "div",
           { class: "takeaway" },
-          h("p", { class: "display" }, "A card cap is a guard rail."),
           h(
             "p",
             {},
@@ -614,17 +729,25 @@ export function decisionGameScreen(): Screen {
     ];
   };
 
+  /** A done step's button: the step you pressed, with the other way's result if you already have it. */
+  const backTo = (to: Step) => go(to === "other" && attempt().second && attempt().results.has(leverId(attempt().second!)) ? "compare" : to);
+
   const paint = () => {
     const step = g.step;
+    dropStill();
     const body = step === "brief" ? brief() : step === "decide" ? decide() : step === "reveal" ? reveal() : step === "other" ? other() : step === "compare" ? compare() : railStep();
     host.replaceChildren(...body);
-    stepHost.replaceChildren(stepper(step));
-    triesHost.replaceChildren(triesStrip(g));
+    stepHost.replaceChildren(stepper(step, backTo));
+    // Your tries show up once there is one, and until then the step has the page to itself.
+    const tries = triesStrip(g);
+    triesHost.replaceChildren(...(tries ? [tries] : []));
+    triesHost.hidden = tries === null;
+    root.classList.toggle("has-tries", tries !== null);
   };
 
   const stepHost = h("div", { class: "stepper-host" });
   const triesHost = h("div", { class: "tries-host" });
-  const root = h("div", { class: "decide" }, stepHost, h("div", { class: "decide-layout" }, host, triesHost));
+  const root = h("div", { class: "decide" }, h("div", { class: "decide-layout" }, h("div", { class: "decide-main" }, stepHost, host), triesHost));
   paint();
 
   return {
@@ -634,6 +757,7 @@ export function decisionGameScreen(): Screen {
     destroy() {
       leaving = true;
       controller?.abort();
+      dropStill();
     },
   };
 }

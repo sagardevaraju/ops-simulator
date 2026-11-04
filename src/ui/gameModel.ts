@@ -190,6 +190,22 @@ function goalOf(plan: Plan, share: Range, floor: FloorOutcome, result: CellResul
   return { verdict: "met", reasons: [] };
 }
 
+/** Jobs shipped a round, the run's own average, from its share of the plan. */
+export function shippedPerRound(plan: Plan, outcome: Outcome): number {
+  return (outcome.shippedPct.mean * plan.planPpm) / (100 * PPM);
+}
+
+/**
+ * Little's Law on the run's own averages: the rounds a job spends on the floor are the jobs on the
+ * floor over the jobs shipped a round. Only a floor that leveled off has a steady time. A floor
+ * still climbing, or one the run couldn't read, gives null.
+ */
+export function roundsOnFloor(plan: Plan, outcome: Outcome): number | null {
+  const rate = shippedPerRound(plan, outcome);
+  if (outcome.floor.kind !== "settled" || rate <= 0) return null;
+  return outcome.floor.jobs.mean / rate;
+}
+
 // ---------- Guesses and their score ----------
 
 export type Prediction = { shippedPct: number; settles: boolean; floorJobs: number | null };

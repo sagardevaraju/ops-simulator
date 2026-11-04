@@ -1,7 +1,7 @@
 /** The decision game's rules, checked by hand against the design's "Decision game" values. */
 import { describe, expect, it } from "vitest";
 import { runBatch } from "../../src/experiments/runner";
-import { drawPlan, GAME, guardRailLevers, leverCell, outcomeOf, planErrorPct, planHeadline, plannerSizedCards, scoreOf, type Outcome } from "../../src/ui/gameModel";
+import { drawPlan, GAME, guardRailLevers, leverCell, outcomeOf, planErrorPct, planHeadline, plannerSizedCards, roundsOnFloor, scoreOf, shippedPerRound, type Outcome } from "../../src/ui/gameModel";
 
 describe("the plan form", () => {
   it("draws an error within plus or minus 20%, and the plan figure is 0.80 / (1 + e)", () => {
@@ -44,6 +44,23 @@ describe("what a run says", () => {
     expect(o.floor.kind).toBe("settled");
     expect(o.floor.kind === "settled" && o.floor.jobs.mean).toBe(8);
     expect(o.floor.kind === "settled" && o.floor.pinned).toBe(true);
+  });
+  it("reads the rounds a job spends on the floor by Little's Law, matching the time the engine measured", () => {
+    const cell = leverCell(plan, { kind: "cards", cards: 8 });
+    const result = runBatch({ cells: [cell], seed: plan.seed, attempt: 0, replications: 10 })[0]!;
+    const o = outcomeOf(plan, { kind: "cards", cards: 8 }, result);
+    // The rate is the run's own throughput, recovered from its share of the plan.
+    expect(shippedPerRound(plan, o)).toBeCloseTo(result.metrics.throughput!.mean!, 9);
+    const rounds = roundsOnFloor(plan, o)!;
+    expect(rounds).toBeCloseTo(8 / result.metrics.throughput!.mean!, 9);
+    // Little's Law against the engine's own start to finish time: the same within 2%.
+    const measured = result.rawMetrics.floorCycleTime.mean;
+    expect(measured).toBeTruthy();
+    expect(Math.abs(rounds - measured!) / measured!).toBeLessThan(0.02);
+  });
+  it("gives no time on the floor for a floor still climbing", () => {
+    const o = run({ kind: "arrival" });
+    if (o.floor.kind === "climbing") expect(roundsOnFloor(plan, o)).toBeNull();
   });
   it("letting every order straight in at 1.1 times plan floods the floor whenever orders exceed capacity", () => {
     const o = run({ kind: "arrival" });

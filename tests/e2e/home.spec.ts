@@ -159,17 +159,21 @@ test("keyboard: the skip link comes first and moves focus to the heading", async
   await twoFrames(page);
 });
 
-test("an unknown route shows a failure plate with a way on", async ({ page }, info) => {
+test("an unknown route shows a plain plate with a way on", async ({ page }, info) => {
   await open(page, "#/no-such-screen", 1440, "dark");
-  await expect(page.getByRole("alert")).toContainText("We couldn't find /no-such-screen");
-  await expect(page.getByRole("link", { name: "Go to the start" })).toBeVisible();
+  await expect(page.locator("main h1")).toHaveText("There's nothing here");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator("main .andon")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Go to the start" })).toHaveAttribute("href", "#/");
+  await expect(page.getByRole("link", { name: "Play" })).toHaveAttribute("href", "#/play");
+  await expectHouseWords(page);
   await expectNoOverflow(page);
   await shoot(page, "not-found-1440-dark", info);
 });
 
 test("the old checks route is gone, and the checks live on an unlinked route", async ({ page }) => {
   await open(page, "#/checks", 1440, "dark");
-  await expect(page.getByRole("alert")).toContainText("We couldn't find");
+  await expect(page.locator("main h1")).toHaveText("There's nothing here");
   await page.goto("/#/_checks");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Correctness checks");
 });

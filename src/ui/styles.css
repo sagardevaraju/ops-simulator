@@ -3059,9 +3059,21 @@ table.cases tr.is-failing td {
   box-shadow: none;
 }
 
+/* Plan a shift sits with the two 3D screens: the stage's dark radial ground under the page, and plates in the HUD's card style */
+.app:has(.decide) {
+  /* One window tall from the top, so a long step keeps the light behind its heading. The glow reaches its dark edge at the window's foot, so the page below runs on with no seam. */
+  background: radial-gradient(130% 65% at 50% 35%, color-mix(in srgb, var(--bg) 80%, #fff) 0%, var(--bg) 55%, color-mix(in srgb, var(--bg) 82%, #000) 100%) top / 100% 100vh no-repeat, color-mix(in srgb, var(--bg) 82%, #000);
+}
+
+.decide .plate,
+.decide .tries,
+.decide .takeaway {
+  background: rgba(20, 25, 33, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
 .decide {
-  display: grid;
-  gap: var(--s-6);
   padding-top: var(--s-2);
 }
 
@@ -3071,19 +3083,32 @@ table.cases tr.is-failing td {
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-2) var(--s-6);
+  align-items: center;
+  gap: var(--s-2) 0;
   font-family: var(--font-display);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--muted);
-  border-bottom: 2px solid var(--ink);
-  padding-bottom: var(--s-3);
 }
 
 .stepper li {
   display: inline-flex;
   align-items: center;
   gap: var(--s-2);
+}
+
+/* The 2px line from one circle to the next, green once the step before it is done */
+.stepper li + li::before {
+  content: "";
+  width: 2rem;
+  height: 2px;
+  margin: 0 var(--s-2);
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.stepper li.is-done + li::before {
+  background: var(--run);
 }
 
 .stepper-n {
@@ -3102,9 +3127,12 @@ table.cases tr.is-failing td {
 }
 
 .stepper li.is-current .stepper-n {
+  width: 1.875rem;
+  height: 1.875rem;
   background: var(--ink);
   border-color: var(--ink);
   color: var(--bg);
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--signal);
 }
 
 .stepper li.is-done .stepper-n {
@@ -3112,17 +3140,118 @@ table.cases tr.is-failing td {
   color: var(--run);
 }
 
+/* A done step is a quiet button back to it */
+.stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.stepper-btn:hover {
+  color: var(--ink);
+}
+
+.stepper-btn:hover span:last-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.stepper-btn:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+
+/* The step has the page to itself, centred, until there is a try to show beside it */
 .decide-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 17rem;
+  grid-template-columns: minmax(0, 60rem);
+  justify-content: center;
   gap: var(--s-8);
   align-items: start;
+}
+
+.decide.has-tries .decide-layout {
+  grid-template-columns: minmax(0, 60rem) 17rem;
+}
+
+.decide-main {
+  display: grid;
+  gap: var(--s-6);
+  min-width: 0;
 }
 
 .decide-step {
   display: grid;
   gap: var(--s-4);
-  max-width: 60rem;
+}
+
+/* The same 3D line as Play, still, at about 1120 by 420 */
+.decide-still {
+  position: relative;
+  aspect-ratio: 1120 / 420;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: radial-gradient(130% 100% at 50% 35%, color-mix(in srgb, var(--bg) 80%, #fff) 0%, var(--bg) 55%, color-mix(in srgb, var(--bg) 82%, #000) 100%);
+}
+
+.decide-still canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Yellow means only go, so a chosen answer, a chosen way and the slider's grip are ink */
+.decide .seg label:has(input:checked) {
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: none;
+}
+
+.decide input[type="radio"]:checked,
+.decide input[type="radio"]:checked:focus-visible {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.decide input[type="radio"]::before {
+  background: var(--bg);
+}
+
+.decide input[type="range"]::-webkit-slider-thumb {
+  background: var(--ink);
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 0 var(--border-strong), 0 3px 8px rgba(0, 0, 0, 0.2);
+}
+
+.decide input[type="range"]::-moz-range-thumb {
+  background: var(--ink);
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 0 var(--border-strong), 0 3px 8px rgba(0, 0, 0, 0.2);
+}
+
+/* A guess that doesn't apply stays out of the way. A field's own display used to keep it showing. */
+.decide .field[hidden] {
+  display: none;
+}
+
+.little-law {
+  max-width: 64ch;
+  font-size: var(--text-md);
+}
+
+.not-found {
+  max-width: 40rem;
+  margin: var(--s-12) auto 0;
 }
 
 .step-title {
@@ -3358,6 +3487,36 @@ table.compare tr.is-you {
   font-size: var(--text-lg);
 }
 
+/* A row's share of what the line could ship, and an amber dashed bar under it while the floor still climbs */
+.rail-bars {
+  display: grid;
+  gap: 4px;
+  margin-top: var(--s-1);
+}
+
+.rail-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+.rail-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--run);
+}
+
+.rail-bar-climbing {
+  background: repeating-linear-gradient(90deg, var(--amber) 0 10px, transparent 10px 16px);
+}
+
+.rail-lede {
+  font-size: var(--text-2xl);
+}
+
 .rail-card h2 .marker {
   display: inline-block;
   width: 0.7em;
@@ -3382,10 +3541,6 @@ table.compare tr.is-you {
   border: 2px solid var(--ink);
 }
 
-.takeaway .display {
-  max-width: none;
-}
-
 .honest {
   max-width: 64ch;
 }
@@ -3405,6 +3560,11 @@ table.compare tr.is-you {
   font-size: var(--text-md);
 }
 
+.tries-goal {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 .tries ol {
   list-style: none;
   margin: 0;
@@ -3413,29 +3573,29 @@ table.compare tr.is-you {
   gap: var(--s-2);
 }
 
+/* One small card a try: what you chose, how far off the plan ran, and the goal's lamp */
 .try {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--s-2);
+  gap: 2px;
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+  background: var(--raised);
   font-size: var(--text-sm);
-  align-items: baseline;
 }
 
-.try-n {
+.try-head {
   font-family: var(--font-display);
-  font-weight: 800;
+  font-weight: 700;
 }
 
-.try-met .try-n {
-  color: var(--run);
+.try-plan {
+  color: var(--muted);
 }
 
-.try-missed .try-n {
-  color: var(--down);
-}
-
-.try-edge .try-n {
-  color: var(--amber);
+.try .try-goal {
+  margin-top: var(--s-1);
+  font-size: var(--text-xs);
 }
 
 @media (max-width: 1100px) {
@@ -3457,6 +3617,25 @@ table.compare tr.is-you {
 /* Side by side, a result reads top to bottom */
 .grid-2 .result-line {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* Two cards side by side share their rows, so each line starts level with the same line in the other card */
+.grid-2.cards-aligned > .plate {
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: subgrid;
+  align-content: start;
+}
+
+.cards-aligned .result-lines,
+.cards-aligned .rail-list {
+  display: contents;
+}
+
+.cards-aligned .goal,
+.cards-aligned .result-line,
+.cards-aligned .rail-list li {
+  align-content: start;
 }
 
 .grid-2 .result-guess {

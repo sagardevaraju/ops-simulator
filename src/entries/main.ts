@@ -71,15 +71,15 @@ function shell(): void {
 
 let current: Screen | null = null;
 
-function notFound(path: string): Screen {
+/** A link that leads nowhere is not an alarm, so this is a plain plate with a way on. */
+function notFound(): Screen {
   const root = h(
     "div",
-    { class: "stack-loose" },
-    h("header", { class: "stack-tight page-head" }, h("h1", { tabindex: "-1" }, "There's nothing here")),
+    { class: "not-found" },
     h(
-      "div",
-      { class: "failure", role: "alert" },
-      h("h3", {}, h("span", { class: "andon andon-down", "aria-hidden": "true" }), `We couldn't find ${path}`),
+      "section",
+      { class: "plate stack page-head" },
+      h("h1", { tabindex: "-1" }, "There's nothing here"),
       h("p", {}, "The link may be old or mistyped. Head back to the start and you can play from there."),
       h("div", { class: "btn-group" }, h("a", { class: "btn btn-primary", href: "#/" }, "Go to the start"), h("a", { class: "btn", href: "#/play" }, "Play")),
     ),
@@ -101,7 +101,7 @@ function screenFor(hash: string): Screen {
   if (parts[0] === "play" && parts.length === 1) return handPlayScreen();
   if (parts[0] === "decide" && parts.length === 1) return decisionGameScreen();
   if (parts[0] === "_checks" && parts.length === 1) return testTabScreen();
-  return notFound(path);
+  return notFound();
 }
 
 function route(): void {
