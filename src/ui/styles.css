@@ -2846,60 +2846,68 @@ table.cases tr.is-failing td {
 
 /* ---------- The start screen and the decision game ---------- */
 
-/* Home, docs/design_home.md: the hero's words on the left and two live boards on the right */
+/* Home, docs/design_home.md: the words and routes on the left, two live boards on the right, and the
+   learn strip across the bottom. On a laptop or larger the whole page part fits in one window. */
 
 .home {
-  display: grid;
-  gap: 48px;
-  /* The shell's own top padding is folded in, so the hero sits 28px under the header. */
-  margin-top: calc(var(--s-6) * -1);
-  padding-top: 28px;
-}
-
-/* The words run a little taller than the spec's 470, so the boards stretch to meet them and both columns end on one line. */
-.home-hero {
+  --home-header: calc(3.75rem + 2px);
   display: grid;
   grid-template-columns: 400px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "intro stage"
+    "routes stage"
+    "learn learn";
   column-gap: 40px;
-  align-items: stretch;
+  row-gap: 20px;
+  /* The shell's own top padding is folded in, so the page sits 24px under the header and fills the window below it. */
+  margin-top: calc(var(--s-6) * -1);
+  padding: 24px 0 20px;
+  height: clamp(600px, calc(100svh - var(--home-header)), 780px);
 }
 
-.home-hero-text {
+.home-intro {
+  grid-area: intro;
   display: grid;
-  gap: 16px;
+  gap: 18px;
   justify-items: start;
+  align-content: start;
 }
 
-.home-hero h1 {
+.home-intro h1 {
   font-size: clamp(2.25rem, 1.6vw + 1.2rem, 2.75rem);
   line-height: 1.05;
 }
 
-.home-hero .lede {
-  max-width: 36ch;
+.home-intro .lede {
+  max-width: 34ch;
   font-size: var(--text-md);
 }
 
 .home-cta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 12px 16px;
 }
 
 .home-routes {
+  grid-area: routes;
+  align-self: end;
   display: grid;
   gap: 12px;
-  justify-self: stretch;
 }
 
 .home-route {
+  position: relative;
   display: grid;
-  gap: var(--s-1);
+  gap: 2px;
   padding: 14px 16px;
+  transition: border-color var(--dur-1) var(--ease-out);
 }
 
-.home-route p + p {
-  margin-top: 0;
+.home-route:hover {
+  border-color: var(--border-strong);
 }
 
 .home-route-title {
@@ -2910,22 +2918,35 @@ table.cases tr.is-failing td {
   color: var(--ink);
 }
 
+/* The title's link covers the card, so the whole card is one tap target. */
+.home-route-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.home-route-title:focus-visible {
+  outline: none;
+}
+
+.home-route:has(.home-route-title:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .home-route-line {
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: 1.45;
 }
 
-.home-route-meta {
-  color: var(--faint);
-  font-size: var(--text-xs);
-}
-
 .home-stage {
+  grid-area: stage;
+  min-height: 0;
   display: grid;
   grid-template-rows: 1fr 1fr;
   gap: 12px;
-  min-height: 520px;
   transition: opacity var(--dur-2) var(--ease-out);
 }
 
@@ -2995,13 +3016,22 @@ table.cases tr.is-failing td {
   height: 100%;
 }
 
+/* What you'll learn: one strip, its heading first and the three lessons side by side */
 .home-learn {
+  grid-area: learn;
   display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
   gap: var(--s-4);
+  align-items: start;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-3);
+  background: var(--surface);
 }
 
 .home-learn h2 {
-  font-size: var(--text-xl);
+  font-size: var(--text-md);
+  line-height: 1.75rem;
 }
 
 .home-learn ul {
@@ -3009,29 +3039,100 @@ table.cases tr.is-failing td {
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-6);
 }
 
-/* The chips share one column, so the three sentences share one left edge */
 .home-learn li {
   display: grid;
-  grid-template-columns: 7rem 1fr;
-  align-items: baseline;
-  gap: var(--s-3);
+  gap: 6px;
+  justify-items: start;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+/* The chip's row is one fixed height, so the three sentences start on one line */
+.home-learn li {
+  grid-template-rows: 2.25rem auto;
 }
 
 .home-learn .chip {
-  justify-self: start;
+  align-self: center;
 }
 
-/* On a shorter window the boards shrink, so Play and both boards stay above the fold. */
-@media (max-height: 820px) {
+/* A tablet or a phone stacks the parts: the words and Play, the boards, what you'll learn, then the other routes. */
+@media (max-width: 1023px) {
   .home {
-    gap: 32px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas:
+      "intro"
+      "stage"
+      "learn"
+      "routes";
+    row-gap: 24px;
+    height: auto;
+  }
+
+  .home-intro .lede {
+    max-width: 48ch;
   }
 
   .home-stage {
-    min-height: 440px;
+    grid-template-rows: 260px 260px;
+  }
+
+  .home-routes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-learn {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-3);
+  }
+
+  .home-learn ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-3);
+  }
+
+  .home-learn li {
+    grid-template-columns: 7rem minmax(0, 1fr);
+    grid-template-rows: none;
+    align-items: baseline;
+    gap: var(--s-3);
+  }
+}
+
+@media (max-width: 600px) {
+  .home {
+    padding-top: 16px;
+  }
+
+  .home-intro h1 {
+    font-size: 2rem;
+  }
+
+  .home-stage {
+    grid-template-rows: 170px 170px;
+    gap: 10px;
+  }
+
+  .home-board-nums {
+    gap: 14px;
+  }
+
+  .home-board-nums b {
+    font-size: 24px;
+  }
+
+  .home-routes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-learn li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
   }
 }
 
@@ -3249,6 +3350,25 @@ table.cases tr.is-failing td {
 .not-found {
   max-width: 40rem;
   margin: var(--s-12) auto 0;
+}
+
+/* On a phone Plan a shift stacks: one way per row and each result's label above its value. */
+@media (max-width: 640px) {
+  .lever-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .result-line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .result-guess {
+    grid-column: 1;
+  }
+
+  .not-found {
+    margin-top: var(--s-6);
+  }
 }
 
 .step-title {

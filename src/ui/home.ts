@@ -119,14 +119,9 @@ function flatBoard(first: SimLine): Board {
   };
 }
 
-function route(name: string, href: string, id: string, line: string, meta: string): HTMLElement {
-  return h(
-    "div",
-    { class: "plate home-route" },
-    h("a", { class: "home-route-title", href, "data-route": id }, name),
-    h("p", { class: "home-route-line" }, line),
-    h("p", { class: "home-route-meta" }, meta),
-  );
+/** A secondary way in: a title and one line. The title is the one link, and it stretches over the whole card, so the card is the tap target. */
+function route(name: string, href: string, id: string, line: string): HTMLElement {
+  return h("div", { class: "plate home-route" }, h("a", { class: "home-route-title", href, "data-route": id }, name), h("p", { class: "home-route-line" }, line));
 }
 
 export function homeScreen(): Screen {
@@ -145,27 +140,26 @@ export function homeScreen(): Screen {
 
   const stageEl = h("div", { class: "home-stage", role: "group", "aria-label": "Two copies of the same line on the same luck, push on top and pull below" }, boards.map((b) => b.root));
 
+  // One grid with four parts. A wide window puts the words and routes left of the boards and the
+  // learn strip across the bottom, all in one screen. A narrow one stacks them: the words and Play,
+  // the boards, what you'll learn, then the other routes.
   const root = h(
     "div",
     { class: "home", "data-hero": mode },
     h(
-      "section",
-      { class: "home-hero page-head" },
-      h(
-        "div",
-        { class: "home-hero-text" },
-        h("h1", { tabindex: "-1" }, "Push work in, or pull it through."),
-        h("p", { class: "lede" }, "Same line, same luck, fed two ways. Push keeps starting jobs, so the floor fills up and every job waits longer. Pull caps the floor with cards and ships about as much. Run it yourself and see why."),
-        h("div", { class: "home-cta" }, h("a", { class: "btn btn-primary btn-lg", href: "#/play", "data-cta": "play" }, "Play"), h("span", { class: "muted" }, "Run the line by hand. About five minutes.")),
-        h(
-          "div",
-          { class: "home-routes" },
-          route("Plan a shift", "#/decide", "decide", "Your planner's capacity guess may be off by 20%. Pick a card count or a release pace and see what a wrong guess costs.", "Five steps. About ten minutes."),
-          route("Run a simulation", "#/simulate", "simulate", "The line runs by itself. Compare two methods on the same luck, take machines down and watch the live numbers.", "Built for instructors to project."),
-        ),
-      ),
-      stageEl,
+      "div",
+      { class: "home-intro page-head" },
+      h("h1", { tabindex: "-1" }, "Push work in, or pull it through."),
+      h("p", { class: "lede" }, "Same line and same luck, fed two ways. Push fills the floor, while pull caps it with cards and ships about as much."),
+      h("div", { class: "home-cta" }, h("a", { class: "btn btn-primary btn-lg", href: "#/play", "data-cta": "play" }, "Play"), h("span", { class: "muted" }, "Run the line by hand. About five minutes.")),
     ),
+    h(
+      "nav",
+      { class: "home-routes", "aria-label": "More ways in" },
+      route("Plan a shift", "#/decide", "decide", "See what a wrong capacity guess costs you."),
+      route("Run a simulation", "#/simulate", "simulate", "Watch two methods side by side on the same luck."),
+    ),
+    stageEl,
     h(
       "section",
       { class: "home-learn", "aria-labelledby": "home-learn-h" },

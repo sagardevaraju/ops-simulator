@@ -558,7 +558,8 @@ export function decisionGameScreen(): Screen {
           "section",
           { class: "stack-tight", "aria-labelledby": "others-h" },
           h("h2", { id: "others-h" }, "How other choices did on this same line"),
-          compareTable("Your choice and four other ways to feed the same line, on the same luck", a.plan, rows),
+          // On a narrow screen the table scrolls inside its own box, never the page.
+          h("div", { class: "table-scroll" }, compareTable("Your choice and four other ways to feed the same line, on the same luck", a.plan, rows)),
           h("p", { class: "little-law" }, "Every extra card adds a job to the floor, and every job on the floor waits for the ones ahead of it. Output barely moves. Waiting does."),
         ),
         h("div", { class: "row" }, h("button", { class: "btn btn-primary btn-lg", type: "button", onclick: () => go("other") }, "Try the other way on this line")),
