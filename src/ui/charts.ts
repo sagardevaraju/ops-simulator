@@ -304,3 +304,185 @@ export function sweepChart(spec: ChartSpec): ChartHandle {
     },
   };
 }
+
+// ---------- Live charts, for the simulation mode ----------
+
+/** One line on a live chart. hue names a method token, such as "push" for --push. */
+export type LiveSeries = { name: string; short: string; hue: string; dash: number[]; marker: Marker; hollow: boolean };
+
+export type LiveSpec = {
+  id: string;
+  title: string;
+  unit: string;
+  description: string;
+  yFormat: (y: number) => string;
+  series: LiveSeries[];
+  height?: number;
+};
+
+export type LiveHandle = {
+  root: HTMLElement;
+  /** Replaces the data: rounds along x, one list of values per series. A null is drawn as a gap. */
+  set(xs: number[], values: (number | null)[][]): void;
+  destroy(): void;
+};
+
+/**
+ * A small running chart that redraws as rounds come in. It follows the sweep chart's rules where they
+ * fit a live line: colors from the tokens, a dash and a marker per series so color is never the only
+ * cue, a reserved readout strip with a debounced live region, and a "Show as table" twin, here with
+ * the last 20 rounds. Markers sit every few points rather than on each round, so a long run stays
+ * readable. Series never animate, and a new round draws at once.
+ */
+export function liveChart(spec: LiveSpec): LiveHandle {
+  const height = spec.height ?? 120;
+  const readout = h("div", { class: "chart-readout" }, "Hover over the chart to read a round.");
+  const live = h("span", { class: "visually-hidden", "aria-live": "polite" });
+  const box = h("div", { class: "chart-box", id: spec.id, role: "img", "aria-label": spec.description });
+  const tbody = h("tbody");
+  const table = h(
+    "details",
+    { class: "chart-table" },
+    h("summary", {}, "Show as table"),
+    h(
+      "div",
+      { class: "table-scroll" },
+      h(
+        "table",
+        { class: "results" },
+        h("caption", { class: "visually-hidden" }, `${spec.title}, ${spec.unit}, the last 20 rounds`),
+        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Round"), spec.series.map((s) => h("th", { scope: "col", class: "num" }, s.short)))),
+        tbody,
+      ),
+    ),
+  );
+  let xs: number[] = [];
+  let values: (number | null)[][] = spec.series.map(() => []);
+  let plot: uPlot | null = null;
+  let liveTimer: number | undefined;
+  const word = (v: number | null | undefined) => (v === null || v === undefined ? "none yet" : spec.yFormat(v));
+
+  const fillTable = () => {
+    if (!table.open) return;
+    const from = Math.max(0, xs.length - 20);
+    const rows: HTMLElement[] = [];
+    for (let j = xs.length - 1; j >= from; j--) rows.push(h("tr", {}, h("td", {}, String(xs[j])), spec.series.map((_s, i) => h("td", { class: "num" }, word(values[i]![j])))));
+    tbody.replaceChildren(...rows);
+  };
+  table.addEventListener("toggle", fillTable);
+
+  const color = (s: LiveSeries) => getComputedStyle(document.documentElement).getPropertyValue(`--${s.hue}`).trim() || getComputedStyle(document.documentElement).getPropertyValue("--ink").trim();
+
+  const build = () => {
+    plot?.destroy();
+    const t = tokens();
+    const axis = (values: uPlot.Axis.Values, size: number): uPlot.Axis => ({
+      stroke: t.muted,
+      font: "12px Archivo",
+      size,
+      gap: 4,
+      grid: { stroke: t.border, width: 1 },
+      ticks: { stroke: t.border, width: 1, size: 4 },
+      values,
+    });
+    const opts: uPlot.Options = {
+      width: Math.max(200, box.clientWidth),
+      height,
+      legend: { show: false },
+      cursor: { y: false, points: { show: false } },
+      scales: {
+        x: { time: false, range: (_u, lo, hi) => [Math.max(0, lo ?? 0), Math.max(10, hi ?? 10)] },
+        y: {
+          range: (_u, _lo, hi) => {
+            const top = Math.max(hi ?? 0, 0);
+            return [0, top > 0 ? top * 1.15 : 1];
+          },
+        },
+      },
+      axes: [axis((_u, splits) => splits.map((x) => (Number.isInteger(x) ? String(x) : "")), 26), axis((_u, splits) => splits.map((y) => spec.yFormat(y)), 44)],
+      series: [{}, ...spec.series.map((s) => ({ label: s.name, stroke: color(s), width: 2.5, dash: s.dash, points: { show: false }, spanGaps: false }))],
+      hooks: {
+        draw: [
+          (u) => {
+            const ctx = u.ctx;
+            const dpr = devicePixelRatio;
+            const n = xs.length;
+            if (n === 0) return;
+            // A marker about every 40 pixels, so the shape is always there to tell lines apart.
+            const every = Math.max(1, Math.ceil(n / Math.max(1, u.bbox.width / dpr / 40)));
+            ctx.save();
+            spec.series.forEach((s, i) => {
+              const c = color(s);
+              const list = values[i]!;
+              for (let j = n - 1; j >= 0; j -= every) {
+                const y = list[j];
+                if (y === null || y === undefined) continue;
+                ctx.beginPath();
+                markerPath(ctx, s.marker, u.valToPos(xs[j]!, "x", true), u.valToPos(y, "y", true), 4 * dpr);
+                ctx.fillStyle = s.hollow ? t.surface : c;
+                ctx.strokeStyle = s.hollow ? c : t.surface;
+                ctx.lineWidth = (s.hollow ? 2 : 1.5) * dpr;
+                ctx.fill();
+                ctx.stroke();
+              }
+            });
+            ctx.restore();
+          },
+        ],
+        setCursor: [
+          (u) => {
+            const idx = u.cursor.idx;
+            if (idx === null || idx === undefined || xs[idx] === undefined) {
+              readout.textContent = "Hover over the chart to read a round.";
+              return;
+            }
+            const rest = spec.series.map((s, i) => `${s.short}: ${word(values[i]![idx])}`).join(". ");
+            readout.replaceChildren(h("strong", {}, `Round ${xs[idx]}`), `. ${rest}.`);
+            window.clearTimeout(liveTimer);
+            liveTimer = window.setTimeout(() => (live.textContent = `Round ${xs[idx]}. ${rest}.`), 600);
+          },
+        ],
+      },
+    };
+    plot = new uPlot(opts, [xs, ...values] as uPlot.AlignedData, box);
+  };
+
+  const root = h(
+    "div",
+    { class: "chart live-chart" },
+    h("div", { class: "chart-title" }, h("span", {}, spec.title), h("span", { class: "unit" }, spec.unit)),
+    readout,
+    live,
+    box,
+    table,
+  );
+
+  let lastWidth = 0;
+  const observer = new ResizeObserver(() => {
+    const width = box.clientWidth;
+    if (width === 0) return;
+    if (!plot) build();
+    else if (Math.abs(width - lastWidth) > 1) plot.setSize({ width: Math.max(200, width), height });
+    lastWidth = width;
+  });
+  observer.observe(box);
+  document.fonts?.ready.then(() => {
+    if (box.isConnected && box.clientWidth > 0) build();
+  });
+
+  return {
+    root,
+    set(nextXs, nextValues) {
+      xs = nextXs;
+      values = nextValues;
+      plot?.setData([xs, ...values] as uPlot.AlignedData);
+      fillTable();
+    },
+    destroy() {
+      observer.disconnect();
+      window.clearTimeout(liveTimer);
+      plot?.destroy();
+      plot = null;
+    },
+  };
+}
