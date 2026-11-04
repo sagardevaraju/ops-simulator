@@ -99,6 +99,17 @@ export async function expectHouseWords(page: Page): Promise<void> {
   expect(text, "an en or em dash in the page text").not.toMatch(/[\u2013\u2014]/);
 }
 
+/**
+ * Waits two frames, so the page has caught up with what just changed. A chart follows its box's
+ * width on the next frame, so a resize needs this before a layout check. And headless Chromium
+ * draws WebGL in software: closing a page while a 3D board that just opened is still building
+ * leaves the next page's screenshot failing with "Unable to capture screenshot", so a test that
+ * ends right after a 3D board opens calls this last.
+ */
+export async function twoFrames(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
+
 /** Saves a full page screenshot under docs/design_screens with a clear name. */
 export async function shoot(page: Page, name: string, info: TestInfo): Promise<void> {
   if (info.project.name !== "chromium") return;

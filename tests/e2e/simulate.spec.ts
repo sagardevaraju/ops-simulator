@@ -7,7 +7,11 @@
  * draws in its lite mode.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { expectHouseWords, expectNoOverflow, expectNoOverlap, open, pageErrors, shoot, THEMES, WIDTHS } from "./helpers";
+import { methodName, simMethods } from "../../src/ui/simModel";
+import { twoFrames, expectHouseWords, expectNoOverflow, expectNoOverlap, open, pageErrors, shoot, THEMES, WIDTHS } from "./helpers";
+
+/** The methods the setup offers, in METHODS order, so a method added later needs no change here. */
+const METHOD_NAMES = simMethods().map((m) => methodName(m.id));
 
 const sim = (page: Page) => page.locator("[data-sim]");
 const round = async (page: Page) => Number(await sim(page).getAttribute("data-round"));
@@ -37,7 +41,8 @@ for (const width of WIDTHS) {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
       await expect(page.getByRole("link", { name: "Run a simulation" })).toHaveAttribute("aria-current", "page");
       const methods = page.getByRole("radiogroup", { name: "How the line runs" }).getByRole("radio");
-      await expect(methods).toHaveCount(2);
+      await expect(methods).toHaveCount(METHOD_NAMES.length);
+      await expect(page.getByRole("radiogroup", { name: "How the line runs" }).locator("label")).toHaveText(METHOD_NAMES);
       // Push's own params: its pace, and the switch that lets every order straight in.
       await expect(page.getByRole("slider", { name: "Release pace" })).toBeVisible();
       const straightIn = page.getByRole("checkbox", { name: "Let every order straight onto the floor" });
@@ -210,12 +215,14 @@ test("Compare runs two lines on the same luck with their numbers side by side", 
   expect(pageErrors(page)).toEqual([]);
   await shoot(page, "simulate-compare-1440-dark", info);
   await page.setViewportSize({ width: 1280, height: 900 });
+  await twoFrames(page);
   await expectNoOverlap(page);
   await expectNoOverflow(page);
   await shoot(page, "simulate-compare-1280-dark", info);
   // With the settings hidden, the two lines sit side by side and both sentences fit one screen.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "Hide settings" }).click();
+  await twoFrames(page);
   const [a, b] = [await boards.nth(0).boundingBox(), await boards.nth(1).boundingBox()];
   expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
   const sentence = await page.locator(".sim-sentence").nth(1).boundingBox();
@@ -282,4 +289,122 @@ test("the old instructors' page opens at its unlinked route, and old links land 
   await page.goto("/#/experiments/E1");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
   expect(page.url()).toMatch(/#\/simulate$/);
+  await twoFrames(page);
+});
+
+/** Picks a method for a line by its name in the setup list. */
+async function pick(page: Page, name: string, line = 0): Promise<void> {
+  await page.locator(`[data-line-setup="${line}"] label`, { hasText: name }).click();
+}
+
+for (const width of WIDTHS) {
+  test(`kanban and MRP set up from their own params, with their own floor, at ${width}`, async ({ page }, info) => {
+    await open(page, "#/simulate", width, "dark");
+    const post = page.locator('.sim-stage [data-count="free"]');
+    // 1 card: a box per loop, the raw loop first, and the post holds the raw cards.
+    await pick(page, "1 card Kanban");
+    const cards = page.locator('[data-count-param="cards"] input');
+    await expect(cards).toHaveCount(4);
+    expect(await cards.evaluateAll((list) => list.map((i) => (i as HTMLInputElement).value))).toEqual(["3", "5", "5", "5"]);
+    await expect(page.getByRole("spinbutton", { name: "Cards in each loop, Raw" })).toBeVisible();
+    await expect(page.locator(".sim-board-head .chip")).toHaveText("1 card Kanban, cards 3/5/5/5");
+    await expect(post).toContainText("3 of 3");
+    await expect(post).toContainText("Free raw cards");
+    await expect(page.locator('.sim-stage [data-box="1"]')).toContainText("5 of 5");
+    // A change before the first round starts the line over with it, and a value out of range snaps back.
+    await page.getByRole("spinbutton", { name: "Cards in each loop, Station 2" }).fill("7");
+    await expect(page.locator(".sim-board-head .chip")).toHaveText("1 card Kanban, cards 3/5/7/5");
+    await page.getByRole("spinbutton", { name: "Cards in each loop, Station 2" }).fill("0");
+    await page.getByRole("spinbutton", { name: "Cards in each loop, Station 2" }).blur();
+    await expect(page.getByRole("spinbutton", { name: "Cards in each loop, Station 2" })).toHaveValue("1");
+    await expect(page.locator(".sim-board-head .chip")).toHaveText("1 card Kanban, cards 3/5/1/5");
+    await expectNoOverlap(page);
+    await expectNoOverflow(page);
+    await shoot(page, `simulate-kanban1-${width}-dark`, info);
+
+    // 2 card: production and move cards at each station, pink P and blue M on the floor.
+    await pick(page, "2 card Kanban");
+    await expect(page.locator('[data-count-param="production"] input')).toHaveCount(3);
+    await expect(page.locator('[data-count-param="move"] input')).toHaveCount(3);
+    await expect(page.locator('[data-count-param="production"] .card-mark')).toHaveText("P");
+    await expect(page.locator('[data-count-param="move"] .card-mark')).toHaveText("M");
+    await expect(page.locator(".sim-board-head .chip")).toHaveText("2 card Kanban, production 2/3/3, move 2/3/3");
+    await expect(post).toContainText("Free move cards");
+    await runTo(page, 12);
+    await expect(page.locator('.sim-stage [data-box="1"] .card-chip i')).toHaveText(["P"]);
+    await expect(page.locator('.sim-stage [data-box="2"] .card-chip i')).toHaveText(["P", "M"]);
+    await expect(page.locator('.sim-stage [data-count="out.1"]')).toBeVisible();
+    await expectNoOverlap(page);
+    await expectNoOverflow(page);
+    await expectHouseWords(page);
+    await expectNoStatsWords(page);
+    await shoot(page, `simulate-kanban2-${width}-dark`, info);
+
+    // MRP: the plan's 8 rounds, no card post, and the plan for the next round on the floor.
+    await pick(page, "MRP");
+    await page.getByRole("button", { name: "Restart with these settings" }).click();
+    await expect(page.locator('[data-count-param="schedule"] input')).toHaveCount(8);
+    await expect(page.getByRole("spinbutton", { name: "Jobs to let in, by round, Round 8" })).toHaveValue("4");
+    await expect(page.locator(".sim-board-head .chip")).toHaveText("MRP, plan 4/2/2/1/4/4/4/4");
+    await expect(post).toHaveText("4Planned next round");
+    await expect(page.locator(".sim-stage [data-box]:not([hidden])")).toHaveCount(0);
+    await expectNoOverlap(page);
+    await expectNoOverflow(page);
+    await shoot(page, `simulate-mrp-${width}-dark`, info);
+    expect(pageErrors(page)).toEqual([]);
+  });
+}
+
+test("Compare runs a kanban line against push on the same luck, and a machine goes down on both", async ({ page }, info) => {
+  await open(page, "#/simulate", 1440, "dark");
+  await page.getByRole("radio", { name: "Compare two lines" }).check({ force: true });
+  await pick(page, "1 card Kanban", 1);
+  await expect(page.locator(".sim-board-head .chip")).toHaveText(["Push, pace 1.00", "1 card Kanban, cards 3/5/5/5"]);
+  await runTo(page, 30);
+  const boards = page.locator(".sim-board");
+  const orders = await boards.evaluateAll((list) => list.map((b) => (b as HTMLElement).dataset.orders));
+  expect(orders[1]).toBe(orders[0]);
+  expect(Number(await boards.nth(1).getAttribute("data-floor"))).toBeLessThanOrEqual(18);
+  await boards.nth(1).locator('[data-hold="3"]').click();
+  await page.locator('[data-run="step"]').click();
+  await expect(boards.nth(0).locator('[data-status="3"]')).toHaveText("Down");
+  await expect(boards.nth(1).locator('[data-status="3"]')).toHaveText("Down");
+  await expect(page.locator(".sim-sentence").nth(1)).toContainText("Station 3 is down until you bring it back up.");
+  await boards.nth(0).locator('[data-hold="3"]').click();
+  await page.locator('[data-run="step"]').click();
+  await expect(boards.nth(1).locator('[data-status="3"]')).toBeHidden();
+  await expectNoOverlap(page);
+  await expectNoOverflow(page);
+  await page.getByRole("button", { name: "Hide settings" }).click();
+  await twoFrames(page);
+  await expectNoOverlap(page);
+  await expectNoOverflow(page);
+  await shoot(page, "simulate-compare-kanban-1440-dark", info);
+  expect(pageErrors(page)).toEqual([]);
+});
+
+test("the flat board draws each method's own floor: cards where it has them, and no card tray for push or MRP", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?flat#/simulate");
+  const tray = page.locator(".sim-board-flat .card-tray");
+  const plan = page.locator(".sim-board-flat .hp-plan-text");
+  await expect(tray).toHaveAttribute("display", "none");
+  await expect(plan).toHaveText("New jobs come in at the set pace");
+  await pick(page, "CONWIP");
+  await expect(tray).toHaveAttribute("display", "inline");
+  await pick(page, "2 card Kanban");
+  await page.locator('[data-run="step"]').click();
+  await page.locator('[data-run="step"]').click();
+  await expect(page.locator(".sim-board-flat")).toContainText("Free cards:");
+  await shoot(page, "simulate-flat-kanban2-1440-dark", info);
+  await pick(page, "MRP");
+  await page.getByRole("button", { name: "Restart with these settings" }).click();
+  await expect(tray).toHaveAttribute("display", "none");
+  await expect(plan).toHaveText("The plan brings in 4 next round");
+  await page.locator('.sim-board [data-hold="2"]').click();
+  await page.locator('[data-run="step"]').click();
+  await expect(page.locator('.sim-board [data-status="2"]')).toHaveText("Down");
+  await expectNoOverlap(page);
+  await expectNoOverflow(page);
+  await shoot(page, "simulate-flat-mrp-1440-dark", info);
 });

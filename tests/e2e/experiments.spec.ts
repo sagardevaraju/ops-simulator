@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectHouseWords, expectNoOverflow, expectNoOverlap, open, pageErrors, shoot, THEMES, WIDTHS } from "./helpers";
+import { twoFrames, expectHouseWords, expectNoOverflow, expectNoOverlap, open, pageErrors, shoot, THEMES, WIDTHS } from "./helpers";
 
 /** Runs the chosen slice and returns how long it took in the browser, start click to results. */
 async function runAndWait(page: Page): Promise<number> {
@@ -81,6 +81,7 @@ test("the experiments open at their unlinked route, and the footer leads instruc
   await open(page, "#/", 1440, "dark");
   await page.getByRole("link", { name: "For instructors" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
+  await twoFrames(page);
 });
 
 test("RT5 has no sweep axis, so its summary counts one point and never a fraction", async ({ page }) => {
