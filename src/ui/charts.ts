@@ -320,7 +320,21 @@ export type LiveSpec = {
   yTick?: (y: number) => string;
   series: LiveSeries[];
   height?: number;
+  /** Two y labels only, the baseline and a round number near the top, for a small sparkline. */
+  yEnds?: boolean;
 };
+
+/**
+ * A round number a little under the top of the scale: one leading digit, or a half step when that
+ * digit is 1, so the label sits well clear of the baseline's.
+ */
+function roundBelow(top: number): number {
+  const under = top * 0.92;
+  if (!(under > 0)) return 0;
+  const mag = 10 ** Math.floor(Math.log10(under));
+  const step = under / mag < 2 ? mag / 2 : mag;
+  return Number((step * Math.floor(under / step)).toPrecision(6));
+}
 
 export type LiveHandle = {
   root: HTMLElement;
@@ -379,7 +393,7 @@ export function liveChart(spec: LiveSpec): LiveHandle {
   const build = () => {
     plot?.destroy();
     const t = tokens();
-    const axis = (values: uPlot.Axis.Values, size: number): uPlot.Axis => ({
+    const axis = (values: uPlot.Axis.Values, size: number, splits?: uPlot.Axis.Splits): uPlot.Axis => ({
       stroke: t.muted,
       font: "13px Archivo",
       size,
@@ -387,6 +401,7 @@ export function liveChart(spec: LiveSpec): LiveHandle {
       grid: { stroke: t.border, width: 1 },
       ticks: { stroke: t.border, width: 1, size: 4 },
       values,
+      ...(splits ? { splits } : {}),
     });
     const opts: uPlot.Options = {
       width: Math.max(200, box.clientWidth),
@@ -398,11 +413,24 @@ export function liveChart(spec: LiveSpec): LiveHandle {
         y: {
           range: (_u, _lo, hi) => {
             const top = Math.max(hi ?? 0, 0);
-            return [0, top > 0 ? top * 1.15 : 1];
+            // An empty sparkline still reads 0 to 1, with room over the 1 for its label.
+            return [0, top > 0 ? top * 1.15 : spec.yEnds ? 1.15 : 1];
           },
         },
       },
-      axes: [axis((_u, splits) => splits.map((x) => (Number.isInteger(x) ? String(x) : "")), 26), axis((_u, splits) => splits.map((y) => (spec.yTick ?? spec.yFormat)(y)), 48)],
+      axes: [axis((_u, splits) => splits.map((x) => (Number.isInteger(x) ? String(x) : "")), 26), axis(
+          (_u, splits) => splits.map((y) => (spec.yTick ?? spec.yFormat)(y)),
+          48,
+          spec.yEnds
+            ? (_u, _i, min, max) => {
+                const top = roundBelow(max);
+                // A chart too short for two labels keeps the top one, since the scale always starts at 0.
+                if (!(top > min)) return [min];
+                return height >= 64 ? [min, top] : [top];
+              }
+            : undefined,
+        ),
+      ],
       series: [{}, ...spec.series.map((s) => ({ label: s.name, stroke: color(s), width: 2.5, dash: s.dash, points: { show: false }, spanGaps: false }))],
       hooks: {
         draw: [

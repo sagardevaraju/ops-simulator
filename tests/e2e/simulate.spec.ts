@@ -189,6 +189,14 @@ test("Play runs the line by itself, Pause stops it, One round adds one, and Rese
   await expect(page.locator(".sim-rail details.chart-table")).toHaveCount(3);
   for (const d of await page.locator(".sim-rail details.chart-table").all()) await expect(d).not.toHaveAttribute("open", "");
   await expect(page.locator(".sim-sentence")).not.toHaveText("Press Play and the line runs itself, one round at a time.");
+  // The round, the sentence and the dock share one axis, the middle of the line's space left of the rail.
+  const centre = async (selector: string) => {
+    const box = (await page.locator(selector).boundingBox())!;
+    return box.x + box.width / 2;
+  };
+  const axis = await centre(".sim-dock");
+  expect(Math.abs((await centre(".sim-round")) - axis)).toBeLessThan(2);
+  expect(Math.abs((await centre(".sim-sentence")) - axis)).toBeLessThan(2);
   // The rail never covers the line: the truck's count stands left of it.
   const railLeft = (await page.locator(".sim-rail").boundingBox())!.x;
   const shipped = (await page.locator('.sim-stage [data-count="shipped"]').boundingBox())!;
@@ -332,16 +340,17 @@ test("Compare runs two lines on the same luck, stacked, with their numbers side 
   const [shipA, shipB] = [await page.locator('[data-figure="shipped.0"] .sim-big').boundingBox(), await page.locator('[data-figure="shipped.1"] .sim-big').boundingBox()];
   expect(Math.abs(shipA!.y - shipB!.y)).toBeLessThan(2);
   expect(shipB!.x).toBeGreaterThan(shipA!.x + 40);
+  // Each line's sentence sits in its own board's head, beside its chip, so nothing stacks over the dock.
   await expect(page.locator(".sim-sentence")).toHaveCount(2);
-  // The two lines stack, each about half the height, and both sentences sit under them, over the dock.
+  for (const i of [0, 1]) await expect(boards.nth(i).locator(".sim-board-head .sim-sentence")).toHaveCount(1);
+  await expect(page.locator(".sim-say .sim-sentence")).toHaveCount(0);
+  // The two lines stack, each half the height left between the HUD and the dock.
   const [a, b] = [(await boards.nth(0).boundingBox())!, (await boards.nth(1).boundingBox())!];
   expect(Math.abs(a.x - b.x)).toBeLessThan(2);
   expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
   expect(Math.abs(a.height - b.height)).toBeLessThan(2);
-  const first = (await page.locator(".sim-sentence").nth(0).boundingBox())!;
-  const second = (await page.locator(".sim-sentence").nth(1).boundingBox())!;
-  expect(first.y).toBeGreaterThanOrEqual(b.y + b.height);
-  expect(second.y + second.height).toBeLessThan((await page.locator(".sim-dock").boundingBox())!.y);
+  expect(a.height).toBeGreaterThan(330);
+  expect(b.y + b.height).toBeLessThan((await page.locator(".sim-dock").boundingBox())!.y);
   // A machine taken down goes down on both lines, from one panel.
   await clickMachine(page, 2, 0);
   await expect(panel(page)).toContainText("A machine you take down goes down on both lines.");
