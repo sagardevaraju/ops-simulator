@@ -16,7 +16,9 @@ Words used throughout:
 * Heading: Run a small factory line and see how many jobs you can ship.
 * Line under it: Your planner tells you how much the line can make. The planner might be wrong. You choose how to feed the line, then you see what happens.
 * Button: Start playing
-* Note: About five minutes. Everything runs in your browser.
+* Note: About five minutes.
+* Footer: Everything runs in your browser. Nothing is saved or sent anywhere. For instructors.
+* Start playing opens hand play. Its level end leads on with: Next: plan a real shift.
 
 ## Step 1: Here's your line
 
@@ -48,7 +50,7 @@ Words used throughout:
 
 * Big line: The plan was {12%} too high. / The plan was {12%} too low. / The plan was right on.
 * Under it: So the line could really do less than the plan said. / So the line could really do more than the plan said.
-* You shipped {95%} of the plan each round. You guessed {100%}.
+* Shipped each round: {95%} of the plan. That's {94%} of what the line could really ship. Most runs landed between {94%} and {96%}. You guessed {100%} of the plan.
 * Jobs waiting on the floor: {11.8}, and it leveled off. You guessed {12}.
 * Jobs waiting on the floor: still climbing, about {20} more every 100 rounds. Any count would only tell you how long we ran it.
 * Jobs waiting on the floor: we couldn't tell. After 5,000 rounds it hadn't clearly leveled off or kept climbing.
@@ -77,14 +79,13 @@ Words used throughout:
 ## Step 5: What a wrong guess costs
 
 * While it runs: Running both ways with a 20% mistake, on this same line.
-* Intro: Nobody knows their line exactly. So we took a sensible starting point for each way and made it 20% wrong, once too low and once too high.
-* Cards, 20% too few: you ship {3%} less.
-* Cards, 20% too many: {2} more jobs wait on the floor, and that's where it stops.
-* Pace, 20% too slow: you ship {20%} less.
-* Pace, 20% too fast: the floor keeps filling up, about {10} more jobs every 100 rounds.
+* Intro: Nobody knows their line exactly. So we took a sensible starting point for each way, a pace at the plan and {10 cards}, and made it 20% wrong, once too low and once too high. Same line, same luck.
+* Each row: {20% too few, 8 cards}. Ships {91%} of what the line could. {8.0} jobs waiting, leveled off. / Jobs waiting: still climbing, about {20} more every 100 rounds.
+* Cap summary: Off by 20% either way, the cap moved your output by {3} points at most, and the floor always leveled off.
+* Pace summary, from what the runs showed: 20% too fast, and the floor never stopped filling. / This time 20% too fast didn't flood the floor, because orders were light and the line had room to spare. Then: 20% too slow cost you {18} points of output. / 20% too slow happened to land near the right pace, because the plan itself was too high. The pace at the plan was already flooding the floor. / 20% too slow cost you almost nothing this time.
 * Big line: A card cap is a guard rail.
-* Under it: When you're not sure what your line can do, a cap keeps a bad guess small. Too few cards cost you a little output, and too many add a few jobs before the cap stops them. A pace has nothing like that. Set it too slow and every missing bit of pace is output you lose. Set it too fast and the floor just keeps filling.
-* When this plan didn't show it: This time a fast pace didn't flood the floor, because the plan was low and the line had room to spare. Try a new plan and you'll likely see it.
+* Under it: When you're not sure what your line can do, a cap keeps a bad guess small. Too few cards cost you a little output, and too many add a few jobs before the cap stops them. A pace has nothing like that. The right pace depends on what the line can really do, which is the very thing you don't know. Too slow and you give up output. Too fast and the floor just keeps filling.
+* When this plan didn't show a flood: Try a new plan. When the plan runs high, you'll likely see a fast pace flood the floor.
 * Note: We tested this idea on 200 fresh runs, for a busy line like this one that ships about three quarters of a job each round and has more orders than it can make. On a quieter line the gap is smaller.
 * Button: Try a new plan
 
