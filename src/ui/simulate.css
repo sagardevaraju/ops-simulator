@@ -165,6 +165,87 @@
   padding-inline: var(--s-2);
 }
 
+/* The methods stack as a list, one row each, so the list grows with METHODS and every name reads in full. */
+.sim-setup .seg.sim-methods {
+  flex-direction: column;
+}
+
+.sim-setup .sim-methods label {
+  justify-content: flex-start;
+  gap: var(--s-2);
+  padding-inline: var(--s-3);
+  text-align: left;
+}
+
+/* A list param: a loop's or a station's cards, or a plan's rounds, one small number box each. */
+.sim-counts {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.sim-counts-label {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0;
+  margin-bottom: var(--s-2);
+  font-weight: 600;
+}
+
+.sim-count-row {
+  display: grid;
+  grid-template-columns: repeat(var(--cells, 4), minmax(0, 1fr));
+  gap: var(--s-2);
+}
+
+.sim-count {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sim-count-name {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sim-count input {
+  padding-inline: var(--s-2);
+  text-align: center;
+  font-size: var(--text-lg);
+}
+
+/* The card marks match the board: pink P for production, blue M for move. */
+.sim {
+  --card-production: #e86fb8;
+}
+
+.card-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.15em;
+  height: 1.5em;
+  border-radius: 2px;
+  border: 1.5px solid #fff;
+  font-style: normal;
+  font-size: var(--text-xs);
+  font-weight: 900;
+  color: #fff;
+  background: var(--card-stock);
+}
+
+.card-mark.card-P {
+  background: var(--card-production);
+}
+
 .sim-how {
   margin: 0;
 }
@@ -303,6 +384,39 @@
 
 .sim-stage .floor-num small {
   font-size: clamp(13px, calc(var(--u) * 0.5), 17px);
+}
+
+/* 2 card's finished piles: the count reads beside its pile, clear of the Take down button above the machine. */
+.sim-stage [data-count^="out."] {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3em;
+  translate: 0 -100%;
+  margin-left: calc(var(--u) * 0.5);
+}
+
+.sim-stage [data-count^="out."] b {
+  font-size: clamp(20px, calc(var(--u) * 0.95), 32px);
+}
+
+/*
+ * A station's own free cards under kanban: a short column hung from its name, a name's height
+ * lower, so it clears the name on a small compare board too and never reaches the next rack's count.
+ */
+.sim-stage .station-row {
+  padding-top: calc(clamp(14px, calc(var(--u) * 0.62), 22px) * 1.55);
+}
+
+.sim-stage .station-row .floor-chip {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 4px 7px;
+  font-size: clamp(11px, calc(var(--u) * 0.5), 15px);
+}
+
+.sim-stage .station-row .floor-chip small {
+  font-size: inherit;
 }
 
 /* The shipped count stands clear of Station 3's hold control, to the truck's right. */

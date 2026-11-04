@@ -16,7 +16,9 @@ import {
   defaultChoice,
   defaultParams,
   describeLine,
+  engineParams,
   lineCapacity,
+  planLength,
   paramInPlay,
   paramWords,
   runningSeries,
@@ -26,6 +28,7 @@ import {
   SimLine,
   simMethods,
   simSettings,
+  stationBoxes,
   type Shared,
 } from "../../src/ui/simModel";
 
@@ -36,12 +39,16 @@ describe("the method list", () => {
     expect(simMethods().map((m) => m.id)).toEqual(METHODS.filter((m) => m.supports.batch).map((m) => m.id));
   });
 
-  it("starts each method on the slide's own values, except CONWIP's cards, which this plant needs more of", () => {
+  it("starts each method on the slide's own values, except the cards, which this plant needs more of", () => {
+    const moved = ["conwip.cards", "kanban1.cards", "kanban2.production", "kanban2.move"];
     for (const m of simMethods()) {
       const params = defaultParams(m);
-      for (const spec of m.params) if (!(m.id === "conwip" && spec.id === "cards")) expect(params[spec.id]).toEqual(spec.slide);
+      for (const spec of m.params) if (!moved.includes(`${m.id}.${spec.id}`)) expect(params[spec.id]).toEqual(spec.slide);
     }
     expect(defaultChoice("conwip").params).toEqual({ cards: 12 });
+    expect(defaultChoice("kanban1").params).toEqual({ cards: [3, 5, 5, 5] });
+    expect(defaultChoice("kanban2").params).toEqual({ production: [2, 3, 3], move: [2, 3, 3] });
+    expect(defaultChoice("mrp").params).toEqual({ schedule: [4, 2, 2, 1, 4, 4, 4, 4] });
     // 12 cards keep up with the default orders over a long run, where the slide's 7 do not.
     const run = (cards: number) => {
       const line = new SimLine({ method: "conwip", params: { cards } }, DEFAULT_SHARED, 1);
@@ -50,6 +57,30 @@ describe("the method list", () => {
     };
     expect(run(12)).toBeLessThan(15);
     expect(run(7)).toBeGreaterThan(40);
+  });
+
+  it("starts both kanbans where they keep up with the default orders, where the slide's cards fall far behind", () => {
+    const waiting = (method: string, params: Record<string, number[]>) => {
+      const line = new SimLine({ method, params }, DEFAULT_SHARED, 1);
+      for (let i = 0; i < 4000; i++) line.step();
+      return line.waiting;
+    };
+    expect(waiting("kanban1", { cards: [3, 5, 5, 5] })).toBeLessThan(15);
+    expect(waiting("kanban1", { cards: [3, 1, 2, 1] })).toBeGreaterThan(400);
+    expect(waiting("kanban2", { production: [2, 3, 3], move: [2, 3, 3] })).toBeLessThan(15);
+    expect(waiting("kanban2", { production: [1, 2, 2], move: [4, 1, 2] })).toBeGreaterThan(400);
+  });
+
+  it("gives the engine MRP's 8 round plan repeated to the 200 rounds the catalog allows, and keeps the short plan on screen", () => {
+    const choice = defaultChoice("mrp");
+    const plan = engineParams(choice).schedule as number[];
+    expect(plan).toHaveLength(200);
+    for (let i = 0; i < 200; i++) expect(plan[i]).toBe([4, 2, 2, 1, 4, 4, 4, 4][i % 8]);
+    expect(choice.params.schedule).toEqual([4, 2, 2, 1, 4, 4, 4, 4]);
+    expect(engineParams(defaultChoice("kanban2"))).toEqual(defaultChoice("kanban2").params);
+    expect(choiceSummary(choice)).toBe("MRP, plan 4/2/2/1/4/4/4/4");
+    expect(choiceSummary(defaultChoice("kanban1"))).toBe("1 card Kanban, cards 3/5/5/5");
+    expect(choiceSummary(defaultChoice("kanban2"))).toBe("2 card Kanban, production 2/3/3, move 2/3/3");
   });
 
   it("takes push's pace out of play while every order goes straight in, from the catalog", () => {
@@ -77,7 +108,7 @@ describe("the method list", () => {
 
 describe("a line", () => {
   it("runs round for round as the engine's runGame does on the same settings", () => {
-    for (const choice of [defaultChoice("push"), defaultChoice("conwip"), { method: "conwip", params: { cards: 3 } }]) {
+    for (const choice of [defaultChoice("push"), defaultChoice("conwip"), { method: "conwip", params: { cards: 3 } }, defaultChoice("kanban1"), defaultChoice("kanban2"), defaultChoice("mrp")]) {
       const shared: Shared = { ordersPpm: 750_000, breakdownPpm: 20_000, breakdownRounds: 4 };
       const line = new SimLine(choice, shared, 99);
       for (let i = 0; i < 300; i++) line.step();
@@ -281,5 +312,47 @@ describe("the running averages", () => {
     expect(run.shipped).toEqual([0, 0.5, 1.5]);
     expect(run.cycle).toEqual([null, 4, 14 / 3]);
     expect(run.floor).toEqual([1, 0, 2]);
+  });
+});
+
+describe("kanban and MRP lines", () => {
+  it("count the release loop's cards for the post and each station's own cards, conserved every round", () => {
+    const one = new SimLine(defaultChoice("kanban1"), DEFAULT_SHARED, 4);
+    const two = new SimLine(defaultChoice("kanban2"), DEFAULT_SHARED, 4);
+    for (let i = 0; i < 300; i++) {
+      one.step();
+      two.step();
+      expect(one.releaseCards).toBe(3);
+      expect(one.totalCards).toBe(18);
+      expect([1, 2, 3].map((k) => stationBoxes(one, k).map((b) => `${b.look}${b.of}`))).toEqual([["K5"], ["K5"], ["K5"]]);
+      // 2 card: Station 1's move cards are the post, so its own box shows only production cards.
+      expect(two.releaseCards).toBe(2);
+      expect([1, 2, 3].map((k) => stationBoxes(two, k).map((b) => `${b.look}${b.of}`))).toEqual([["P2"], ["P3", "M3"], ["P3", "M3"]]);
+      // Every job on the floor carries one card, so the floor never passes the cards.
+      expect(one.floor).toBeLessThanOrEqual(18);
+      expect(two.floor).toBeLessThanOrEqual(16);
+    }
+    expect(stationBoxes(new SimLine(defaultChoice("conwip"), DEFAULT_SHARED, 4), 1)).toEqual([]);
+  });
+
+  it("says MRP's plan ran out once the engine stops letting jobs in after round 200", () => {
+    const line = new SimLine(defaultChoice("mrp"), calm, 8);
+    expect(planLength(line)).toBe(200);
+    for (let i = 0; i < 200; i++) line.step();
+    expect(describeLine(line)).not.toContain("plan ran out");
+    const started = line.state.nextJobId;
+    for (let i = 0; i < 30; i++) line.step();
+    expect(line.state.nextJobId, "no job starts after the plan").toBe(started);
+    expect(line.waiting).toBeGreaterThan(5);
+    expect(describeLine(line)).toBe("The plan ran out after round 200, so no new jobs come in. Orders wait outside the line.");
+  });
+
+  it("never says a kanban line waits for a job to ship, since its cards come home from the next station", () => {
+    const line = new SimLine({ method: "kanban1", params: { cards: [2, 1, 1, 1] } }, { ordersPpm: 950_000, breakdownPpm: 0, breakdownRounds: 1 }, 11);
+    for (let i = 0; i < 400; i++) {
+      line.step();
+      expect(describeLine(line)).not.toContain("until one ships");
+      expect(describeLine(line)).not.toContain("cards are in use");
+    }
   });
 });

@@ -60,15 +60,18 @@ export function moduleFor(id: string): Module {
 
 /**
  * A method's starting values: the slide's own, from its params, except where this plant needs
- * another. The slide's 7 CONWIP cards suit its tutorial line at capacity 1. On this plant, with
- * breakdowns, 7 cards finish only about 0.58 jobs a round, below the default orders, so the
- * simulation starts at 12, which keeps up.
+ * another. The slide's cards suit its tutorial line at capacity 1. On this plant, with breakdowns,
+ * they finish well below the default orders of 0.60 a round, measured over 4,000 rounds and 6
+ * lucks: CONWIP's 7 cards about 0.58, 1 card's 3, 1, 2, 1 about 0.35 and 2 card's slide cards about
+ * 0.39. So the simulation starts each where it keeps up: CONWIP at 12, 1 card at 3 raw and 5 at
+ * each station, and 2 card at 2, 3 and 3 of each kind. MRP keeps the slide's plan.
  */
 export function defaultParams(module: Module): Params {
   const params: Record<string, number | number[]> = {};
   for (const spec of module.params) {
     const start = PARAM_WORDS[module.id]?.[spec.id]?.start;
-    params[spec.id] = start ?? (Array.isArray(spec.slide) ? spec.slide.slice() : spec.slide);
+    const value = start ?? spec.slide;
+    params[spec.id] = Array.isArray(value) ? value.slice() : value;
   }
   return params;
 }
@@ -89,9 +92,70 @@ export function paramInPlay(method: string, paramId: string, params: Params): bo
   return params[param] !== value;
 }
 
-/** How many values a byLoop param takes: the slide's list, else one per station. */
+/** How many values a list param takes on screen: the slide's list, else one per station. */
 export function loopCount(spec: ParamSpec): number {
   return Array.isArray(spec.slide) ? spec.slide.length : SIM.lineLength;
+}
+
+/**
+ * How long a plan given round by round runs in the engine: the longest list its catalog entry
+ * allows. The screen keeps the short plan the instructor edits, the slide's 8 rounds for MRP, and
+ * the engine gets it repeated to this length. After that the engine's own rule lets nothing new in.
+ */
+export function planRounds(method: string, paramId: string): number {
+  const length = catalogEntry(method)?.params.find((p) => p.id === paramId)?.length;
+  return length && "most" in length ? length.most : SIM.lineLength;
+}
+
+/** The params the engine gets for a line: a round by round plan repeated to its full length, the rest as chosen. */
+export function engineParams(choice: LineChoice): Params {
+  const module = moduleFor(choice.method);
+  const out: Record<string, number | number[]> = { ...choice.params };
+  for (const spec of module.params) {
+    const value = choice.params[spec.id];
+    if (spec.shape !== "byRound" || !Array.isArray(value) || value.length === 0) continue;
+    const rounds = planRounds(choice.method, spec.id);
+    out[spec.id] = Array.from({ length: rounds }, (_, i) => value[i % value.length]!);
+  }
+  return out;
+}
+
+/** The rounds a line's plan covers, or null for a method with no plan given round by round. */
+export function planLength(line: SimLine): number | null {
+  let least: number | null = null;
+  for (const spec of line.module.params) {
+    const value = line.state.params[spec.id];
+    if (spec.shape === "byRound" && Array.isArray(value)) least = least === null ? value.length : Math.min(least, value.length);
+  }
+  return least;
+}
+
+/** A card box's id, as the methods name it: box, then the card's type, then its owner. */
+const BOX = /^box\.([A-Z])\.(\d+)$/;
+
+/** Every card in a loop: those free in its box, and those on jobs that go home to it. */
+export function loopCards(state: State, box: string): number {
+  let total = state.boxes[box] ?? 0;
+  for (const id in state.jobs) {
+    const card = state.jobs[id]!.card;
+    if (card && `box.${card.type}.${card.owner}` === box) total++;
+  }
+  return total;
+}
+
+export type StationBox = { look: "K" | "P" | "M"; box: string; free: number; of: number };
+
+/** A station's own card boxes under kanban, with free and total cards, in the engine's box order. Empty for other methods. */
+export function stationBoxes(line: SimLine, station: number): StationBox[] {
+  const out: StationBox[] = [];
+  for (const box of Object.keys(line.state.boxes)) {
+    const match = BOX.exec(box);
+    if (!match || box === line.module.releaseBox || Number(match[2]) !== station) continue;
+    const type = match[1];
+    if (type !== "K" && type !== "P" && type !== "M") continue;
+    out.push({ look: type, box, free: line.state.boxes[box] ?? 0, of: loopCards(line.state, box) });
+  }
+  return out;
 }
 
 export function sameChoice(a: LineChoice, b: LineChoice): boolean {
@@ -120,7 +184,7 @@ export function simSettings(choice: LineChoice, shared: Shared, seed: number): R
     lineLength: SIM.lineLength,
     handOff: "literal",
     mode: "batch",
-    params: choice.params,
+    params: engineParams(choice),
     planCapacityPpm: SIM.successPpm,
     planErrorPpm: null,
   };
@@ -264,6 +328,12 @@ export class SimLine {
     return box ? (this.state.boxes[box] ?? 0) : null;
   }
 
+  /** Every card in the loop that lets new jobs in: CONWIP's cards, 1 card's raw cards or Station 1's move cards. Null for no cards. */
+  get releaseCards(): number | null {
+    const box = this.module.releaseBox;
+    return box ? loopCards(this.state, box) : null;
+  }
+
   /** Every card in the line, free or on a job. Null for a method with no cards. */
   get totalCards(): number | null {
     if (this.module.releaseBox === null) return null;
@@ -334,7 +404,7 @@ function list(stations: number[]): string {
 
 const jobsWord = (n: number) => (n === 1 ? "1 job" : `${n} jobs`);
 
-export type ReadingKind = "start" | "down" | "early" | "warming" | "capped" | "filling" | "piling" | "steady";
+export type ReadingKind = "start" | "down" | "planOver" | "early" | "warming" | "capped" | "filling" | "piling" | "steady";
 export type Reading = { kind: ReadingKind; text: string };
 
 /** Readings that follow a trend, so a little luck can flip them. The others follow an event. */
@@ -376,14 +446,20 @@ export function readLine(line: SimLine): Reading {
     const after = one && down[0]! < SIM.lineLength ? " The machines after it get no new work from it." : "";
     return { kind: "down", text: `${list(down)} ${why}${wait}${after}` };
   }
+  const plan = planLength(line);
+  if (plan !== null && n > plan) {
+    return { kind: "planOver", text: `The plan ran out after round ${plan}, so no new jobs come in. Orders wait outside the line.` };
+  }
   if (n < 15) return { kind: "early", text: "The first jobs are making their way down the line." };
   const capped = line.totalCards !== null;
   if (capped && line.freeCards === 0 && line.waiting >= 3) {
     const boxed = Object.values(line.state.boxes).reduce((s, v) => s + v, 0);
+    // Only CONWIP's one loop gets its card back when a job ships. Under kanban a card comes home sooner, from the next station.
+    const oneLoop = line.releaseCards === line.totalCards;
     return {
       kind: "capped",
       text:
-        boxed === 0
+        boxed === 0 && oneLoop
           ? `All ${line.totalCards} cards are on jobs, so no new job starts until one ships. The extra orders wait outside the line.`
           : "No card is free at the start of the line, so no new job starts until one comes back. The extra orders wait outside the line.",
     };
@@ -400,7 +476,9 @@ export function readLine(line: SimLine): Reading {
     return { kind: "filling", text: "Jobs go onto the floor at least as fast as the line can finish them, so the floor keeps filling up." };
   }
   if (capped && (line.freeCards ?? 0) > 0 && rise(line.floor - floorBefore)) {
-    return { kind: "filling", text: `The line is taking on jobs until all ${line.totalCards} cards are in use.` };
+    // CONWIP fills until every card is on a job. Kanban's cards are spread over loops, so no one count caps the floor that way.
+    const text = line.releaseCards === line.totalCards ? `The line is taking on jobs until all ${line.totalCards} cards are in use.` : "The line is taking on more jobs, as far as its cards allow.";
+    return { kind: "filling", text };
   }
   // A line starting empty always fills a little at first, so a trend waits for a full window.
   if (first === undefined) return { kind: "warming", text: "The line is still warming up. Give it a few more rounds before reading a trend." };
@@ -463,6 +541,9 @@ export class SentenceKeeper {
 const METHOD_WORDS: Record<string, { name: string; how: string }> = {
   push: { name: "Push", how: "New jobs go onto the floor at a set pace, however full the floor already is." },
   conwip: { name: "CONWIP", how: "A fixed number of cards. A job needs a card to start and frees it when it ships." },
+  kanban1: { name: "1 card Kanban", how: "Each station starts a job only with one of its own cards, which comes home when the next station takes the job. Raw cards let new jobs in." },
+  kanban2: { name: "2 card Kanban", how: "A pink production card lets a station start a job. A blue move card lets it fetch a finished job from the station before." },
+  mrp: { name: "MRP", how: "A plan made in advance says how many jobs come in each round. It never looks at the floor." },
 };
 
 export function methodName(id: string): string {
@@ -482,7 +563,19 @@ export function methodStyle(id: string): { hue: string; dash: number[]; marker: 
   return { hue: "ink", dash: [4, 4], marker: "circle" };
 }
 
-type ParamWords = { label: string; hint?: string; toggle?: boolean; uiMax?: number; start?: number };
+type ParamWords = {
+  label: string;
+  hint?: string;
+  toggle?: boolean;
+  uiMax?: number;
+  start?: number | number[];
+  /** A word or two for the value in a line's short name, such as "plan" in "MRP, plan 4/2/2/1". */
+  short?: string;
+  /** Names for a list's entries, one each, such as "Raw" and "Station 1". */
+  cells?: string[];
+  /** The card a list counts, drawn as its mark beside the row. */
+  look?: "K" | "P" | "M";
+};
 
 const PARAM_WORDS: Record<string, Record<string, ParamWords>> = {
   push: {
@@ -492,7 +585,45 @@ const PARAM_WORDS: Record<string, Record<string, ParamWords>> = {
   conwip: {
     cards: { label: "Cards", hint: "The floor never holds more jobs than this. Too few cards and the line runs short of work.", uiMax: 30, start: 12 },
   },
+  kanban1: {
+    cards: {
+      label: "Cards in each loop",
+      short: "cards",
+      hint: "Raw cards let new jobs in. A station with too few cards waits for one to come home, and the line runs short of work.",
+      cells: ["Raw", "Station 1", "Station 2", "Station 3"],
+      uiMax: 20,
+      start: [3, 5, 5, 5],
+    },
+  },
+  kanban2: {
+    production: { label: "Production cards", short: "production", cells: ["Station 1", "Station 2", "Station 3"], look: "P", uiMax: 20, start: [2, 3, 3] },
+    move: {
+      label: "Move cards",
+      short: "move",
+      hint: "Station 1's move cards let new jobs in from raw stock. Too few cards and the line runs short of work.",
+      cells: ["Station 1", "Station 2", "Station 3"],
+      look: "M",
+      uiMax: 20,
+      start: [2, 3, 3],
+    },
+  },
+  mrp: {
+    schedule: { label: "Jobs to let in, by round", short: "plan", hint: "The plan repeats every 8 rounds, up to round 200. Jobs come in only while orders are waiting.", uiMax: 9 },
+  },
 };
+
+/** Names for a list param's entries: its own words, else Round 1, 2 and on for a plan, or Loop 1, 2 and on. */
+export function cellNames(method: string, spec: ParamSpec): string[] {
+  const named = PARAM_WORDS[method]?.[spec.id]?.cells;
+  const count = loopCount(spec);
+  if (named && named.length === count) return named;
+  return Array.from({ length: count }, (_, i) => `${spec.shape === "byRound" ? "Round" : "Loop"} ${i + 1}`);
+}
+
+/** The card mark a list param counts, or null. */
+export function cellLook(method: string, spec: ParamSpec): "K" | "P" | "M" | null {
+  return PARAM_WORDS[method]?.[spec.id]?.look ?? null;
+}
 
 /** How a param shows: its label, hint, whether it is an on and off switch, and the slider's range. */
 export function paramWords(method: string, spec: ParamSpec): { label: string; hint: string | null; toggle: boolean; min: number; max: number; step: number } {
@@ -533,7 +664,7 @@ export function choiceSummary(choice: LineChoice): string {
       continue;
     }
     if (typeof value === "number") parts.push(spec.unit === "cards" || spec.unit === "jobs" ? valueWords(spec, value) : `${words.label.toLowerCase()} ${valueWords(spec, value)}`);
-    else if (Array.isArray(value)) parts.push(`${words.label.toLowerCase()} ${value.join(", ")}`);
+    else if (Array.isArray(value)) parts.push(`${PARAM_WORDS[choice.method]?.[spec.id]?.short ?? words.label.toLowerCase()} ${value.join("/")}`);
   }
   return parts.length ? `${methodName(choice.method)}, ${parts.join(", ")}` : methodName(choice.method);
 }

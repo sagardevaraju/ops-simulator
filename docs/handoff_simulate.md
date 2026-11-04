@@ -158,3 +158,18 @@ Minors not taken:
 * The painted "Card return" lane shows on push's board too, since it is part of the stage's floor texture, which this branch does not edit.
 * Hand traces of these runs by Sagar have not been done.
 * When projecting compare, hide the settings first. With them shown, the two boards stack and the numbers sit below a 900 pixel fold.
+
+## After the merge with `build/modes`, at `d0bcb0c`
+
+* **All five methods run in the simulation.** The setup lists them from `METHODS` as one row each. 1 card, 2 card and MRP have their own words in `METHOD_WORDS` and `PARAM_WORDS`.
+* **List params get small number boxes, one per entry.** These are 1 card's cards in each loop, raw loop first, 2 card's production and move cards at each station, and MRP's plan for 8 rounds. A value out of range snaps back to the nearest one allowed.
+* **The board follows the method.** The card post holds the release loop's cards: raw cards under 1 card, Station 1's move cards under 2 card. Push and MRP have no post, and MRP shows its plan for the next round. Under kanban each station shows its own free cards, and 2 card shows its finished piles. 2 card's crates carry pink P and blue M cards. The flat board gets the same setup.
+* **ASSUMED, in `docs/rule_table.md`:**
+  * 1 card starts at 3 raw cards and 5 at each station.
+  * 2 card starts at 2, 3 and 3 of each kind.
+  * On this plant the slide's cards finish only about 0.35 and 0.39 jobs a round against orders of 0.60.
+  * MRP's 8 round plan repeats up to round 200, the catalog's limit. After that the engine lets nothing new in, and the sentence says the plan ran out.
+* **Fixed along the way:**
+  * On the flat board, a crate in a machine caught the click meant for its station.
+  * The floor chart labelled a small range 0, 1, 1.
+  * Two browser tests now wait two frames: one after a resize, and one that ends while a 3D board is still starting. Headless Chromium otherwise failed the next page's screenshot.

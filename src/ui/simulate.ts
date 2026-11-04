@@ -9,20 +9,23 @@ import "../board/board.css";
 import "../board/game.css";
 import "./simulate.css";
 import { createFloor, type Floor } from "../board/floor";
-import { Stage, webglAvailable, type BoardView } from "../board/three/stage";
+import { cardLookOf } from "../board/three/models";
+import { CONWIP_BOARD, Stage, webglAvailable, type BoardSetup, type BoardView } from "../board/three/stage";
 import { PPM } from "../core/plant";
+import { planned } from "../methods/mrp";
 import type { ParamSpec } from "../core/types";
 import { liveChart, type LiveHandle, type LiveSeries } from "./charts";
 import { h, svg } from "./dom";
 import type { Screen } from "./screen";
 import {
   BREAKDOWN_OPTIONS,
+  cellLook,
+  cellNames,
   choiceSummary,
   DEFAULT_SHARED,
   defaultChoice,
   SentenceKeeper,
   lineCapacity,
-  loopCount,
   methodHow,
   methodName,
   methodStyle,
@@ -35,6 +38,7 @@ import {
   SIM,
   SimLine,
   simMethods,
+  stationBoxes,
   valueWords,
   type LineChoice,
   type Shared,
@@ -89,15 +93,50 @@ type BoardHost = {
   lineCount(): number;
 };
 
+/** The floor for a line's method, as hand play sets it up: CONWIP's post and lane, a kanban post of the release loop's cards, or none. */
+function setupOf(line: SimLine): BoardSetup {
+  const slots = Math.min(line.releaseCards ?? 0, POST_SLOTS);
+  switch (line.choice.method) {
+    case "conwip":
+      return { ...CONWIP_BOARD, releaseSlots: slots };
+    case "kanban1":
+      return { releaseSlots: slots, releaseLook: "K0", cardLane: false, outboundPiles: false };
+    case "kanban2":
+      return { releaseSlots: slots, releaseLook: "M", cardLane: false, outboundPiles: true };
+    default:
+      return { releaseSlots: 0, releaseLook: "C", cardLane: false, outboundPiles: false };
+  }
+}
+
 /** The engine's board in the shape the 3D stage draws. The post shows up to seven cards, and the words say the real count. */
 function viewOf(line: SimLine): BoardView {
   const s = line.state;
   const zones: BoardView["zones"] = {};
-  for (const [zone, ids] of Object.entries(s.zones)) zones[zone] = ids.map((id) => ({ id, card: !!s.jobs[id]?.card }));
+  for (const [zone, ids] of Object.entries(s.zones)) zones[zone] = ids.map((id) => ({ id, card: cardLookOf(s.jobs[id]?.card ?? null) }));
   const status: BoardView["status"] = {};
   for (const k of STATIONS) status[k] = line.wasDown(k) ? "down" : (s.zones[`machine.${k}`]?.length ?? 0) > 0 ? "working" : "idle";
+  const held: NonNullable<BoardView["held"]> = {};
+  for (const k of STATIONS) held[k] = line.holdStatus(k) === "held";
   const free = line.freeCards ?? 0;
-  return { zones, freeCards: Math.min(free, POST_SLOTS), totalCards: Math.min(line.totalCards ?? 0, POST_SLOTS), shipped: s.shipped, active: null, status };
+  return { zones, freeCards: Math.min(free, POST_SLOTS), totalCards: Math.min(line.releaseCards ?? 0, POST_SLOTS), shipped: s.shipped, active: null, status, held };
+}
+
+/** What the post's count is called: the release loop's own cards. */
+function freeWords(line: SimLine): string {
+  const look = line.module.releaseBox?.split(".")[1];
+  return look === "K" ? "Free raw cards" : look === "M" ? "Free move cards" : "Free cards";
+}
+
+/** MRP's plan for the round about to be played, by the engine's own planned. */
+function planNext(line: SimLine): number | null {
+  return line.choice.method === "mrp" ? planned(line.state.params, line.state.round) : null;
+}
+
+/** A card's mark, as the board draws it: P, M, or the owner's station number under 1 card, R for raw. */
+function cardMark(look: "K" | "P" | "M", box: string): string {
+  if (look !== "K") return look;
+  const owner = box.split(".")[2];
+  return owner === "0" ? "R" : String(owner);
 }
 
 /** A station's status tag and its Take down or Bring up button, from the engine's state. */
@@ -146,7 +185,8 @@ function machineControls(host: BoardHost): { root: HTMLElement; items: HTMLEleme
   return { root: h("div", { class: "sim-controls" }, items), items, update };
 }
 
-function stageBoard(host: BoardHost): BoardHandle {
+/** The 3D board, built from the first line's floor, so the scene is not built twice as the screen opens. */
+function stageBoard(host: BoardHost, first: SimLine): BoardHandle {
   const stageEl = h("div", { class: "sim-stage" });
   const labels = h("div", { class: "world-labels", "aria-hidden": "true" });
   const word = (anchor: string, text: string) => h("span", { class: "floor-word", "data-anchor": anchor }, text);
@@ -155,10 +195,14 @@ function stageBoard(host: BoardHost): BoardHandle {
   const orders = num("raw", "orders", "Orders waiting");
   const cards = h("span", { class: "floor-num floor-num-up", "data-anchor": "cards", "data-count": "free" }, h("b", {}, "0"), h("small", {}, "Free cards"));
   const shipped = num("shipped", "shipped", "Shipped", true);
-  labels.append(...STATIONS.map((k) => word(`plate.${k}`, `Station ${k}`)), ...waits, orders, cards, shipped);
+  // 2 card's finished piles behind Stations 1 and 2, and each station's own free cards under kanban.
+  const outs = [1, 2].map((k) => num(`out.${k}`, `out.${k}`, "Finished", true));
+  const boxChips = STATIONS.map((k) => h("span", { class: "floor-chip", "data-box": String(k), hidden: true }));
+  const rows = h("div", { class: "world-controls", "aria-hidden": "true" }, STATIONS.map((k) => h("div", { class: "station-row", "data-anchor": `plate.${k}` }, boxChips[k - 1]!)));
+  labels.append(...STATIONS.map((k) => word(`plate.${k}`, `Station ${k}`)), ...waits, orders, cards, shipped, ...outs);
   const controls = machineControls(host);
   const described = h("p", { class: "visually-hidden" });
-  stageEl.append(labels, controls.root, described);
+  stageEl.append(labels, rows, controls.root, described);
   const head = h("div", { class: "sim-board-head" });
   const root = h("div", { class: "sim-board" }, head, stageEl);
 
@@ -166,6 +210,7 @@ function stageBoard(host: BoardHost): BoardHandle {
     lite: host.lite,
     still: host.still,
     slow: host.slow,
+    board: setupOf(first),
     onShippedShown: (n) => {
       shipped.querySelector("b")!.textContent = String(n);
     },
@@ -186,14 +231,32 @@ function stageBoard(host: BoardHost): BoardHandle {
   return {
     root,
     draw(line, animate, name) {
+      stage.configure(setupOf(line));
       stage.show(viewOf(line), animate);
       head.replaceChildren(...(name ? [h("span", { class: "sim-line-name" }, name)] : []), chip(line.choice));
       const s = line.state;
       waits.forEach((el, i) => (el.querySelector("b")!.textContent = String(s.zones[`inbound.${i + 1}`]?.length ?? 0)));
       orders.querySelector("b")!.textContent = String(line.waiting);
-      const total = line.totalCards;
-      if (total === null) cards.replaceChildren(h("small", { class: "floor-note" }, `No cards in ${methodName(line.choice.method)}`));
-      else cards.replaceChildren(h("b", {}, String(line.freeCards ?? 0), h("em", {}, ` of ${total}`)), h("small", {}, "Free cards"));
+      const total = line.releaseCards;
+      const plan = planNext(line);
+      if (plan !== null) cards.replaceChildren(h("b", {}, String(plan)), h("small", {}, "Planned next round"));
+      else if (total === null) cards.replaceChildren(h("small", { class: "floor-note" }, `No cards in ${methodName(line.choice.method)}`));
+      else cards.replaceChildren(h("b", {}, String(line.freeCards ?? 0), h("em", {}, ` of ${total}`)), h("small", {}, freeWords(line)));
+      // Only 2 card has finished piles before the last station.
+      const piles = "outbound.1" in s.zones;
+      outs.forEach((el, i) => {
+        el.hidden = !piles;
+        el.querySelector("b")!.textContent = String(s.zones[`outbound.${i + 1}`]?.length ?? 0);
+      });
+      STATIONS.forEach((k, i) => {
+        const own = stationBoxes(line, k);
+        const el = boxChips[i]!;
+        el.hidden = own.length === 0;
+        el.replaceChildren(
+          ...(own.length > 0 ? [h("small", {}, "Free cards")] : []),
+          ...own.map((b) => h("span", { class: `card-chip card-${b.look}` }, h("i", { "aria-hidden": "true" }, cardMark(b.look, b.box)), h("b", {}, String(b.free)), h("em", {}, ` of ${b.of}`))),
+        );
+      });
       controls.update(line);
       described.textContent = boardWords(line);
       root.dataset.floor = String(line.floor);
@@ -218,13 +281,20 @@ function flatBoard(host: BoardHost): BoardHandle {
   return {
     root,
     draw(line, animate, name) {
+      const plan = planNext(line);
       floor.render({
         state: line.state,
         active: 0,
         down: (k) => line.wasDown(k),
         downLeft: (k) => line.breakdownLeft(k),
         pending: () => 0,
+        hold: (k) => line.holdStatus(k),
         totalCards: line.totalCards ?? 0,
+        releaseBox: line.module.releaseBox,
+        releaseCards: line.releaseCards ?? 0,
+        cardLane: line.choice.method === "conwip",
+        stationBoxes: (k) => stationBoxes(line, k).map((b) => ({ look: b.look, free: b.free, of: b.of })),
+        plan: plan !== null ? `The plan brings in ${plan} next round` : line.module.releaseBox === null ? (line.choice.params.onArrival === 1 ? "Every order comes straight in" : "New jobs come in at the set pace") : undefined,
         focus: null,
         animate,
       });
@@ -369,24 +439,7 @@ export function simulateScreen(): Screen {
     }
     const show = (v: number) => (spec.unit === "ppm" ? valueWords(spec, Math.round(v * PPM)) : valueWords(spec, v));
     const scale = spec.unit === "ppm" ? PPM : 1;
-    if (spec.shape === "byLoop") {
-      const values = Array.isArray(choice.params[spec.id]) ? (choice.params[spec.id] as number[]).slice() : new Array<number>(loopCount(spec)).fill(Number(spec.slide));
-      return values.map((v, i) =>
-        lever({
-          id: `${id}-${i}`,
-          label: `${words.label}, loop ${i + 1}`,
-          value: v / scale,
-          min: words.min / scale,
-          max: words.max / scale,
-          step: words.step / scale,
-          show,
-          onInput: (x) => {
-            values[i] = Math.round(x * scale);
-            set(values.slice(), false);
-          },
-        }),
-      );
-    }
+    if (spec.shape !== "one") return [countField(index, spec, words, set)];
     const value = Number(choice.params[spec.id] ?? spec.slide);
     return [
       lever({
@@ -402,6 +455,53 @@ export function simulateScreen(): Screen {
         onInput: (x) => set(Math.round(x * scale), false),
       }),
     ];
+  }
+
+  /**
+   * A list param, one small number box per entry with its name above: a loop's or a station's
+   * cards, or a plan's rounds. Each box takes whole numbers in the param's range, and a value out
+   * of range snaps back to the nearest one it allows when the box loses focus.
+   */
+  function countField(index: number, spec: ParamSpec, words: ReturnType<typeof paramWords>, set: (value: number[], redraw: boolean) => void): HTMLElement {
+    const choice = draft.lines[index as 0 | 1];
+    const names = cellNames(choice.method, spec);
+    const look = cellLook(choice.method, spec);
+    const current = choice.params[spec.id];
+    const values = Array.isArray(current) && current.length === names.length ? current.slice() : names.map((_, i) => (Array.isArray(spec.slide) ? (spec.slide[i] ?? spec.min) : Number(spec.slide)));
+    const id = `p${index}-${spec.id}`;
+    const clamp = (n: number) => Math.min(words.max, Math.max(words.min, Math.round(n)));
+    const cells = names.map((name, i) => {
+      const input = h("input", { type: "number", id: `${id}-${i}`, min: words.min, max: words.max, step: 1, value: values[i], inputmode: "numeric", "aria-label": `${words.label}, ${name}` });
+      input.addEventListener("input", () => {
+        const n = Number(input.value);
+        if (input.value === "" || !Number.isInteger(n) || n < words.min || n > words.max || n === values[i]) return;
+        values[i] = n;
+        set(values.slice(), false);
+      });
+      input.addEventListener("change", () => {
+        const n = Number(input.value);
+        const fixed = input.value === "" || !Number.isFinite(n) ? values[i]! : clamp(n);
+        input.value = String(fixed);
+        if (fixed !== values[i]) {
+          values[i] = fixed;
+          set(values.slice(), false);
+        }
+      });
+      return h("label", { class: "sim-count" }, h("span", { class: "sim-count-name", "aria-hidden": "true" }, name), input);
+    });
+    const head = h(
+      "legend",
+      { class: "sim-counts-label" },
+      look ? h("i", { class: `card-mark card-${look}`, "aria-hidden": "true" }, look) : null,
+      words.label,
+    );
+    return h(
+      "fieldset",
+      { class: "sim-counts", "data-count-param": spec.id, "aria-describedby": words.hint ? `${id}-hint` : null },
+      head,
+      h("div", { class: "sim-count-row", style: `--cells: ${Math.min(names.length, 4)}` }, cells),
+      words.hint ? h("p", { class: "hint small muted", id: `${id}-hint` }, words.hint) : null,
+    );
   }
 
   function methodPicker(index: number): HTMLElement {
@@ -554,7 +654,7 @@ export function simulateScreen(): Screen {
     for (const t of tiles) t.chart.destroy();
     const specs = [
       { key: "shipped", title: "Jobs shipped each round", unit: `average, last ${SIM.window} rounds`, format: (y: number) => y.toFixed(2) },
-      { key: "floor", title: "Jobs on the floor", unit: "right now", format: (y: number) => String(Math.round(y)) },
+      { key: "floor", title: "Jobs on the floor", unit: "right now", format: (y: number) => String(Math.round(y)), tick: (y: number) => (Number.isInteger(y) ? String(y) : "") },
       { key: "cycle", title: "How long a job takes, start to finish", unit: `average, last ${SIM.window} rounds`, format: (y: number) => y.toFixed(1) },
     ];
     const series = seriesFor();
@@ -581,6 +681,7 @@ export function simulateScreen(): Screen {
         unit: spec.unit,
         description: `${spec.title} by round, ${spec.unit}, for ${series.map((s) => s.name).join(" and ")}.`,
         yFormat: spec.format,
+        yTick: "tick" in spec ? spec.tick : undefined,
         series,
         height: 150,
       });
@@ -593,7 +694,7 @@ export function simulateScreen(): Screen {
   function ensureBoards(): void {
     if (boards.length === lines.length) return;
     for (const b of boards) b.destroy();
-    boards = lines.map(() => (flat ? flatBoard(host) : stageBoard(host)));
+    boards = lines.map((line) => (flat ? flatBoard(host) : stageBoard(host, line)));
     // Each line's sentence sits right under its own board, so compare never leaves a reader guessing which is which.
     sentenceEls = boards.map((_b, i) => h("p", { class: "sim-sentence", "data-sentence": String(i), "aria-live": "polite" }));
     boardsEl.replaceChildren(...boards.map((b, i) => h("div", { class: "sim-lane" }, b.root, sentenceEls[i])));

@@ -316,6 +316,8 @@ export type LiveSpec = {
   unit: string;
   description: string;
   yFormat: (y: number) => string;
+  /** The y axis labels, when they differ from yFormat: a count labels whole numbers only, so a small range never shows 0, 1, 1. */
+  yTick?: (y: number) => string;
   series: LiveSeries[];
   height?: number;
 };
@@ -400,7 +402,7 @@ export function liveChart(spec: LiveSpec): LiveHandle {
           },
         },
       },
-      axes: [axis((_u, splits) => splits.map((x) => (Number.isInteger(x) ? String(x) : "")), 26), axis((_u, splits) => splits.map((y) => spec.yFormat(y)), 48)],
+      axes: [axis((_u, splits) => splits.map((x) => (Number.isInteger(x) ? String(x) : "")), 26), axis((_u, splits) => splits.map((y) => (spec.yTick ?? spec.yFormat)(y)), 48)],
       series: [{}, ...spec.series.map((s) => ({ label: s.name, stroke: color(s), width: 2.5, dash: s.dash, points: { show: false }, spanGaps: false }))],
       hooks: {
         draw: [
