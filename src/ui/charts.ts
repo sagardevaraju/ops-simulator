@@ -336,7 +336,8 @@ export type LiveHandle = {
  */
 export function liveChart(spec: LiveSpec): LiveHandle {
   const height = spec.height ?? 120;
-  const readout = h("div", { class: "chart-readout" }, "Hover over the chart to read a round.");
+  // The strip keeps its space, so nothing jumps, but stays blank until the pointer is on the chart.
+  const readout = h("div", { class: "chart-readout" });
   const live = h("span", { class: "visually-hidden", "aria-live": "polite" });
   const box = h("div", { class: "chart-box", id: spec.id, role: "img", "aria-label": spec.description });
   const tbody = h("tbody");
@@ -350,7 +351,7 @@ export function liveChart(spec: LiveSpec): LiveHandle {
       h(
         "table",
         { class: "results" },
-        h("caption", { class: "visually-hidden" }, `${spec.title}, ${spec.unit}, the last 20 rounds`),
+        h("caption", { class: "visually-hidden" }, `${spec.title}, by round, newest first, for the last 20 rounds`),
         h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Round"), spec.series.map((s) => h("th", { scope: "col", class: "num" }, s.short)))),
         tbody,
       ),
@@ -378,7 +379,7 @@ export function liveChart(spec: LiveSpec): LiveHandle {
     const t = tokens();
     const axis = (values: uPlot.Axis.Values, size: number): uPlot.Axis => ({
       stroke: t.muted,
-      font: "12px Archivo",
+      font: "13px Archivo",
       size,
       gap: 4,
       grid: { stroke: t.border, width: 1 },
@@ -399,7 +400,7 @@ export function liveChart(spec: LiveSpec): LiveHandle {
           },
         },
       },
-      axes: [axis((_u, splits) => splits.map((x) => (Number.isInteger(x) ? String(x) : "")), 26), axis((_u, splits) => splits.map((y) => spec.yFormat(y)), 44)],
+      axes: [axis((_u, splits) => splits.map((x) => (Number.isInteger(x) ? String(x) : "")), 26), axis((_u, splits) => splits.map((y) => spec.yFormat(y)), 48)],
       series: [{}, ...spec.series.map((s) => ({ label: s.name, stroke: color(s), width: 2.5, dash: s.dash, points: { show: false }, spanGaps: false }))],
       hooks: {
         draw: [
@@ -433,7 +434,7 @@ export function liveChart(spec: LiveSpec): LiveHandle {
           (u) => {
             const idx = u.cursor.idx;
             if (idx === null || idx === undefined || xs[idx] === undefined) {
-              readout.textContent = "Hover over the chart to read a round.";
+              readout.textContent = "";
               return;
             }
             const rest = spec.series.map((s, i) => `${s.short}: ${word(values[i]![idx])}`).join(". ");

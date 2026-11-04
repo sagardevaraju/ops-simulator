@@ -264,11 +264,45 @@
 
 .sim-stage {
   position: relative;
-  height: clamp(280px, 39vh, 480px);
+  height: clamp(340px, 46vh, 600px);
+}
+
+/* Hiding the settings makes the line bigger, not only wider. */
+.sim.is-wide .sim-stage {
+  height: clamp(380px, 56vh, 720px);
 }
 
 .sim-boards[data-count="2"] .sim-stage {
   height: clamp(250px, 33vh, 380px);
+}
+
+.sim-lane {
+  display: grid;
+  gap: var(--s-2);
+  align-content: start;
+  min-width: 0;
+}
+
+/* With the settings hidden there is room to run two lines side by side, so both and their numbers fit one screen. */
+.sim.is-wide .sim-boards[data-count="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sim.is-wide .sim-boards[data-count="2"] .sim-stage {
+  height: clamp(260px, 38vh, 460px);
+}
+
+/* Words on the floor stay readable from the back of a room. */
+.sim-stage .floor-word {
+  font-size: clamp(14px, calc(var(--u) * 0.62), 22px);
+}
+
+.sim-stage .floor-num b {
+  font-size: clamp(28px, calc(var(--u) * 1.3), 46px);
+}
+
+.sim-stage .floor-num small {
+  font-size: clamp(13px, calc(var(--u) * 0.5), 17px);
 }
 
 /* The shipped count stands clear of Station 3's hold control, to the truck's right. */
@@ -314,7 +348,7 @@
   max-width: 9em;
   white-space: normal;
   text-align: center;
-  font-size: clamp(11px, calc(var(--u) * 0.48), 15px) !important;
+  font-size: clamp(13px, calc(var(--u) * 0.5), 17px) !important;
   line-height: 1.2;
 }
 
@@ -333,7 +367,7 @@
   display: grid;
   justify-items: center;
   gap: 6px;
-  translate: -50% calc(-100% - 6px);
+  translate: -50% calc(-100% - 14px);
   pointer-events: auto;
 }
 
@@ -440,11 +474,8 @@
 }
 
 .sim-tile-title {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--s-1) var(--s-3);
+  display: grid;
+  gap: 2px;
   margin: 0;
   font-family: var(--font-display);
   font-weight: 700;
@@ -508,6 +539,16 @@
   font-size: var(--text-xs);
 }
 
+.sim-tile .chart-readout:empty {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* The sweep chart's box reserves 230 pixels. A live chart draws its own height. */
+.sim-tile .chart-box {
+  min-height: 0;
+}
+
 /* ---------- The sentence ---------- */
 
 .sim-sentences {
@@ -532,8 +573,12 @@
   max-width: none;
 }
 
-.sim.is-compare .sim-sentence {
+.sim-boards[data-count="2"] .sim-sentence {
   font-size: var(--text-lg);
+}
+
+.sim-sentence:empty {
+  display: none;
 }
 
 /* A chart's table twin scrolls inside the tile, so an open table never widens it. */

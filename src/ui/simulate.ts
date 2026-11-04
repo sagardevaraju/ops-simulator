@@ -20,7 +20,7 @@ import {
   choiceSummary,
   DEFAULT_SHARED,
   defaultChoice,
-  describeLine,
+  SentenceKeeper,
   lineCapacity,
   loopCount,
   methodHow,
@@ -117,7 +117,10 @@ function machineControls(host: BoardHost): { root: HTMLElement; items: HTMLEleme
   const items = STATIONS.map((k) => {
     const tag = h("span", { class: "sim-tag", "data-status": String(k), hidden: true });
     const button = h("button", { class: "btn btn-sm sim-hold", type: "button", "data-hold": String(k) });
-    button.addEventListener("click", () => host.onHold(k, button.dataset.down === "true"));
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-disabled") === "true") return;
+      host.onHold(k, button.dataset.down === "true");
+    });
     return h("div", { class: "sim-machine", "data-anchor": `top.${k}`, "data-name": `Station ${k}` }, tag, button);
   });
   const update = (line: SimLine) => {
@@ -131,7 +134,9 @@ function machineControls(host: BoardHost): { root: HTMLElement; items: HTMLEleme
       tag.dataset.tone = words.tone ?? "";
       button.textContent = words.button;
       button.dataset.down = String(words.down);
-      button.disabled = words.disabled;
+      // aria-disabled, not disabled, so a keyboard user keeps focus on the button after Bring up.
+      if (words.disabled) button.setAttribute("aria-disabled", "true");
+      else button.removeAttribute("aria-disabled");
       const both = host.lineCount() > 1 ? " on both lines" : "";
       button.setAttribute("aria-label", `${words.button} Station ${k}${both}`);
       button.title = words.disabled ? "It comes back up at the start of the next round" : "";
@@ -165,7 +170,7 @@ function stageBoard(host: BoardHost): BoardHandle {
       shipped.querySelector("b")!.textContent = String(n);
     },
   });
-  stage.setMargins(host.lineCount() > 1 ? { top: 52, bottom: 8, left: 12, right: 12 } : { top: 64, bottom: 24, left: 16, right: 16 });
+  stage.setMargins(host.lineCount() > 1 ? { top: 52, bottom: 8, left: 44, right: 20 } : { top: 64, bottom: 24, left: 16, right: 16 });
 
   const place = () => {
     const anchors = stage.anchors();
@@ -269,13 +274,15 @@ export function simulateScreen(): Screen {
   let timer = 0;
   let alive = true;
   let lastSentence = "";
+  let keepers: SentenceKeeper[] = [];
+  let noteUntil = 0;
 
   const host: BoardHost = { lite, still, slow, onHold: (k, down) => hold(k, down), lineCount: () => lines.length };
 
   // ---------- Toolbar ----------
 
   const playBtn = h("button", { class: "btn btn-primary sim-play", type: "button", "data-run": "play", onclick: () => setRunning(!running) });
-  const stepBtn = h("button", { class: "btn", type: "button", "data-run": "step", onclick: () => oneRound() }, icon(ICONS.step, true), "One round");
+  const stepBtn = h("button", { class: "btn", type: "button", "data-run": "step", onclick: () => oneRound() }, icon(ICONS.step, true), "One round", h("kbd", { "aria-label": "Right arrow" }, "→"));
   const resetBtn = h("button", { class: "btn", type: "button", "data-run": "reset", onclick: () => reset() }, icon(ICONS.reset), "Reset");
   const roundNum = h("b", {}, "0");
   const roundBox = h("div", { class: "sim-round", role: "status", "aria-live": "off" }, h("span", {}, "Round"), roundNum);
@@ -493,7 +500,7 @@ export function simulateScreen(): Screen {
       h("fieldset", { class: "sim-line-set" }, h("legend", { class: "sim-legend" }, "What to show"), viewSeg),
       methodPicker(0),
       draft.view === "compare" ? methodPicker(1) : null,
-      draft.view === "compare" ? h("p", { class: "small muted" }, "Both lines get the same orders and the same breakdowns, so any difference comes from how they run.") : null,
+      draft.view === "compare" ? h("p", { class: "small muted" }, "Both lines get the same orders and the same breakdowns, so any difference comes from how they run. A machine you take down goes down on both lines.") : null,
       restartNote,
       h(
         "fieldset",
@@ -529,8 +536,8 @@ export function simulateScreen(): Screen {
 
   const boardsEl = h("div", { class: "sim-boards" });
   const numbersEl = h("section", { class: "sim-numbers", "aria-label": "Live numbers" });
-  const sentenceEl = h("div", { class: "sim-sentences", "aria-live": "polite" });
-  const main = h("div", { class: "sim-main" }, boardsEl, sentenceEl, numbersEl);
+  let sentenceEls: HTMLElement[] = [];
+  const main = h("div", { class: "sim-main" }, boardsEl, numbersEl);
 
   type Tile = { key: string; root: HTMLElement; figures: HTMLElement[]; sub: HTMLElement; chart: LiveHandle };
   let tiles: Tile[] = [];
@@ -546,9 +553,9 @@ export function simulateScreen(): Screen {
   function buildNumbers(): void {
     for (const t of tiles) t.chart.destroy();
     const specs = [
-      { key: "shipped", title: "Jobs shipped each round", unit: "last 20 rounds", format: (y: number) => y.toFixed(2) },
+      { key: "shipped", title: "Jobs shipped each round", unit: `average, last ${SIM.window} rounds`, format: (y: number) => y.toFixed(2) },
       { key: "floor", title: "Jobs on the floor", unit: "right now", format: (y: number) => String(Math.round(y)) },
-      { key: "cycle", title: "Start to finish", unit: "last 20 rounds", format: (y: number) => y.toFixed(1) },
+      { key: "cycle", title: "Start to finish", unit: `average, last ${SIM.window} rounds`, format: (y: number) => y.toFixed(1) },
     ];
     const series = seriesFor();
     tiles = specs.map((spec) => {
@@ -568,7 +575,7 @@ export function simulateScreen(): Screen {
         description: `${spec.title} by round, ${spec.unit}, for ${series.map((s) => s.name).join(" and ")}.`,
         yFormat: spec.format,
         series,
-        height: 88,
+        height: 150,
       });
       const header = h("h2", { class: "sim-tile-title" }, h("span", {}, spec.title), h("span", { class: "unit" }, spec.unit));
       return { key: spec.key, figures, sub, chart, root: h("div", { class: "sim-tile plate", "data-number": spec.key }, header, h("div", { class: "sim-figures" }, figures), sub, chart.root) };
@@ -580,7 +587,9 @@ export function simulateScreen(): Screen {
     if (boards.length === lines.length) return;
     for (const b of boards) b.destroy();
     boards = lines.map(() => (flat ? flatBoard(host) : stageBoard(host)));
-    boardsEl.replaceChildren(...boards.map((b) => b.root));
+    // Each line's sentence sits right under its own board, so compare never leaves a reader guessing which is which.
+    sentenceEls = boards.map((_b, i) => h("p", { class: "sim-sentence", "data-sentence": String(i), "aria-live": "polite" }));
+    boardsEl.replaceChildren(...boards.map((b, i) => h("div", { class: "sim-lane" }, b.root, sentenceEls[i])));
     boardsEl.dataset.count = String(boards.length);
   }
 
@@ -601,11 +610,16 @@ export function simulateScreen(): Screen {
       sub("shipped", `${plural(one.state.shipped, "job", "jobs")} shipped in all.`);
       const cap = one.totalCards;
       sub("floor", one.waiting > 0 ? `${plural(one.waiting, "more order waits", "more orders wait")} outside the line.` : cap !== null ? `The cards keep it at ${cap} or fewer.` : "No orders are waiting outside.");
-      sub("cycle", one.startToFinish() === null ? "No job has shipped in the last 20 rounds." : "Rounds from going onto the floor to shipping.");
+      const wait = one.orderToShip();
+      sub("cycle", wait === null ? `No job has shipped in the last ${SIM.window} rounds.` : `From order to shipping, with the wait outside: ${wait.toFixed(1)} rounds.`);
     } else {
       sub("shipped", lines.map((l, i) => `${LINE_NAMES[i]} shipped ${l.state.shipped}`).join(". ") + ".");
       sub("floor", lines.map((l, i) => `${LINE_NAMES[i]}: ${plural(l.waiting, "order", "orders")} waiting outside`).join(". ") + ".");
-      sub("cycle", "Rounds from going onto the floor to shipping.");
+      const waits = lines.map((l, i) => {
+        const w = l.orderToShip();
+        return `${LINE_NAMES[i]} ${w === null ? "none yet" : w.toFixed(1)}`;
+      });
+      sub("cycle", `From order to shipping, with the wait outside: ${waits.join(", ")} rounds.`);
     }
     const xs = lines[0]!.history.map((r) => r.round);
     const runs = lines.map((l) => runningSeries(l.history));
@@ -617,13 +631,14 @@ export function simulateScreen(): Screen {
   }
 
   function updateSentences(): void {
-    const words = lines.map((line) => describeLine(line));
+    const words = lines.map((line, i) => keepers[i]!.next(line));
     const key = words.join("|");
     if (key === lastSentence) return;
     lastSentence = key;
-    sentenceEl.replaceChildren(
-      ...words.map((text, i) => h("p", { class: "sim-sentence", "data-sentence": String(i) }, lines.length > 1 ? chip(lines[i]!.choice, `${LINE_NAMES[i]}, ${methodName(lines[i]!.choice.method)}`) : null, h("span", {}, text))),
-    );
+    words.forEach((text, i) => {
+      const el = sentenceEls[i];
+      if (el && el.textContent !== text) el.textContent = text;
+    });
   }
 
   function draw(animate: boolean): void {
@@ -632,6 +647,10 @@ export function simulateScreen(): Screen {
     updateNumbers();
     updateSentences();
     const rounds = lines[0]!.rounds;
+    if (noteUntil > 0 && rounds > noteUntil) {
+      sharedNote.textContent = "";
+      noteUntil = 0;
+    }
     roundNum.textContent = String(rounds);
     playBtn.replaceChildren(icon(running ? ICONS.pause : ICONS.play, !running), running ? "Pause" : rounds === 0 ? "Play" : "Keep playing", h("kbd", {}, "Space"));
     playBtn.setAttribute("aria-pressed", String(running));
@@ -688,6 +707,7 @@ export function simulateScreen(): Screen {
     window.clearTimeout(timer);
     const count = applied.view === "compare" ? 2 : 1;
     lines = applied.lines.slice(0, count).map((choice) => new SimLine(clone(choice), applied.shared, seed));
+    keepers = lines.map(() => new SentenceKeeper());
     ensureBoards();
     buildNumbers();
     lastSentence = "";
@@ -696,12 +716,15 @@ export function simulateScreen(): Screen {
     updateRestartNote();
   }
 
+  /** Reset starts over with the settings on screen, so a change waiting for a restart is never lost. */
   function reset(): void {
+    applied = clone(draft);
     restart();
   }
 
   function newLuck(): void {
     seed = newSeed();
+    applied = clone(draft);
     restart();
     sharedNote.textContent = "New luck. The line starts over.";
   }
@@ -719,6 +742,7 @@ export function simulateScreen(): Screen {
     // The engine reads orders and breakdowns at each round's start, so these apply from the next round.
     for (const line of lines) line.setShared(applied.shared);
     sharedNote.textContent = `Orders and breakdowns change from round ${played() + 1}.`;
+    noteUntil = played() + 15;
   }
 
   function lineChanged(): void {
@@ -747,7 +771,7 @@ export function simulateScreen(): Screen {
       h(
         "div",
         { class: "btn-group" },
-        h("button", { class: "btn btn-primary", type: "button", "data-restart": "", onclick: () => applyAndRestart() }, "Restart with these settings"),
+        h("button", { class: "btn", type: "button", "data-restart": "", onclick: () => applyAndRestart() }, "Restart with these settings"),
         h("button", { class: "btn btn-quiet", type: "button", onclick: () => undoLineChanges() }, "Keep the current run"),
       ),
     );
@@ -766,6 +790,11 @@ export function simulateScreen(): Screen {
 
   function switchView(view: View): void {
     draft.view = view;
+    // Compare starts with two different methods, so it never opens on one method against itself.
+    if (view === "compare" && draft.lines[1].method === draft.lines[0].method) {
+      const other = methods.find((m) => m.id !== draft.lines[0].method);
+      if (other) draft.lines[1] = defaultChoice(other.id);
+    }
     applied = clone(draft);
     restart();
     renderSetup();
@@ -802,7 +831,7 @@ export function simulateScreen(): Screen {
 
   const onKey = (event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
-    if (target?.closest("input, select, textarea, button, a, [contenteditable]")) return;
+    if (target?.closest("input, select, textarea, button, a, summary, [tabindex]:not([tabindex=\"-1\"]), [contenteditable]")) return;
     if (event.code === "Space") {
       event.preventDefault();
       setRunning(!running);

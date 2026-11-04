@@ -50,7 +50,7 @@ for (const width of WIDTHS) {
       await straightIn.uncheck();
       // CONWIP's own param: its cards.
       await page.locator("label", { hasText: "CONWIP" }).first().click();
-      await expect(page.getByRole("slider", { name: "Cards" })).toHaveValue("7");
+      await expect(page.getByRole("slider", { name: "Cards" })).toHaveValue("12");
       await expect(page.getByRole("slider", { name: "Release pace" })).toHaveCount(0);
       // The shared controls, with units in plain words.
       await expect(page.getByRole("slider", { name: "How fast orders come in" })).toBeVisible();
@@ -134,11 +134,13 @@ test("a machine taken down goes down next round and stays down until it is broug
   await shoot(page, "simulate-held-1440-dark", info);
   await button.click();
   await expect(tag).toHaveText("Back up next round");
-  await expect(button).toBeDisabled();
+  // Disabled for the click, yet still focusable, so a keyboard user keeps their place.
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await expect(button).toBeFocused();
   await page.locator('[data-run="step"]').click();
   await expect(tag).toBeHidden();
   await expect(button).toHaveText("Take down");
-  await expect(button).toBeEnabled();
+  await expect(button).not.toHaveAttribute("aria-disabled");
   // Bringing up a machine before it goes down simply cancels it.
   await board.locator('[data-hold="1"]').click();
   await expect(board.locator('[data-status="1"]')).toHaveText("Goes down next round");
@@ -156,16 +158,23 @@ test("a change to orders waits for the next round, and a change to the method of
   await page.getByRole("slider", { name: "How fast orders come in" }).fill("0.9");
   await expect(page.locator(".sim-shared-note")).toHaveText(`Orders and breakdowns change from round ${at + 1}.`);
   expect(await round(page), "the run goes on").toBe(at);
-  await page.getByRole("slider", { name: "Cards" }).fill("12");
+  await page.getByRole("slider", { name: "Cards" }).fill("15");
   const restart = page.getByRole("button", { name: "Restart with these settings" });
   await expect(restart).toBeVisible();
   await page.getByRole("button", { name: "Keep the current run" }).click();
   await expect(restart).toBeHidden();
-  await expect(page.getByRole("slider", { name: "Cards" })).toHaveValue("7");
-  await page.getByRole("slider", { name: "Cards" }).fill("12");
+  await expect(page.getByRole("slider", { name: "Cards" })).toHaveValue("12");
+  await page.getByRole("slider", { name: "Cards" }).fill("15");
   await restart.click();
   await expect.poll(() => round(page)).toBe(0);
-  await expect(page.locator(".sim-board-head .chip").first()).toHaveText("CONWIP, 12 cards");
+  await expect(page.locator(".sim-board-head .chip").first()).toHaveText("CONWIP, 15 cards");
+  // Reset starts over with the settings on screen, so a change waiting for a restart is never lost.
+  await runTo(page, 5);
+  await page.getByRole("slider", { name: "Cards" }).fill("9");
+  await expect(restart).toBeVisible();
+  await page.locator('[data-run="reset"]').click();
+  await expect(page.locator(".sim-board-head .chip").first()).toHaveText("CONWIP, 9 cards");
+  await expect(restart).toBeHidden();
   await expect(page.getByRole("slider", { name: "How fast orders come in" })).toHaveValue("0.9");
   expect(pageErrors(page)).toEqual([]);
 });
@@ -174,7 +183,7 @@ test("Compare runs two lines on the same luck with their numbers side by side", 
   await open(page, "#/simulate", 1440, "dark");
   await page.getByRole("radio", { name: "Compare two lines" }).check({ force: true });
   await expect(page.locator(".sim-board")).toHaveCount(2);
-  await expect(page.locator(".sim-board-head .chip")).toHaveText(["Push, pace 1.00", "CONWIP, 7 cards"]);
+  await expect(page.locator(".sim-board-head .chip")).toHaveText(["Push, pace 1.00", "CONWIP, 12 cards"]);
   await page.getByRole("slider", { name: "How fast orders come in" }).fill("0.95");
   await runTo(page, 40);
   const boards = page.locator(".sim-board");
@@ -182,7 +191,7 @@ test("Compare runs two lines on the same luck with their numbers side by side", 
   const orders = await boards.evaluateAll((list) => list.map((b) => (b as HTMLElement).dataset.orders));
   expect(Number(orders[0])).toBeGreaterThan(20);
   expect(orders[1]).toBe(orders[0]);
-  expect(Number(await boards.nth(1).getAttribute("data-floor"))).toBeLessThanOrEqual(7);
+  expect(Number(await boards.nth(1).getAttribute("data-floor"))).toBeLessThanOrEqual(12);
   for (const key of ["shipped", "floor", "cycle"]) await expect(page.locator(`[data-number="${key}"] .sim-figure`)).toHaveCount(2);
   await expect(page.locator(".sim-sentence")).toHaveCount(2);
   // A machine taken down goes down on both lines.
@@ -200,6 +209,25 @@ test("Compare runs two lines on the same luck with their numbers side by side", 
   await expectNoOverlap(page);
   await expectNoOverflow(page);
   await shoot(page, "simulate-compare-1280-dark", info);
+  // With the settings hidden, the two lines sit side by side and both sentences fit one screen.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: "Hide settings" }).click();
+  const [a, b] = [await boards.nth(0).boundingBox(), await boards.nth(1).boundingBox()];
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
+  const sentence = await page.locator(".sim-sentence").nth(1).boundingBox();
+  expect(sentence!.y + sentence!.height).toBeLessThan(900);
+  await expectNoOverlap(page);
+  await expectNoOverflow(page);
+  await shoot(page, "simulate-compare-wide-1440-dark", info);
+});
+
+test("Space opens a chart's table when the table has focus, rather than playing", async ({ page }) => {
+  await open(page, "#/simulate", 1440, "dark");
+  const summary = page.locator('[data-number="floor"] summary');
+  await summary.focus();
+  await page.keyboard.press("Space");
+  await expect(sim(page)).toHaveAttribute("data-running", "false");
+  await expect(page.locator('[data-number="floor"] details')).toHaveAttribute("open", "");
 });
 
 test("Hide settings gives the board the full width", async ({ page }) => {
