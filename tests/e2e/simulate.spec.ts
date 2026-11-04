@@ -530,8 +530,8 @@ test("reduced motion still runs the line, with every move a jump", async ({ page
 
 test("the old instructors' page opens at its unlinked route, and old links land on the simulation", async ({ page }) => {
   await open(page, "#/", 1440, "dark");
-  await expect(page.getByRole("link", { name: "For instructors" })).toHaveAttribute("href", "#/simulate");
-  await page.getByRole("link", { name: "For instructors" }).click();
+  await expect(page.getByRole("link", { name: "For instructors" })).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Run a simulation" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
   // Home leads back out of the full window frame.
   await page.getByRole("link", { name: "Home" }).click();

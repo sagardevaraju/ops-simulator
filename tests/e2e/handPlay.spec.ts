@@ -205,7 +205,7 @@ test("without WebGL the flat board takes over", async ({ page }) => {
 
 test("the home screen's start button opens hand play", async ({ page }) => {
   await open(page, "#/", 1440, "dark");
-  await page.getByRole("link", { name: "Start playing" }).click();
+  await page.getByRole("link", { name: "Play", exact: true }).click();
   await expect(page).toHaveURL(/#\/play$/);
   await expect(page.locator('[data-overlay="intro"]')).toBeVisible();
 });

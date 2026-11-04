@@ -24,10 +24,10 @@ root.dataset.theme = "dark";
 
 // ---------- Shell ----------
 
-// Players see one way in. Instructors get the simulation mode, in the header and behind the footer
-// link. The old experiment tables and the correctness checks sit on routes nothing links to.
+// The home page's Play button is the one way into hand play, so the header links only the other two
+// screens, by Sagar's decision of 2026-11-04. The old experiment tables and the correctness checks
+// sit on routes nothing links to.
 const NAV: { id: Screen["nav"]; href: string; label: string }[] = [
-  { id: "play", href: "#/play", label: "Learn the line" },
   { id: "decide", href: "#/decide", label: "Plan a shift" },
   { id: "simulate", href: "#/simulate", label: "Run a simulation" },
 ];
@@ -61,7 +61,6 @@ function shell(): void {
           "div",
           { class: "app-footer-inner" },
           h("span", {}, "Everything runs in your browser. Nothing is saved or sent anywhere."),
-          h("a", { class: "footer-link", href: "#/simulate" }, "For instructors"),
         ),
       ),
     ),
@@ -82,7 +81,7 @@ function notFound(path: string): Screen {
       { class: "failure", role: "alert" },
       h("h3", {}, h("span", { class: "andon andon-down", "aria-hidden": "true" }), `We couldn't find ${path}`),
       h("p", {}, "The link may be old or mistyped. Head back to the start and you can play from there."),
-      h("div", { class: "btn-group" }, h("a", { class: "btn btn-primary", href: "#/" }, "Go to the start"), h("a", { class: "btn", href: "#/play" }, "Start playing")),
+      h("div", { class: "btn-group" }, h("a", { class: "btn btn-primary", href: "#/" }, "Go to the start"), h("a", { class: "btn", href: "#/play" }, "Play")),
     ),
   );
   return { title: "Not found", nav: null, root };

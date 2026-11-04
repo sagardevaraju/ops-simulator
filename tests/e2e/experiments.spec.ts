@@ -75,11 +75,11 @@ test("the guard rail setting states the lesson as its recorded test found it", a
   await shoot(page, "experiments-guardrail-1440-dark", info);
 });
 
-test("the experiments open at their unlinked route, and the footer leads instructors to the simulation", async ({ page }) => {
+test("the experiments open at their unlinked route, and the header leads to the simulation", async ({ page }) => {
   await open(page, "#/_experiments", 1440, "dark");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("When does push equal pull?");
   await open(page, "#/", 1440, "dark");
-  await page.getByRole("link", { name: "For instructors" }).click();
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Run a simulation" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
   await twoFrames(page);
 });
