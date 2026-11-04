@@ -283,7 +283,7 @@ export function testTabScreen(): Screen {
             ? "This browser did not start a background worker, and the longer checks would freeze the page for minutes, so they did not run. Results already shown are kept."
             : "Results already shown are kept. Try again. If it stops the same way, the detail below says what the browser reported.",
           retry: { label: "Try again", run: () => (list === slow ? startSlow() : startQuick()) },
-          other: { label: "Open the experiments", href: "#/experiments" },
+          other: { label: "Open the experiments", href: "#/_experiments" },
           detail: tier.detail,
         }),
       );

@@ -23,7 +23,7 @@ async function expectHonestStates(page: Page): Promise<void> {
 for (const width of WIDTHS) {
   for (const theme of THEMES) {
     test(`E1 runs and reads honestly at ${width} ${theme}`, async ({ page }, info) => {
-      await open(page, "#/experiments/E1", width, theme);
+      await open(page, "#/_experiments/E1", width, theme);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("When does push equal pull?");
       // Empty state before a run.
       await expect(page.getByRole("heading", { name: "No results for this choice yet" })).toBeVisible();
@@ -47,7 +47,7 @@ for (const width of WIDTHS) {
 }
 
 test("the loading state shows progress, and cancel stops the run", async ({ page }, info) => {
-  await open(page, "#/experiments/E2b", 1440, "dark");
+  await open(page, "#/_experiments/E2b", 1440, "dark");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   const status = page.getByRole("status");
   await expect(status).toContainText("Running E2b");
@@ -63,7 +63,7 @@ test("the loading state shows progress, and cancel stops the run", async ({ page
 });
 
 test("the guard rail setting states the lesson as its recorded test found it", async ({ page }, info) => {
-  await open(page, "#/experiments/GuardRail", 1440, "dark");
+  await open(page, "#/_experiments/GuardRail", 1440, "dark");
   const reading = page.locator(".reading");
   await expect(reading).toContainText("A cap's main value is its guard rail: replicated on a new seed around output 0.75, when orders exceed capacity.");
   await expect(reading.locator(".tag")).toHaveText(["replicated on a new seed", "exploratory"]);
@@ -75,27 +75,29 @@ test("the guard rail setting states the lesson as its recorded test found it", a
   await shoot(page, "experiments-guardrail-1440-dark", info);
 });
 
-test("instructors reach the experiments from the footer", async ({ page }) => {
+test("the experiments open at their unlinked route, and the footer leads instructors to the simulation", async ({ page }) => {
+  await open(page, "#/_experiments", 1440, "dark");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("When does push equal pull?");
   await open(page, "#/", 1440, "dark");
   await page.getByRole("link", { name: "For instructors" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("When does push equal pull?");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
 });
 
 test("RT5 has no sweep axis, so its summary counts one point and never a fraction", async ({ page }) => {
-  await open(page, "#/experiments/E2a.rt5", 1440, "dark");
+  await open(page, "#/_experiments/E2a.rt5", 1440, "dark");
   await expect(page.locator(".run-summary")).toContainText("5 cells, 5 settings at one point");
   await expectHouseWords(page);
 });
 
 test("an unknown setting shows a failure plate", async ({ page }, info) => {
-  await open(page, "#/experiments/E9", 1280, "dark");
+  await open(page, "#/_experiments/E9", 1280, "dark");
   await expect(page.getByRole("alert")).toContainText("There is no setting called E9");
   await expectNoOverflow(page);
   await shoot(page, "experiments-unknown-1280-dark", info);
 });
 
 test("charts survive forced colors", async ({ page }, info) => {
-  await open(page, "#/experiments/E3", 1440, "dark");
+  await open(page, "#/_experiments/E3", 1440, "dark");
   await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
   await runAndWait(page);
   await expect(page.locator(".chart canvas")).toHaveCount(3);
@@ -104,7 +106,7 @@ test("charts survive forced colors", async ({ page }, info) => {
 });
 
 test("reduced motion stops the gear and the skeleton shimmer", async ({ page }) => {
-  await open(page, "#/experiments/E2b", 1280, "dark");
+  await open(page, "#/_experiments/E2b", 1280, "dark");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect(page.locator(".loading-note .gear")).toBeVisible();

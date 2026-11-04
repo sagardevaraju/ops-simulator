@@ -91,3 +91,16 @@ That is 25 pennies against capacity for 8. This is taken as deliberate, not an e
 | Batch start for every card method: an empty line with every card free in its owner's box | `docs/module_contract.md`, "Batch start" |
 
 **Push in hand play (inferred):** no slide gives push a hand start, so it uses MRP's, the slide 33 places with no cards, and the slide rate of one job a round (Week 04, slide 52: control release rate). Batch runs and every recorded result are unchanged.
+
+## The simulation mode
+
+The simulation at `#/simulate` adds no rule of its own. Every round is the engine's `runRound`, and the method rules are the modules' own. These choices of plant and timing are not on any slide, and are in `src/ui/simModel.ts`. Each is ASSUMED under Sagar's instruction of 2026-10-31, not read by him.
+
+| Choice | Source |
+| --- | --- |
+| Three stations, each finishing its job in a round 8 times in 10, the decision game's base plant | Inferred |
+| Orders arrive at random, at most one a round, at the rate the instructor picks, and every line in a comparison gets the same orders and breakdowns from the same luck | Inferred |
+| The literal hand off, as in hand play | Inferred, the same as hand play under "What the literal traces show" |
+| A breakdown's chance is per machine per round, in four plain steps from never to about once every 20 rounds, and its length is 1 to 20 rounds | Inferred |
+| Orders and breakdowns changed mid run apply from the next round's start, where the engine reads them. A change of method or its params restarts the run, since the cards and jobs already on the floor belong to the old setup | Inferred |
+| Take down and Bring up use the engine's `holdStation` between rounds. `runRound` applies its actions list with the same function once a round's work is done, so the state is the same as the press in the last round's list, and it takes effect at the next round's start. `tests/ui/simModel.test.ts` checks the hashes are equal | Inferred |
