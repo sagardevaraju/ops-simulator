@@ -1,0 +1,449 @@
+/**
+ * The simulation mode's model, with no DOM, so it can be tested on its own. A line runs whole rounds
+ * through the engine's runRound, and this file only keeps what the screen shows: each round's
+ * shipped count, jobs on the floor, orders waiting and start to finish times. It never decides a
+ * rule. The method list comes from METHODS, and each method's controls from its own params and its
+ * catalog entry, so a method added later shows up here with no change to this file.
+ *
+ * The plant (inferred, not on the slides): three stations like hand play, each finishing its job in
+ * a round 8 times in 10 as on the decision game's base plant, orders arriving at random at the rate
+ * the instructor picks, and the literal hand off that hand play uses.
+ */
+import { createInitialState, holdStation, HOLD_RELEASE, isDown, noEmit, runRound } from "../core/engine";
+import { EngineError } from "../core/errors";
+import { catalogEntry } from "../core/methodCatalog";
+import { stationCapacity, type MetricsSink } from "../core/metrics";
+import { MAX_SEED, plantDraws, PLANT_VERSION, PPM } from "../core/plant";
+import type { Module, ParamSpec, Params, RunSettings, State, StationSettings } from "../core/types";
+import { METHODS } from "../methods";
+
+export const SIM = {
+  lineLength: 3,
+  successPpm: 800_000,
+  /** The luck a class sees first, so the same demo plays the same way every time. */
+  seed: 20_261_104,
+  /** Rounds behind each running average on screen. */
+  window: 20,
+  /** Rounds behind each trend the sentence reads. */
+  trendWindow: 40,
+  ordersMinPpm: 300_000,
+  ordersMaxPpm: 1_000_000,
+  ordersStepPpm: 50_000,
+  breakdownRoundsMin: 1,
+  breakdownRoundsMax: 20,
+} as const;
+
+/** Chances a machine breaks down at a round's start, per machine, in plain words. */
+export const BREAKDOWN_OPTIONS = [
+  { id: "never", ppm: 0, label: "Never", words: "never" },
+  { id: "rarely", ppm: 5_000, label: "Rarely", words: "about once every 200 rounds" },
+  { id: "sometimes", ppm: 20_000, label: "Sometimes", words: "about once every 50 rounds" },
+  { id: "often", ppm: 50_000, label: "Often", words: "about once every 20 rounds" },
+] as const;
+
+export type Shared = { ordersPpm: number; breakdownPpm: number; breakdownRounds: number };
+export type LineChoice = { method: string; params: Params };
+
+export const DEFAULT_SHARED: Shared = { ordersPpm: 700_000, breakdownPpm: 20_000, breakdownRounds: 5 };
+
+/** Methods that can run a whole line by themselves, in METHODS order. */
+export function simMethods(): readonly Module[] {
+  return METHODS.filter((m) => m.supports.batch);
+}
+
+export function moduleFor(id: string): Module {
+  const found = simMethods().find((m) => m.id === id);
+  if (!found) throw new EngineError("invalid_settings", `no method called ${id}`);
+  return found;
+}
+
+/** A method's starting values: the slide's own, from its params. */
+export function defaultParams(module: Module): Params {
+  const params: Record<string, number | number[]> = {};
+  for (const spec of module.params) params[spec.id] = Array.isArray(spec.slide) ? spec.slide.slice() : spec.slide;
+  return params;
+}
+
+export function defaultChoice(id: string): LineChoice {
+  return { method: id, params: defaultParams(moduleFor(id)) };
+}
+
+/**
+ * Whether a param is in play, from the catalog: a param that is required "unless" another param
+ * has a given value is not in play while it has that value. Push's pace is out of play when every
+ * order goes straight in. A method missing from the catalog keeps every param in play.
+ */
+export function paramInPlay(method: string, paramId: string, params: Params): boolean {
+  const entry = catalogEntry(method)?.params.find((p) => p.id === paramId);
+  if (!entry || typeof entry.required !== "object") return true;
+  const { param, value } = entry.required.unless;
+  return params[param] !== value;
+}
+
+/** How many values a byLoop param takes: the slide's list, else one per station. */
+export function loopCount(spec: ParamSpec): number {
+  return Array.isArray(spec.slide) ? spec.slide.length : SIM.lineLength;
+}
+
+export function sameChoice(a: LineChoice, b: LineChoice): boolean {
+  return a.method === b.method && JSON.stringify(sortedParams(a.params)) === JSON.stringify(sortedParams(b.params));
+}
+
+function sortedParams(params: Params): [string, number | number[]][] {
+  return Object.entries(params).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
+}
+
+export function stationRow(shared: Shared): StationSettings {
+  return { successPpm: SIM.successPpm, k: 1, breakdownStartPpm: shared.breakdownPpm, breakdownLengthRounds: shared.breakdownPpm > 0 ? shared.breakdownRounds : 0 };
+}
+
+/** The engine settings for one line. Every line in a comparison gets the same plant and seed. */
+export function simSettings(choice: LineChoice, shared: Shared, seed: number): RunSettings {
+  return {
+    plantVersion: PLANT_VERSION,
+    seed,
+    attempt: 0,
+    replication: 0,
+    stations: Array.from({ length: SIM.lineLength }, () => stationRow(shared)),
+    breakdownWindows: [],
+    orders: { pattern: "random", ratePpm: shared.ordersPpm },
+    releasePacing: "even",
+    lineLength: SIM.lineLength,
+    handOff: "literal",
+    mode: "batch",
+    params: choice.params,
+    planCapacityPpm: SIM.successPpm,
+    planErrorPpm: null,
+  };
+}
+
+/** What the line can finish in a round over the long run, with random breakdowns, by the engine's own formula. */
+export function lineCapacity(shared: Shared): number {
+  return stationCapacity(stationRow(shared));
+}
+
+export function newSeed(): number {
+  return 1 + Math.floor(Math.random() * (MAX_SEED - 1));
+}
+
+/** One finished round, as the screen shows it. */
+export type RoundRecord = {
+  round: number;
+  shipped: number;
+  released: number;
+  /** Jobs on the floor at the end of the round. */
+  floor: number;
+  /** Orders waiting to start at the end of the round. */
+  waiting: number;
+  /** Rounds from start to shipping, summed over the jobs shipped this round. */
+  cycleSum: number;
+  totalShipped: number;
+};
+
+export type HoldStatus = "up" | "goingDown" | "held" | "comingUp";
+
+/** The one holder in this mode: the instructor. */
+export const INSTRUCTOR = 1;
+
+export class SimLine {
+  readonly module: Module;
+  readonly choice: LineChoice;
+  readonly seed: number;
+  settings: RunSettings;
+  state: State;
+  history: RoundRecord[] = [];
+
+  constructor(choice: LineChoice, shared: Shared, seed: number) {
+    this.module = moduleFor(choice.method);
+    this.choice = choice;
+    this.seed = seed;
+    this.settings = simSettings(choice, shared, seed);
+    this.state = createInitialState(this.module, this.settings);
+  }
+
+  /** Rounds played so far. */
+  get rounds(): number {
+    return this.state.round - 1;
+  }
+
+  /**
+   * Orders and breakdowns for the rounds still to come. The engine reads these at each round's
+   * start, so a change takes effect from the next round. The method and its params live in the
+   * state from the first round, so changing those needs a restart.
+   */
+  setShared(shared: Shared): void {
+    this.settings = simSettings(this.choice, shared, this.seed);
+  }
+
+  /** Plays one whole round under the rules. */
+  step(): RoundRecord {
+    const before = this.state;
+    let shipped = 0;
+    let cycleSum = 0;
+    const sink: MetricsSink = {
+      shipped(job, round) {
+        shipped++;
+        cycleSum += round - job.released;
+      },
+      endRound() {},
+    };
+    const after = runRound(before, this.module, plantDraws(this.settings, before.round), this.settings, [], noEmit, sink);
+    this.state = after;
+    const record: RoundRecord = {
+      round: before.round,
+      shipped,
+      released: after.nextJobId - before.nextJobId,
+      floor: floorJobs(after),
+      waiting: after.backlog?.length ?? 0,
+      cycleSum,
+      totalShipped: after.shipped,
+    };
+    this.history.push(record);
+    return record;
+  }
+
+  /**
+   * Takes a machine down or brings it back up, with the engine's hold action. runRound applies its
+   * actions list with this same holdStation once a round's work is done, so a press between rounds
+   * gives the very state it would have given in the last round's list, and it takes effect at the
+   * next round's start. The engine refuses a press that makes no sense, and that refusal is returned.
+   */
+  hold(station: number, down: boolean): string | null {
+    try {
+      this.state = holdStation(this.state, station, down, INSTRUCTOR);
+      return null;
+    } catch (error) {
+      if (error instanceof EngineError) return error.message;
+      throw error;
+    }
+  }
+
+  holdStatus(station: number): HoldStatus {
+    const pending = this.state.pendingHold[station] ?? 0;
+    if (pending > 0) return "goingDown";
+    if (pending === HOLD_RELEASE) return "comingUp";
+    return (this.state.heldBy[station] ?? 0) > 0 ? "held" : "up";
+  }
+
+  /** Down in the round just played, by a breakdown or a hold, as the engine sees it. */
+  wasDown(station: number): boolean {
+    const last = { ...this.state, round: this.state.round - 1 };
+    return this.rounds > 0 && isDown(last, this.settings, station);
+  }
+
+  /** Rounds a random breakdown still runs after the round just played. */
+  breakdownLeft(station: number): number {
+    return Math.max(0, (this.state.downLeft[station] ?? 0) - 1);
+  }
+
+  get floor(): number {
+    return floorJobs(this.state);
+  }
+
+  get waiting(): number {
+    return this.state.backlog?.length ?? 0;
+  }
+
+  /** Free cards in the box new jobs take their card from, or null for a method with no cards. */
+  get freeCards(): number | null {
+    const box = this.module.releaseBox;
+    return box ? (this.state.boxes[box] ?? 0) : null;
+  }
+
+  /** Every card in the line, free or on a job. Null for a method with no cards. */
+  get totalCards(): number | null {
+    if (this.module.releaseBox === null) return null;
+    let total = 0;
+    for (const n of Object.values(this.state.boxes)) total += n;
+    for (const id in this.state.jobs) if (this.state.jobs[id]!.card) total++;
+    return total;
+  }
+
+  /** Jobs shipped a round, over the last few rounds. */
+  shippedRate(window: number = SIM.window): number | null {
+    const recent = this.history.slice(-window);
+    if (recent.length === 0) return null;
+    return recent.reduce((sum, r) => sum + r.shipped, 0) / recent.length;
+  }
+
+  /** Average rounds from start to shipping, for jobs shipped over the last few rounds. */
+  startToFinish(window: number = SIM.window): number | null {
+    const recent = this.history.slice(-window);
+    const count = recent.reduce((sum, r) => sum + r.shipped, 0);
+    if (count === 0) return null;
+    return recent.reduce((sum, r) => sum + r.cycleSum, 0) / count;
+  }
+}
+
+export function floorJobs(state: State): number {
+  return state.nextJobId - 1 - state.shipped;
+}
+
+/** Running averages for a chart: the value at each round over the rounds before it, null where nothing applies. */
+export function runningSeries(history: readonly RoundRecord[], window: number = SIM.window): { shipped: (number | null)[]; floor: number[]; cycle: (number | null)[] } {
+  const shipped: (number | null)[] = [];
+  const cycle: (number | null)[] = [];
+  const floor: number[] = [];
+  let sumShipped = 0;
+  let sumCycle = 0;
+  for (let i = 0; i < history.length; i++) {
+    const r = history[i]!;
+    sumShipped += r.shipped;
+    sumCycle += r.cycleSum;
+    const old = history[i - window];
+    if (old) {
+      sumShipped -= old.shipped;
+      sumCycle -= old.cycleSum;
+    }
+    const n = Math.min(i + 1, window);
+    shipped.push(sumShipped / n);
+    cycle.push(sumShipped > 0 ? sumCycle / sumShipped : null);
+    floor.push(r.floor);
+  }
+  return { shipped, floor, cycle };
+}
+
+// ---------- The plain sentence ----------
+
+function list(stations: number[]): string {
+  if (stations.length === 1) return `Station ${stations[0]}`;
+  return `Stations ${stations.slice(0, -1).join(", ")} and ${stations[stations.length - 1]}`;
+}
+
+const jobsWord = (n: number) => (n === 1 ? "1 job" : `${n} jobs`);
+
+/**
+ * One plain sentence on what the line is doing, read from what the engine did over the last rounds.
+ * Each sentence says only what its condition shows: a filling floor means more jobs went on than
+ * shipped, and orders piling up outside means fewer jobs went on than orders came in.
+ */
+export function describeLine(line: SimLine): string {
+  const n = line.rounds;
+  if (n === 0) return "Press Play and the line runs itself, one round at a time.";
+  const stations = Array.from({ length: SIM.lineLength }, (_, i) => i + 1);
+  const down = stations.filter((k) => line.wasDown(k));
+  if (down.length > 0) {
+    const one = down.length === 1;
+    const it = one ? "it" : "them";
+    const held = down.filter((k) => (line.state.heldBy[k] ?? 0) > 0);
+    const why =
+      held.length === down.length
+        ? down.every((k) => line.holdStatus(k) === "comingUp")
+          ? `${one ? "is" : "are"} down and ${one ? "comes" : "come"} back up next round.`
+          : `${one ? "is" : "are"} down until you bring ${it} back up.`
+        : held.length === 0
+          ? `broke down and ${one ? "is" : "are"} out for a few rounds.`
+          : "are down.";
+    const queued = down.some((k) => (line.state.zones[`inbound.${k}`]?.length ?? 0) > 0);
+    const wait = queued ? ` Jobs wait in front of ${it}.` : "";
+    const after = one && down[0]! < SIM.lineLength ? " The machines after it get no new work from it." : "";
+    return `${list(down)} ${why}${wait}${after}`;
+  }
+  if (n < 15) return "The first jobs are making their way down the line.";
+  const recent = line.history.slice(-SIM.trendWindow);
+  const first = line.history[line.history.length - recent.length - 1];
+  const floorBefore = first?.floor ?? 0;
+  const waitingBefore = first?.waiting ?? 0;
+  const released = recent.reduce((s, r) => s + r.released, 0);
+  const shipped = recent.reduce((s, r) => s + r.shipped, 0);
+  const rise = (by: number) => by >= Math.max(3, 0.08 * recent.length);
+  if (line.freeCards === 0 && line.waiting >= 3) {
+    const boxed = Object.values(line.state.boxes).reduce((s, v) => s + v, 0);
+    return boxed === 0
+      ? `All ${line.totalCards} cards are on jobs, so no new job starts until one ships. The extra orders wait outside the line.`
+      : "No card is free at the start of the line, so no new job starts until one comes back. The extra orders wait outside the line.";
+  }
+  if (rise(line.floor - floorBefore) && released > shipped) {
+    return "The floor keeps filling up because jobs come in faster than the line can ship them.";
+  }
+  if (rise(line.waiting - waitingBefore)) {
+    return "Orders are piling up outside the line, because jobs are let in slower than orders arrive.";
+  }
+  const average = Math.round(recent.reduce((s, r) => s + r.floor, 0) / recent.length);
+  return `The line is keeping up with orders, and the floor holds steady at about ${jobsWord(average)}.`;
+}
+
+// ---------- Plain words for methods and their params ----------
+
+/**
+ * Names and one line on how each method runs. A method added later with no entry here still shows,
+ * under its own id, with its params' own labels, until someone writes its words.
+ */
+const METHOD_WORDS: Record<string, { name: string; how: string }> = {
+  push: { name: "Push", how: "New jobs go onto the floor at a set pace, however full the floor already is." },
+  conwip: { name: "CONWIP", how: "A fixed number of cards. A job needs a card to start and frees it when it ships." },
+};
+
+export function methodName(id: string): string {
+  return METHOD_WORDS[id]?.name ?? id.charAt(0).toUpperCase() + id.slice(1);
+}
+
+export function methodHow(id: string): string | null {
+  return METHOD_WORDS[id]?.how ?? null;
+}
+
+/** The design system's hue, line and marker for a method, by its id. */
+export function methodStyle(id: string): { hue: string; dash: number[]; marker: "triangle" | "square" | "circle" | "triangle-down" } {
+  if (id === "push") return { hue: "push", dash: [], marker: "triangle" };
+  if (id === "conwip") return { hue: "conwip", dash: [8, 6], marker: "square" };
+  if (id.startsWith("kanban")) return { hue: "kanban", dash: [10, 4, 2, 4], marker: "circle" };
+  if (id.startsWith("mrp")) return { hue: "mrp", dash: [2, 4], marker: "triangle-down" };
+  return { hue: "ink", dash: [4, 4], marker: "circle" };
+}
+
+type ParamWords = { label: string; hint?: string; toggle?: boolean; uiMax?: number };
+
+const PARAM_WORDS: Record<string, Record<string, ParamWords>> = {
+  push: {
+    releaseRatePpm: { label: "Release pace", hint: "Jobs go on only while orders are waiting." },
+    onArrival: { label: "Let every order straight onto the floor", hint: "Then the pace doesn't matter.", toggle: true },
+  },
+  conwip: {
+    cards: { label: "Cards", hint: "The floor never holds more jobs than this.", uiMax: 30 },
+  },
+};
+
+/** How a param shows: its label, hint, whether it is an on and off switch, and the slider's range. */
+export function paramWords(method: string, spec: ParamSpec): Required<Omit<ParamWords, "hint">> & { hint: string | null; min: number; max: number; step: number } {
+  const words = PARAM_WORDS[method]?.[spec.id];
+  const toggle = words?.toggle ?? (spec.unit !== "ppm" && spec.min === 0 && spec.max === 1);
+  const cap = spec.unit === "ppm" ? spec.max : Math.min(spec.max, words?.uiMax ?? Math.max(spec.min + 1, 30));
+  return {
+    label: words?.label ?? spec.label,
+    hint: words?.hint ?? null,
+    toggle,
+    uiMax: cap,
+    min: spec.min,
+    max: cap,
+    step: spec.unit === "ppm" ? SIM.ordersStepPpm : 1,
+  };
+}
+
+/** A param's value in words, such as "1.00 jobs a round" or "7 cards". */
+export function valueWords(spec: ParamSpec, value: number): string {
+  if (spec.unit === "ppm") return `${(value / PPM).toFixed(2)} jobs a round`;
+  if (spec.unit === "cards") return value === 1 ? "1 card" : `${value} cards`;
+  return value === 1 ? "1 job" : `${value} jobs`;
+}
+
+/** A short name for a line's setup, such as "Push, pace 1.00" or "CONWIP, 7 cards". */
+export function choiceSummary(choice: LineChoice): string {
+  const module = moduleFor(choice.method);
+  const parts: string[] = [];
+  for (const spec of module.params) {
+    if (!paramInPlay(choice.method, spec.id, choice.params)) continue;
+    const value = choice.params[spec.id];
+    const words = paramWords(choice.method, spec);
+    if (words.toggle) {
+      if (value === 1) parts.push(choice.method === "push" && spec.id === "onArrival" ? "every order straight in" : words.label.toLowerCase());
+      continue;
+    }
+    if (choice.method === "push" && spec.id === "releaseRatePpm" && typeof value === "number") {
+      parts.push(`pace ${(value / PPM).toFixed(2)}`);
+      continue;
+    }
+    if (typeof value === "number") parts.push(spec.unit === "cards" || spec.unit === "jobs" ? valueWords(spec, value) : `${words.label.toLowerCase()} ${valueWords(spec, value)}`);
+    else if (Array.isArray(value)) parts.push(`${words.label.toLowerCase()} ${value.join(", ")}`);
+  }
+  return parts.length ? `${methodName(choice.method)}, ${parts.join(", ")}` : methodName(choice.method);
+}
