@@ -21,6 +21,7 @@ import {
   paramWords,
   runningSeries,
   sameChoice,
+  SentenceKeeper,
   SIM,
   SimLine,
   simMethods,
@@ -35,12 +36,20 @@ describe("the method list", () => {
     expect(simMethods().map((m) => m.id)).toEqual(METHODS.filter((m) => m.supports.batch).map((m) => m.id));
   });
 
-  it("starts each method on the slide's own values", () => {
+  it("starts each method on the slide's own values, except CONWIP's cards, which this plant needs more of", () => {
     for (const m of simMethods()) {
       const params = defaultParams(m);
-      for (const spec of m.params) expect(params[spec.id]).toEqual(spec.slide);
+      for (const spec of m.params) if (!(m.id === "conwip" && spec.id === "cards")) expect(params[spec.id]).toEqual(spec.slide);
     }
-    expect(defaultChoice("conwip").params).toEqual({ cards: 7 });
+    expect(defaultChoice("conwip").params).toEqual({ cards: 12 });
+    // 12 cards keep up with the default orders over a long run, where the slide's 7 do not.
+    const run = (cards: number) => {
+      const line = new SimLine({ method: "conwip", params: { cards } }, DEFAULT_SHARED, 1);
+      for (let i = 0; i < 4000; i++) line.step();
+      return line.waiting;
+    };
+    expect(run(12)).toBeLessThan(15);
+    expect(run(7)).toBeGreaterThan(40);
   });
 
   it("takes push's pace out of play while every order goes straight in, from the catalog", () => {
@@ -54,8 +63,8 @@ describe("the method list", () => {
     expect(choiceSummary({ method: "conwip", params: { cards: 12 } })).toBe("CONWIP, 12 cards");
     expect(choiceSummary({ method: "conwip", params: { cards: 1 } })).toBe("CONWIP, 1 card");
     expect(choiceSummary({ method: "push", params: { releaseRatePpm: PPM, onArrival: 1 } })).toBe("Push, every order straight in");
-    expect(sameChoice({ method: "conwip", params: { cards: 7 } }, defaultChoice("conwip"))).toBe(true);
-    expect(sameChoice({ method: "conwip", params: { cards: 8 } }, defaultChoice("conwip"))).toBe(false);
+    expect(sameChoice({ method: "conwip", params: { cards: 12 } }, defaultChoice("conwip"))).toBe(true);
+    expect(sameChoice({ method: "conwip", params: { cards: 7 } }, defaultChoice("conwip"))).toBe(false);
   });
 
   it("shows a param with no words of its own under its own label and range", () => {
@@ -113,11 +122,11 @@ describe("a line", () => {
     for (let i = 0; i < 1000; i++) line.step();
     // About (0.95 - 0.8) x 1000 = 150 jobs. A wide band, since this is one run's luck.
     expect(line.floor).toBeGreaterThan(80);
-    expect(describeLine(line)).toBe("The floor keeps filling up because jobs come in faster than the line can ship them.");
+    expect(describeLine(line)).toBe("Orders come in at least as fast as the line can finish them, so the floor keeps filling up.");
   });
 
   it("says the orders wait outside when every CONWIP card is on a job", () => {
-    const line = new SimLine(defaultChoice("conwip"), { ordersPpm: 950_000, breakdownPpm: 0, breakdownRounds: 1 }, 11);
+    const line = new SimLine({ method: "conwip", params: { cards: 7 } }, { ordersPpm: 950_000, breakdownPpm: 0, breakdownRounds: 1 }, 11);
     for (let i = 0; i < 400; i++) line.step();
     expect(line.freeCards).toBe(0);
     expect(describeLine(line)).toBe("All 7 cards are on jobs, so no new job starts until one ships. The extra orders wait outside the line.");
@@ -139,11 +148,60 @@ describe("a line", () => {
     for (let i = 0; i < 10; i++) line.step();
     line.setShared({ ...calm, ordersPpm: PPM });
     expect(line.settings.orders.ratePpm).toBe(PPM);
-    expect(line.settings.params).toEqual({ cards: 7 });
+    expect(line.settings.params).toEqual({ cards: 12 });
     const before = line.state.ordersIn;
     line.step();
     // At a rate of 1 an order arrives every round.
     expect(line.state.ordersIn).toBe(before + 1);
+  });
+});
+
+describe("the sentence", () => {
+  it("never says a line with cards is filling its floor, even as it fills to its cap", () => {
+    for (const seed of [1, 2, 3]) {
+      const line = new SimLine(defaultChoice("conwip"), { ...DEFAULT_SHARED, ordersPpm: 700_000 }, seed);
+      for (let i = 0; i < 600; i++) {
+        line.step();
+        expect(describeLine(line)).not.toMatch(/filling/);
+      }
+    }
+  });
+
+  it("holds a trend for a few rounds before it changes, so a little luck never makes it flicker", () => {
+    const line = new SimLine(defaultChoice("push"), { ...DEFAULT_SHARED, ordersPpm: 700_000 }, 1);
+    const keeper = new SentenceKeeper();
+    let changes = 0;
+    let last = "";
+    for (let i = 0; i < 1500; i++) {
+      line.step();
+      const text = keeper.next(line);
+      const kind = text.replace(/\d+/g, "#");
+      if (i > 200 && kind !== last && !/down|broke/.test(text) && !/down|broke/.test(last)) changes++;
+      last = kind;
+    }
+    // A plain reading may flip many times on this run, the kept one only a handful.
+    expect(changes).toBeLessThan(40);
+  });
+
+  it("shows a machine going down at once", () => {
+    const line = new SimLine(defaultChoice("push"), calm, 3);
+    const keeper = new SentenceKeeper();
+    for (let i = 0; i < 100; i++) keeper.next((line.step(), line));
+    line.hold(1, true);
+    line.step();
+    expect(keeper.next(line)).toMatch(/^Station 1 is down until you bring it back up\./);
+  });
+});
+
+describe("order to ship", () => {
+  it("counts the wait outside the line on top of the time on the floor", () => {
+    const line = new SimLine({ method: "conwip", params: { cards: 5 } }, { ordersPpm: 900_000, breakdownPpm: 0, breakdownRounds: 1 }, 2);
+    for (let i = 0; i < 600; i++) line.step();
+    expect(line.orderToShip(600)!).toBeGreaterThan(line.startToFinish(600)! + 50);
+    const push = new SimLine(defaultChoice("push"), calm, 2);
+    for (let i = 0; i < 600; i++) push.step();
+    // Push at a pace of 1 lets every waiting order in at once, so the two match.
+    expect(push.orderToShip(600)).toBeCloseTo(push.startToFinish(600)!, 10);
   });
 });
 
@@ -194,9 +252,9 @@ describe("taking a machine down", () => {
 describe("the running averages", () => {
   it("average shipped and start to finish over the last rounds, with a gap before anything ships", () => {
     const history = [
-      { round: 1, shipped: 0, released: 1, floor: 1, waiting: 0, cycleSum: 0, totalShipped: 0 },
-      { round: 2, shipped: 1, released: 0, floor: 0, waiting: 0, cycleSum: 4, totalShipped: 1 },
-      { round: 3, shipped: 2, released: 2, floor: 2, waiting: 0, cycleSum: 10, totalShipped: 3 },
+      { round: 1, shipped: 0, released: 1, floor: 1, waiting: 0, cycleSum: 0, waitSum: 0, totalShipped: 0 },
+      { round: 2, shipped: 1, released: 0, floor: 0, waiting: 0, cycleSum: 4, waitSum: 4, totalShipped: 1 },
+      { round: 3, shipped: 2, released: 2, floor: 2, waiting: 0, cycleSum: 10, waitSum: 10, totalShipped: 3 },
     ];
     const run = runningSeries(history, 2);
     expect(run.shipped).toEqual([0, 0.5, 1.5]);

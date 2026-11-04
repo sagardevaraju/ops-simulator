@@ -23,9 +23,9 @@ export const SIM = {
   /** The luck a class sees first, so the same demo plays the same way every time. */
   seed: 20_261_104,
   /** Rounds behind each running average on screen. */
-  window: 20,
+  window: 50,
   /** Rounds behind each trend the sentence reads. */
-  trendWindow: 40,
+  trendWindow: 100,
   ordersMinPpm: 300_000,
   ordersMaxPpm: 1_000_000,
   ordersStepPpm: 50_000,
@@ -44,7 +44,8 @@ export const BREAKDOWN_OPTIONS = [
 export type Shared = { ordersPpm: number; breakdownPpm: number; breakdownRounds: number };
 export type LineChoice = { method: string; params: Params };
 
-export const DEFAULT_SHARED: Shared = { ordersPpm: 700_000, breakdownPpm: 20_000, breakdownRounds: 5 };
+/** A normal day: orders at about 83% of what the line can finish, so both methods can keep up. */
+export const DEFAULT_SHARED: Shared = { ordersPpm: 600_000, breakdownPpm: 20_000, breakdownRounds: 5 };
 
 /** Methods that can run a whole line by themselves, in METHODS order. */
 export function simMethods(): readonly Module[] {
@@ -57,10 +58,18 @@ export function moduleFor(id: string): Module {
   return found;
 }
 
-/** A method's starting values: the slide's own, from its params. */
+/**
+ * A method's starting values: the slide's own, from its params, except where this plant needs
+ * another. The slide's 7 CONWIP cards suit its tutorial line at capacity 1. On this plant, with
+ * breakdowns, 7 cards finish only about 0.58 jobs a round, below the default orders, so the
+ * simulation starts at 12, which keeps up.
+ */
 export function defaultParams(module: Module): Params {
   const params: Record<string, number | number[]> = {};
-  for (const spec of module.params) params[spec.id] = Array.isArray(spec.slide) ? spec.slide.slice() : spec.slide;
+  for (const spec of module.params) {
+    const start = PARAM_WORDS[module.id]?.[spec.id]?.start;
+    params[spec.id] = start ?? (Array.isArray(spec.slide) ? spec.slide.slice() : spec.slide);
+  }
   return params;
 }
 
@@ -137,6 +146,8 @@ export type RoundRecord = {
   waiting: number;
   /** Rounds from start to shipping, summed over the jobs shipped this round. */
   cycleSum: number;
+  /** Rounds from the order arriving to shipping, summed over the jobs shipped this round. */
+  waitSum: number;
   totalShipped: number;
 };
 
@@ -180,10 +191,12 @@ export class SimLine {
     const before = this.state;
     let shipped = 0;
     let cycleSum = 0;
+    let waitSum = 0;
     const sink: MetricsSink = {
       shipped(job, round) {
         shipped++;
         cycleSum += round - job.released;
+        waitSum += round - job.arrival;
       },
       endRound() {},
     };
@@ -196,6 +209,7 @@ export class SimLine {
       floor: floorJobs(after),
       waiting: after.backlog?.length ?? 0,
       cycleSum,
+      waitSum,
       totalShipped: after.shipped,
     };
     this.history.push(record);
@@ -266,6 +280,14 @@ export class SimLine {
     return recent.reduce((sum, r) => sum + r.shipped, 0) / recent.length;
   }
 
+  /** Average rounds from the order arriving to shipping, for jobs shipped over the last few rounds. */
+  orderToShip(window: number = SIM.window): number | null {
+    const recent = this.history.slice(-window);
+    const count = recent.reduce((sum, r) => sum + r.shipped, 0);
+    if (count === 0) return null;
+    return recent.reduce((sum, r) => sum + r.waitSum, 0) / count;
+  }
+
   /** Average rounds from start to shipping, for jobs shipped over the last few rounds. */
   startToFinish(window: number = SIM.window): number | null {
     const recent = this.history.slice(-window);
@@ -312,14 +334,28 @@ function list(stations: number[]): string {
 
 const jobsWord = (n: number) => (n === 1 ? "1 job" : `${n} jobs`);
 
+export type ReadingKind = "start" | "down" | "early" | "capped" | "filling" | "piling" | "steady";
+export type Reading = { kind: ReadingKind; text: string };
+
+/** Readings that follow a trend, so a little luck can flip them. The others follow an event. */
+const TREND_KINDS: readonly ReadingKind[] = ["filling", "piling", "steady"];
+
+/** Whether orders come in at least as fast as the slowest machine can finish them, by the engine's own formula. */
+export function ordersAtCapacity(line: SimLine): boolean {
+  const capacity = Math.min(...line.settings.stations.map(stationCapacity));
+  return line.settings.orders.ratePpm / PPM >= capacity;
+}
+
 /**
- * One plain sentence on what the line is doing, read from what the engine did over the last rounds.
- * Each sentence says only what its condition shows: a filling floor means more jobs went on than
- * shipped, and orders piling up outside means fewer jobs went on than orders came in.
+ * One plain sentence on what the line is doing, read from what the engine did. Each sentence says
+ * only what its condition shows. A line with no cards fills its floor for sure once orders come in
+ * at least as fast as it can finish them. Otherwise "filling" only says more jobs went on than
+ * shipped over the last 100 rounds, and orders piling up outside only says fewer went on than came
+ * in. A line with cards is never said to fill its floor, since its cards cap it.
  */
-export function describeLine(line: SimLine): string {
+export function readLine(line: SimLine): Reading {
   const n = line.rounds;
-  if (n === 0) return "Press Play and the line runs itself, one round at a time.";
+  if (n === 0) return { kind: "start", text: "Press Play and the line runs itself, one round at a time." };
   const stations = Array.from({ length: SIM.lineLength }, (_, i) => i + 1);
   const down = stations.filter((k) => line.wasDown(k));
   if (down.length > 0) {
@@ -337,30 +373,81 @@ export function describeLine(line: SimLine): string {
     const queued = down.some((k) => (line.state.zones[`inbound.${k}`]?.length ?? 0) > 0);
     const wait = queued ? ` Jobs wait in front of ${it}.` : "";
     const after = one && down[0]! < SIM.lineLength ? " The machines after it get no new work from it." : "";
-    return `${list(down)} ${why}${wait}${after}`;
+    return { kind: "down", text: `${list(down)} ${why}${wait}${after}` };
   }
-  if (n < 15) return "The first jobs are making their way down the line.";
+  if (n < 15) return { kind: "early", text: "The first jobs are making their way down the line." };
+  const capped = line.totalCards !== null;
+  if (capped && line.freeCards === 0 && line.waiting >= 3) {
+    const boxed = Object.values(line.state.boxes).reduce((s, v) => s + v, 0);
+    return {
+      kind: "capped",
+      text:
+        boxed === 0
+          ? `All ${line.totalCards} cards are on jobs, so no new job starts until one ships. The extra orders wait outside the line.`
+          : "No card is free at the start of the line, so no new job starts until one comes back. The extra orders wait outside the line.",
+    };
+  }
   const recent = line.history.slice(-SIM.trendWindow);
   const first = line.history[line.history.length - recent.length - 1];
   const floorBefore = first?.floor ?? 0;
   const waitingBefore = first?.waiting ?? 0;
   const released = recent.reduce((s, r) => s + r.released, 0);
   const shipped = recent.reduce((s, r) => s + r.shipped, 0);
-  const rise = (by: number) => by >= Math.max(3, 0.08 * recent.length);
-  if (line.freeCards === 0 && line.waiting >= 3) {
-    const boxed = Object.values(line.state.boxes).reduce((s, v) => s + v, 0);
-    return boxed === 0
-      ? `All ${line.totalCards} cards are on jobs, so no new job starts until one ships. The extra orders wait outside the line.`
-      : "No card is free at the start of the line, so no new job starts until one comes back. The extra orders wait outside the line.";
+  const rise = (by: number) => by >= Math.max(5, 0.05 * recent.length);
+  if (!capped && ordersAtCapacity(line)) {
+    return { kind: "filling", text: "Orders come in at least as fast as the line can finish them, so the floor keeps filling up." };
   }
-  if (rise(line.floor - floorBefore) && released > shipped) {
-    return "The floor keeps filling up because jobs come in faster than the line can ship them.";
+  if (!capped && rise(line.floor - floorBefore) && released > shipped) {
+    return { kind: "filling", text: "The floor keeps filling up, because more jobs went on than the line shipped lately." };
   }
   if (rise(line.waiting - waitingBefore)) {
-    return "Orders are piling up outside the line, because jobs are let in slower than orders arrive.";
+    return { kind: "piling", text: "Orders are piling up outside the line, because jobs are let in slower than orders arrive." };
   }
   const average = Math.round(recent.reduce((s, r) => s + r.floor, 0) / recent.length);
-  return `The line is keeping up with orders, and the floor holds steady at about ${jobsWord(average)}.`;
+  return { kind: "steady", text: `The line is keeping up with orders, and the floor holds steady at about ${jobsWord(average)}.` };
+}
+
+export function describeLine(line: SimLine): string {
+  return readLine(line).text;
+}
+
+/**
+ * Keeps the sentence steady on screen. An event, such as a machine going down, shows at once. A
+ * change from one trend to another shows only once the new trend has held for a few rounds, so a
+ * little luck never makes the sentence flicker.
+ */
+export class SentenceKeeper {
+  private shown: Reading | null = null;
+  private candidate: ReadingKind | null = null;
+  private held = 0;
+  private round = -1;
+  static readonly HOLD_ROUNDS = 10;
+
+  /** Call as often as the screen redraws. Only a new round counts toward a change of trend. */
+  next(line: SimLine): string {
+    const fresh = line.rounds !== this.round;
+    this.round = line.rounds;
+    const now = readLine(line);
+    const shown = this.shown;
+    if (!shown || shown.kind === now.kind || !TREND_KINDS.includes(now.kind) || !TREND_KINDS.includes(shown.kind)) {
+      this.shown = now;
+      this.candidate = null;
+      this.held = 0;
+      return now.text;
+    }
+    if (this.candidate === now.kind) {
+      if (fresh) this.held++;
+    } else {
+      this.candidate = now.kind;
+      this.held = 1;
+    }
+    if (this.held >= SentenceKeeper.HOLD_ROUNDS) {
+      this.shown = now;
+      this.candidate = null;
+      this.held = 0;
+    }
+    return this.shown!.text;
+  }
 }
 
 // ---------- Plain words for methods and their params ----------
@@ -391,7 +478,7 @@ export function methodStyle(id: string): { hue: string; dash: number[]; marker: 
   return { hue: "ink", dash: [4, 4], marker: "circle" };
 }
 
-type ParamWords = { label: string; hint?: string; toggle?: boolean; uiMax?: number };
+type ParamWords = { label: string; hint?: string; toggle?: boolean; uiMax?: number; start?: number };
 
 const PARAM_WORDS: Record<string, Record<string, ParamWords>> = {
   push: {
@@ -399,12 +486,12 @@ const PARAM_WORDS: Record<string, Record<string, ParamWords>> = {
     onArrival: { label: "Let every order straight onto the floor", hint: "Then the pace doesn't matter.", toggle: true },
   },
   conwip: {
-    cards: { label: "Cards", hint: "The floor never holds more jobs than this.", uiMax: 30 },
+    cards: { label: "Cards", hint: "The floor never holds more jobs than this. Too few cards and the line runs short of work.", uiMax: 30, start: 12 },
   },
 };
 
 /** How a param shows: its label, hint, whether it is an on and off switch, and the slider's range. */
-export function paramWords(method: string, spec: ParamSpec): Required<Omit<ParamWords, "hint">> & { hint: string | null; min: number; max: number; step: number } {
+export function paramWords(method: string, spec: ParamSpec): { label: string; hint: string | null; toggle: boolean; min: number; max: number; step: number } {
   const words = PARAM_WORDS[method]?.[spec.id];
   const toggle = words?.toggle ?? (spec.unit !== "ppm" && spec.min === 0 && spec.max === 1);
   const cap = spec.unit === "ppm" ? spec.max : Math.min(spec.max, words?.uiMax ?? Math.max(spec.min + 1, 30));
@@ -412,7 +499,6 @@ export function paramWords(method: string, spec: ParamSpec): Required<Omit<Param
     label: words?.label ?? spec.label,
     hint: words?.hint ?? null,
     toggle,
-    uiMax: cap,
     min: spec.min,
     max: cap,
     step: spec.unit === "ppm" ? SIM.ordersStepPpm : 1,
