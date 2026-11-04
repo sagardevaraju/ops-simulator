@@ -53,7 +53,7 @@ function intervalText(interval: Interval, digits: number, sign = false): string 
   const lo = f(interval.lo, digits);
   const hi = f(interval.hi, digits);
   // An interval narrower than the last digit shown would read "0.400 to 0.400", so say how narrow it is.
-  if (lo === hi) return `interval under \u00b1${(0.5 * 10 ** -digits).toFixed(digits + 1)}`;
+  if (lo === hi) return `interval under \u00b1${(10 ** -digits).toFixed(digits)}`;
   return `${lo} to ${hi}`;
 }
 

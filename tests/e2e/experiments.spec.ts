@@ -28,7 +28,7 @@ for (const width of WIDTHS) {
       // Empty state before a run.
       await expect(page.getByRole("heading", { name: "No results for this choice yet" })).toBeVisible();
       await expectNoOverlap(page);
-      if (width === 1440 && theme === "light") await shoot(page, "experiments-empty-1440-light", info);
+      if (width === 1440 && theme === "dark") await shoot(page, "experiments-empty-1440-dark", info);
 
       const seconds = await runAndWait(page);
       await expect(page.locator("#results-h")).toBeFocused();
@@ -47,7 +47,7 @@ for (const width of WIDTHS) {
 }
 
 test("the loading state shows progress, and cancel stops the run", async ({ page }, info) => {
-  await open(page, "#/experiments/E2b", 1440, "light");
+  await open(page, "#/experiments/E2b", 1440, "dark");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   const status = page.getByRole("status");
   await expect(status).toContainText("Running E2b");
@@ -55,11 +55,11 @@ test("the loading state shows progress, and cancel stops the run", async ({ page
   await expect(page.getByRole("radio", { name: "None" })).toBeDisabled();
   await page.waitForTimeout(1500);
   await expectNoOverlap(page);
-  await shoot(page, "experiments-running-1440-light", info);
+  await shoot(page, "experiments-running-1440-dark", info);
   await page.getByRole("button", { name: "Cancel run" }).click();
   await expect(page.getByRole("heading", { name: "Run cancelled" })).toBeVisible();
   await expect(page.getByRole("radio", { name: "None" })).toBeEnabled();
-  await shoot(page, "experiments-cancelled-1440-light", info);
+  await shoot(page, "experiments-cancelled-1440-dark", info);
 });
 
 test("the guard rail setting states the lesson as its recorded test found it", async ({ page }, info) => {
@@ -76,37 +76,35 @@ test("the guard rail setting states the lesson as its recorded test found it", a
 });
 
 test("instructors reach the experiments from the footer", async ({ page }) => {
-  await open(page, "#/", 1440, "light");
+  await open(page, "#/", 1440, "dark");
   await page.getByRole("link", { name: "For instructors" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("When does push equal pull?");
 });
 
 test("RT5 has no sweep axis, so its summary counts one point and never a fraction", async ({ page }) => {
-  await open(page, "#/experiments/E2a.rt5", 1440, "light");
+  await open(page, "#/experiments/E2a.rt5", 1440, "dark");
   await expect(page.locator(".run-summary")).toContainText("5 cells, 5 settings at one point");
   await expectHouseWords(page);
 });
 
 test("an unknown setting shows a failure plate", async ({ page }, info) => {
-  await open(page, "#/experiments/E9", 1280, "light");
+  await open(page, "#/experiments/E9", 1280, "dark");
   await expect(page.getByRole("alert")).toContainText("There is no setting called E9");
   await expectNoOverflow(page);
-  await shoot(page, "experiments-unknown-1280-light", info);
+  await shoot(page, "experiments-unknown-1280-dark", info);
 });
 
-test("charts redraw in the other theme and survive forced colors", async ({ page }, info) => {
-  await open(page, "#/experiments/E3", 1440, "light");
+test("charts survive forced colors", async ({ page }, info) => {
+  await open(page, "#/experiments/E3", 1440, "dark");
   await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
   await runAndWait(page);
-  await expect(page.locator(".chart canvas")).toHaveCount(3);
-  await page.getByRole("radio", { name: "Night" }).check();
   await expect(page.locator(".chart canvas")).toHaveCount(3);
   expect(pageErrors(page)).toEqual([]);
   await shoot(page, "experiments-e3-forced-colors-1440", info);
 });
 
 test("reduced motion stops the gear and the skeleton shimmer", async ({ page }) => {
-  await open(page, "#/experiments/E2b", 1280, "light");
+  await open(page, "#/experiments/E2b", 1280, "dark");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect(page.locator(".loading-note .gear")).toBeVisible();

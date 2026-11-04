@@ -17,56 +17,18 @@ const root = document.documentElement;
 
 // ---------- Theme ----------
 
-type Theme = "system" | "light" | "dark";
-const THEME_KEY = "ops-sim-theme";
-
-function savedTheme(): Theme {
-  try {
-    const value = localStorage.getItem(THEME_KEY);
-    return value === "light" || value === "dark" ? value : "system";
-  } catch {
-    return "system";
-  }
-}
-
-function applyTheme(theme: Theme): void {
-  if (theme === "system") delete root.dataset.theme;
-  else root.dataset.theme = theme;
-  try {
-    if (theme === "system") localStorage.removeItem(THEME_KEY);
-    else localStorage.setItem(THEME_KEY, theme);
-  } catch {
-    // Storage can be blocked. The choice then lasts for this page only.
-  }
-  window.dispatchEvent(new Event("themechange"));
-}
-
-// A change of system theme redraws the charts too, since uPlot paints on canvas.
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-  if (!root.dataset.theme) window.dispatchEvent(new Event("themechange"));
-});
-
-function themeControl(): HTMLElement {
-  const current = savedTheme();
-  const options: [Theme, string][] = [
-    ["system", "System"],
-    ["light", "Day"],
-    ["dark", "Night"],
-  ];
-  return h(
-    "div",
-    { class: "seg seg-sm", role: "radiogroup", "aria-label": "Theme" },
-    options.map(([value, label]) =>
-      h("label", {}, h("input", { type: "radio", name: "theme", value, checked: value === current, onchange: () => applyTheme(value) }), label),
-    ),
-  );
-}
+// The site is dark only, by Sagar's decision of 2026-11-03: the night tokens always apply, and there
+// is no theme switch and no saved choice.
+root.dataset.theme = "dark";
 
 // ---------- Shell ----------
 
 // Players see one way in. The experiments are for instructors, behind a quiet footer link, and the
 // correctness checks sit on a route nothing links to.
-const NAV: { id: Screen["nav"]; href: string; label: string }[] = [{ id: "play", href: "#/play", label: "Play" }];
+const NAV: { id: Screen["nav"]; href: string; label: string }[] = [
+  { id: "play", href: "#/play", label: "Learn the line" },
+  { id: "decide", href: "#/decide", label: "Plan a shift" },
+];
 
 const navLinks = NAV.map((item) => h("a", { href: item.href, "data-nav": item.id ?? "" }, item.label));
 const main = h("main", { id: "main", class: "shell" });
@@ -87,7 +49,6 @@ function shell(): void {
           { class: "app-header-inner" },
           h("a", { class: "brand", href: "#/" }, h("span", { class: "brand-mark", "aria-hidden": "true" }), h("span", {}, "Push and Pull", h("span", { class: "brand-sub" }, " Production Control Simulator"))),
           h("nav", { class: "app-nav", "aria-label": "Screens" }, navLinks),
-          themeControl(),
         ),
       ),
       main,

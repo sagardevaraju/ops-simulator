@@ -7,10 +7,10 @@ for (const width of WIDTHS) {
       await open(page, "#/", width, theme);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a small factory line and see how many jobs you can ship.");
       await expect(page.locator("h1")).toHaveCount(1);
-      await expect(page.getByRole("link", { name: "Start playing" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Start playing" })).toHaveAttribute("href", "#/play");
       await expect(page.locator(".home-floor svg")).toBeVisible();
       // Players see one way in. The instructors' screen is a quiet footer link, and the checks are not linked at all.
-      await expect(page.getByRole("navigation", { name: "Screens" }).getByRole("link")).toHaveText(["Play"]);
+      await expect(page.getByRole("navigation", { name: "Screens" }).getByRole("link")).toHaveText(["Learn the line", "Plan a shift"]);
       await expect(page.getByRole("link", { name: "For instructors" })).toHaveAttribute("href", "#/experiments");
       await expect(page.locator('a[href*="checks"]')).toHaveCount(0);
       await expectPlainWords(page);
@@ -23,19 +23,17 @@ for (const width of WIDTHS) {
   }
 }
 
-test("the theme switch sets the night shift and remembers it", async ({ page }) => {
-  await open(page, "#/", 1440, "light");
-  await page.getByRole("radio", { name: "Night" }).check();
+test("the site is always dark, with no theme switch", async ({ page }) => {
+  await open(page, "#/", 1440, "dark");
+  await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(background).toBe("rgb(17, 24, 32)");
-  await page.reload();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.getByRole("radio", { name: "Night" })).toBeChecked();
+  await expect(page.getByRole("radiogroup", { name: "Theme" })).toHaveCount(0);
 });
 
 test("keyboard: the skip link comes first and moves focus to the heading", async ({ page }) => {
-  await open(page, "#/", 1440, "light");
+  await open(page, "#/", 1440, "dark");
   await page.keyboard.press("Tab");
   const skip = page.getByRole("link", { name: "Skip to content" });
   await expect(skip).toBeFocused();
@@ -45,15 +43,15 @@ test("keyboard: the skip link comes first and moves focus to the heading", async
 });
 
 test("an unknown route shows a failure plate with a way on", async ({ page }, info) => {
-  await open(page, "#/no-such-screen", 1440, "light");
+  await open(page, "#/no-such-screen", 1440, "dark");
   await expect(page.getByRole("alert")).toContainText("We couldn't find /no-such-screen");
   await expect(page.getByRole("link", { name: "Go to the start" })).toBeVisible();
   await expectNoOverflow(page);
-  await shoot(page, "not-found-1440-light", info);
+  await shoot(page, "not-found-1440-dark", info);
 });
 
 test("the old checks route is gone, and the checks live on an unlinked route", async ({ page }) => {
-  await open(page, "#/checks", 1440, "light");
+  await open(page, "#/checks", 1440, "dark");
   await expect(page.getByRole("alert")).toContainText("We couldn't find");
   await page.goto("/#/_checks");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Correctness checks");

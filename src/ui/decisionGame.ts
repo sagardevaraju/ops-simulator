@@ -197,7 +197,7 @@ const baselineName = (lever: Lever) => (lever.kind === "pace" ? "A pace at the p
 export function decisionGameScreen(): Screen {
   if (!game) game = newGame();
   const g = game;
-  const host = h("div", { class: "game-step" });
+  const host = h("div", { class: "decide-step" });
   let controller: AbortController | null = null;
   let leaving = false;
 
@@ -225,7 +225,7 @@ export function decisionGameScreen(): Screen {
     host.replaceChildren(
       h(
         "section",
-        { class: "plate stack game-running", "aria-labelledby": "running-h" },
+        { class: "plate stack decide-running", "aria-labelledby": "running-h" },
         h("h1", { id: "running-h", tabindex: "-1", class: "step-title" }, "Running the line"),
         h("div", { class: "loading-note", role: "status" }, gear(), status),
         bar,
@@ -375,8 +375,19 @@ export function decisionGameScreen(): Screen {
       floorHint.textContent = d.kind === "cards" ? `With ${d.cards} cards it can't be more than ${d.cards}.` : "";
       floor.max = d.kind === "cards" ? String(d.cards) : "500";
     };
-    shipped.addEventListener("input", () => (d.shipped = shipped.value));
-    floor.addEventListener("input", () => (d.floor = floor.value));
+    // A fixed field stops reading as an error at once, so a stale message never sits beside a good answer.
+    const clear = (input: HTMLInputElement) => {
+      input.removeAttribute("aria-invalid");
+      errors.textContent = "";
+    };
+    shipped.addEventListener("input", () => {
+      d.shipped = shipped.value;
+      clear(shipped);
+    });
+    floor.addEventListener("input", () => {
+      d.floor = floor.value;
+      clear(floor);
+    });
     const settle = (value: "yes" | "no", label: string) => {
       const input = h("input", { type: "radio", name: "settles", value, checked: d.settles === value });
       input.addEventListener("change", () => {
@@ -613,12 +624,12 @@ export function decisionGameScreen(): Screen {
 
   const stepHost = h("div", { class: "stepper-host" });
   const triesHost = h("div", { class: "tries-host" });
-  const root = h("div", { class: "game" }, stepHost, h("div", { class: "game-layout" }, host, triesHost));
+  const root = h("div", { class: "decide" }, stepHost, h("div", { class: "decide-layout" }, host, triesHost));
   paint();
 
   return {
-    title: "Play",
-    nav: "play",
+    title: "Plan a shift",
+    nav: "decide",
     root,
     destroy() {
       leaving = true;

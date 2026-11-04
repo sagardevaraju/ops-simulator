@@ -1,18 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="A teaching simulator of push and pull production control: what a wrong release rate costs against a wrong card cap." />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
     <title>Push and Pull Production Control Simulator</title>
-    <script>
-      // Apply a saved theme before the first paint, so a night theme never flashes white.
-      try {
-        var t = localStorage.getItem("ops-sim-theme");
-        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-      } catch (e) {}
-    </script>
   </head>
   <body>
     <div id="app">

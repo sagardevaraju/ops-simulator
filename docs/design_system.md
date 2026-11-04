@@ -247,6 +247,10 @@ The 3D board follows these, and the static drawing in the showcase is the refere
 
 Any model pack or icon added later gets a row here before it is used.
 
+## Dark only, set by Sagar on 2026-11-03
+
+The site always uses the night tokens. `src/entries/main.ts` sets `data-theme="dark"` at startup, `index.html` carries it before the first paint, there is no theme switch in the header or in hand play, and no choice is saved. The 3D stage always uses its night palette. The light tokens stay in `styles.css` and the showcase, unused by the site, until Sagar brings the day theme back.
+
 ## Added with the first screens
 
 *   **Legend toggles.** On the experiment screen each legend entry is a checkbox that shows or hides its series. Its checked state is ink, not signal, so the yellow stays for the one primary action. Variants of one method differ by marker fill (filled or hollow) and dash, as well as by name: release on arrival is dotted with a downward triangle, a cap rescaled by the error is a short dash.

@@ -7,7 +7,8 @@ import { expect, type Page, type TestInfo } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 export const WIDTHS = [1440, 1280] as const;
-export const THEMES = ["light", "dark"] as const;
+// The site is dark only, so every screen is checked in the night palette.
+export const THEMES = ["dark"] as const;
 export type Theme = (typeof THEMES)[number];
 
 const SHOTS = fileURLToPath(new URL("../../docs/design_screens/", import.meta.url));
@@ -84,8 +85,17 @@ export async function expectHouseWords(page: Page): Promise<void> {
   }
   expect(text, "a value printed as NaN or undefined").not.toMatch(/\b(nan|undefined|infinity)\b/);
   // A raw float, such as 1.6666666666666667, anywhere in the page, shown or behind a disclosure.
-  const all = (await page.locator("body").textContent()) ?? "";
-  expect(all.match(/\d\.\d{5,}/g) ?? [], "a number with more than 4 decimal places").toEqual([]);
+  // Each text node on its own, so two neighbouring cells never run together into one number.
+  const long = await page.evaluate(() => {
+    const found: string[] = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const match = walk.currentNode.textContent?.match(/\d\.\d{5,}/g);
+      if (match) found.push(...match);
+    }
+    return found;
+  });
+  expect(long, "a number with more than 4 decimal places").toEqual([]);
   expect(text, "an en or em dash in the page text").not.toMatch(/[\u2013\u2014]/);
 }
 

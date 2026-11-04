@@ -28,12 +28,12 @@ for (const width of WIDTHS) {
 
 test("the longer checks run in the background, can be cancelled, and then all pass", async ({ page }, info) => {
   test.setTimeout(900_000);
-  await open(page, "#/_checks", 1440, "light");
+  await open(page, "#/_checks", 1440, "dark");
   await expect(page.locator(".tier-result").first()).toHaveText("All 8 passed", { timeout: 60_000 });
   await page.getByRole("button", { name: "Run the 3 longer checks" }).click();
   await expect(page.getByRole("button", { name: "Cancel the longer checks" })).toBeVisible();
   await expect(page.locator('[data-check="best-case"] .status')).toHaveText("Running");
-  await shoot(page, "checks-running-1440-light", info);
+  await shoot(page, "checks-running-1440-dark", info);
   await page.getByRole("button", { name: "Cancel the longer checks" }).click();
   await expect(page.getByText("Cancelled. Checks that finished before you cancelled keep their results.")).toBeVisible();
 
@@ -42,5 +42,5 @@ test("the longer checks run in the background, can be cancelled, and then all pa
   await expect(page.locator(".tier-result").nth(1)).toHaveText("All 3 passed", { timeout: 840_000 });
   console.log(`The 3 longer checks: ${((Date.now() - started) / 1000).toFixed(0)} s in ${info.project.name}`);
   await expectNoOverflow(page);
-  await shoot(page, "checks-all-passed-1440-light", info);
+  await shoot(page, "checks-all-passed-1440-dark", info);
 });

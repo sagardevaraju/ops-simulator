@@ -69,11 +69,9 @@ export type StageOptions = {
   onShippedShown?(shipped: number, arrived: boolean): void;
 };
 
+/** The site is dark only, so the stage always uses the night palette. */
 function themeNow(): "day" | "night" {
-  const forced = document.documentElement.dataset.theme;
-  if (forced === "dark") return "night";
-  if (forced === "light") return "day";
-  return matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day";
+  return "night";
 }
 
 /** Whether this browser can draw the 3D board at all. */

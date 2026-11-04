@@ -127,6 +127,9 @@ type TierState = { kind: "idle" } | { kind: "running"; done: number; started: nu
 
 const SLOW_TIME = "about 4 minutes on a busy machine, most of it the course check";
 
+/** Shows a long decimal from a check to 4 places, so no raw float reaches the page. The check itself compares the full value. */
+const tidy = (text: string) => text.replace(/-?\d+\.\d{5,}/g, (m) => Number(m).toFixed(4));
+
 function casesTable(check: Check, cases: readonly CaseResult[]): HTMLElement {
   const unchecked = check.checkedBySagar === false;
   return h(
@@ -145,8 +148,8 @@ function casesTable(check: Check, cases: readonly CaseResult[]): HTMLElement {
             "tr",
             { class: c.pass ? null : "is-failing" },
             h("td", {}, h("span", { class: "case-name" }, c.name), unchecked && check.group === "Hand traces" && !c.name.startsWith("no trace") ? h("span", { class: "interval" }, tag("exploratory", "not yet checked by Sagar")) : null),
-            h("td", { class: "mono-ish" }, c.expected),
-            h("td", { class: "mono-ish" }, c.actual),
+            h("td", { class: "mono-ish" }, tidy(c.expected)),
+            h("td", { class: "mono-ish" }, tidy(c.actual)),
             h("td", {}, c.counted === false ? h("span", { class: "tag" }, "shown, not counted") : c.pass ? h("span", { class: "andon andon-run" }, "Pass") : h("span", { class: "andon andon-down" }, "Fail")),
           ),
         ),

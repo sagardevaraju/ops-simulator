@@ -14,7 +14,6 @@ import { handPlayFlatScreen } from "./handPlayFlat";
 import type { Screen } from "./screen";
 
 const ROUNDS = 8;
-const THEME_KEY = "ops-sim-theme";
 
 type Step = { kind: StepKind; label: string; needed: boolean; done: boolean; blocked?: boolean; wrong?: boolean };
 
@@ -41,28 +40,6 @@ function viewOf(session: HandSession): BoardView {
   const status: BoardView["status"] = {};
   for (const k of [1, 2, 3]) status[k] = session.isDown(k) ? "down" : (s.zones[`machine.${k}`]?.length ?? 0) > 0 ? "working" : "idle";
   return { zones, freeCards: session.freeCards, totalCards: session.totalCards, shipped: s.shipped, active: session.round > ROUNDS ? null : session.active, status };
-}
-
-function savedTheme(): "system" | "light" | "dark" {
-  try {
-    const t = localStorage.getItem(THEME_KEY);
-    return t === "light" || t === "dark" ? t : "system";
-  } catch {
-    return "system";
-  }
-}
-
-function applyTheme(theme: "system" | "light" | "dark"): void {
-  const root = document.documentElement;
-  if (theme === "system") delete root.dataset.theme;
-  else root.dataset.theme = theme;
-  try {
-    if (theme === "system") localStorage.removeItem(THEME_KEY);
-    else localStorage.setItem(THEME_KEY, theme);
-  } catch {
-    // Storage can be blocked. The choice then lasts for this page only.
-  }
-  window.dispatchEvent(new Event("themechange"));
 }
 
 export function handPlayScreen(): Screen {
@@ -153,9 +130,6 @@ function gameScreen(): Screen {
       h("div", { class: "overlay-actions" }, h("button", { class: "game-btn is-primary", type: "button", "data-start": "", onclick: () => begin() }, "Start the shift")),
     ),
   );
-  const themeButtons = (["light", "dark", "system"] as const).map((t) =>
-    h("button", { type: "button", "aria-pressed": String(savedTheme() === t), onclick: () => setTheme(t) }, t === "light" ? "Day" : t === "dark" ? "Night" : "System"),
-  );
   const pause = h(
     "div",
     { class: "overlay", "data-overlay": "pause", hidden: true },
@@ -164,8 +138,6 @@ function gameScreen(): Screen {
       { class: "overlay-card", role: "dialog", "aria-modal": "true", "aria-labelledby": "pause-h" },
       h("h2", { id: "pause-h" }, "Paused"),
       h("p", {}, "Your line waits right where you left it."),
-      h("span", { class: "hud-eyebrow" }, "Lighting"),
-      h("div", { class: "theme-seg", role: "group", "aria-label": "Lighting" }, themeButtons),
       h(
         "div",
         { class: "overlay-actions" },
@@ -188,9 +160,10 @@ function gameScreen(): Screen {
       h(
         "div",
         { class: "overlay-actions" },
-        h("button", { class: "game-btn is-primary", type: "button", onclick: () => restart() }, "Play it again"),
+        // The level leads on to the decision game, so the two read as one game.
+        h("a", { class: "game-btn is-primary", href: "#/decide" }, "Next: plan a real shift"),
+        h("button", { class: "game-btn", type: "button", onclick: () => restart() }, "Play it again"),
         h("button", { class: "game-btn", type: "button", onclick: () => (ending.hidden = true) }, "Look at the line"),
-        h("a", { class: "game-btn", href: "#/" }, "Back to the start"),
       ),
     ),
   );
@@ -650,11 +623,6 @@ function gameScreen(): Screen {
     draw(false);
   }
 
-  function setTheme(theme: "system" | "light" | "dark"): void {
-    applyTheme(theme);
-    themeButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(["light", "dark", "system"][i] === theme)));
-  }
-
   /** What a move did, said once in the toast above the dock, so the coach stays short. */
   function notify(text: string): void {
     toast.replaceChildren(text);
@@ -690,21 +658,18 @@ function gameScreen(): Screen {
   const onFit = () => placeLabels();
   window.addEventListener("keydown", onKey);
   window.addEventListener("themechange", onTheme);
-  const media = matchMedia("(prefers-color-scheme: dark)");
-  media.addEventListener("change", onTheme);
   stageEl.addEventListener("stagefit", onFit);
   window.addEventListener("resize", onFit);
 
   draw(false);
   return {
     title: "Hand play",
-    nav: null,
+    nav: "play",
     root,
     destroy() {
       alive = false;
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("themechange", onTheme);
-      media.removeEventListener("change", onTheme);
       window.removeEventListener("resize", onFit);
       window.clearTimeout(toastTimer);
       stage.destroy();

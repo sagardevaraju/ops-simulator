@@ -24,7 +24,7 @@ Sagar set this on 2026-10-31. The product must look polished and well made, neve
 *   **Credible to practitioners:** plain, exact operations language, with units on every number and intervals where results are uncertain. Each claim is labelled by its evidence, so an expert finds nothing overstated.
 *   **Readable by hiring managers:** a README that shows the product and explains the model and how it was checked, a clean history, tidy structure, and no stray drafts or scratch files in the repository.
 *   **Works everywhere it's shown:** keyboard use and screen readers work, the layout holds at phone width, and motion respects reduced motion settings.
-*   **Desktop first, set by Sagar on 2026-11-03:** the first priority is desktop browsers on PC and Mac. Screens are built and tested at 1440 and 1280 pixels wide in both themes. Phone and device checks are set aside until Sagar brings them back. The phone rules already in the design system stay in place.
+*   **Desktop first, set by Sagar on 2026-11-03:** the first priority is desktop browsers on PC and Mac. Screens are built and tested at 1440 and 1280 pixels wide, in the dark theme only, which Sagar set the same day. Phone and device checks are set aside until Sagar brings them back. The phone rules already in the design system stay in place.
 
 ## Not part of this plan
 

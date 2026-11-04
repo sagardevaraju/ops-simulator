@@ -313,7 +313,8 @@ export function experimentsScreen(id: string | undefined): Screen {
 
   const updateSummary = () => {
     const cells = cellsNow();
-    const levers = leverOrder(cells).length;
+    // With no sweep axis every cell is its own setting, as RT5's three rates share one label.
+    const levers = layout.axis ? leverOrder(cells).length : cells.length;
     // Points come from the axis itself, so a setting with no sweep axis never reads as 1.67 points.
     const axis = layout.axis;
     const points = axis ? new Set(cells.map((c) => axis.toX(c))).size : 1;

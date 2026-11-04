@@ -70,7 +70,7 @@ async function expectCleanLayout(page: Page): Promise<void> {
 }
 
 test("the intro explains CONWIP in one sentence and starts the shift", async ({ page }) => {
-  await open(page, "#/play", 1440, "light");
+  await open(page, "#/play", 1440, "dark");
   const intro = page.locator('[data-overlay="intro"]');
   await expect(intro).toBeVisible();
   await expect(intro).toContainText("every job on the floor carries one of 7 cards, so a new job comes in only when a job ships and frees up its card.");
@@ -80,7 +80,7 @@ test("the intro explains CONWIP in one sentence and starts the shift", async ({ 
 });
 
 test("eight rounds played by hand ship 1, 2, 3, 3, 4, 5, 6, 7, as the course table says", async ({ page }) => {
-  await open(page, "#/play", 1440, "light");
+  await open(page, "#/play", 1440, "dark");
   await start(page);
   await playRounds(page, 8);
   const ending = page.locator('[data-overlay="end"]');
@@ -93,7 +93,7 @@ test("eight rounds played by hand ship 1, 2, 3, 3, 4, 5, 6, 7, as the course tab
 });
 
 test("Check round names the first mistake in plain words, and rewind clears it", async ({ page }, info) => {
-  await open(page, "#/play", 1440, "light");
+  await open(page, "#/play", 1440, "dark");
   await start(page);
   // The contract's example: Station 3 finishes and ships, then ends its turn without starting the next job.
   await act(page, "finish");
@@ -107,7 +107,7 @@ test("Check round names the first mistake in plain words, and rewind clears it",
   await expect(coach).toContainText("Station 3's machine should hold 1 job, and it holds no jobs.");
   await expect(coach).toContainText("If the machine is empty and a job is waiting, start it.");
   await expectCleanLayout(page);
-  await shoot(page, "play-check-1440-light", info);
+  await shoot(page, "play-check-1440-dark", info);
 
   await page.locator('[data-tool="rewind"]').click();
   await expect(game(page)).toHaveAttribute("data-round", "1");
@@ -117,7 +117,7 @@ test("Check round names the first mistake in plain words, and rewind clears it",
 });
 
 test("the empty card post refuses the first click, and a job pushed in without a card puts the floor over the cap", async ({ page }) => {
-  await open(page, "#/play", 1440, "light");
+  await open(page, "#/play", 1440, "dark");
   await start(page);
   await playRounds(page, 3);
   // Round 4: Stations 3 and 2 by the rules, then Station 1 with every card on a job.
@@ -143,7 +143,7 @@ test("the empty card post refuses the first click, and a job pushed in without a
 });
 
 test("from round 4 the round can play itself, and the level end hands over to the results", async ({ page }) => {
-  await open(page, "#/play", 1440, "light");
+  await open(page, "#/play", 1440, "dark");
   await start(page);
   await expect(page.locator('[data-tool="auto"]')).toBeHidden();
   await playRounds(page, 3);
@@ -164,7 +164,7 @@ test("from round 4 the round can play itself, and the level end hands over to th
 });
 
 test("rewind goes back one round at a time", async ({ page }) => {
-  await open(page, "#/play", 1440, "light");
+  await open(page, "#/play", 1440, "dark");
   await start(page);
   await playRounds(page, 2);
   await expect(game(page)).toHaveAttribute("data-shipped", "2");
@@ -177,7 +177,7 @@ test("rewind goes back one round at a time", async ({ page }) => {
 });
 
 test("Escape pauses the game, and Space ends a turn", async ({ page }) => {
-  await open(page, "#/play", 1440, "light");
+  await open(page, "#/play", 1440, "dark");
   await start(page);
   await act(page, "finish");
   await page.keyboard.press("Escape");
@@ -199,12 +199,12 @@ test("without WebGL the flat board takes over", async ({ page }) => {
       return (real as (...a: unknown[]) => unknown).call(this, kind, ...rest);
     } as typeof real;
   });
-  await open(page, "#/play", 1440, "light");
+  await open(page, "#/play", 1440, "dark");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run the line by hand");
 });
 
 test("the home screen's start button opens hand play", async ({ page }) => {
-  await open(page, "#/", 1440, "light");
+  await open(page, "#/", 1440, "dark");
   await page.getByRole("link", { name: "Start playing" }).click();
   await expect(page).toHaveURL(/#\/play$/);
   await expect(page.locator('[data-overlay="intro"]')).toBeVisible();

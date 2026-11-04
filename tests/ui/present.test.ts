@@ -31,7 +31,7 @@ describe("an interval narrower than the digits shown says so", () => {
     const base = fake(id, {});
     const result = { ...base, metrics: { ...base.metrics, throughput: { mean: 0.4, se: 0.0001, n: 10, lo: 0.39985, hi: 0.40015 } } };
     const out = outputFigure(findCell(id)!.cell, result);
-    expect(out.kind === "value" && out.interval).toBe("interval under \u00b10.0005");
+    expect(out.kind === "value" && out.interval).toBe("interval under \u00b10.001");
   });
 });
 

@@ -2910,7 +2910,7 @@ table.cases tr.is-failing td {
   box-shadow: none;
 }
 
-.game {
+.decide {
   display: grid;
   gap: var(--s-6);
   padding-top: var(--s-2);
@@ -2963,14 +2963,14 @@ table.cases tr.is-failing td {
   color: var(--run);
 }
 
-.game-layout {
+.decide-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 17rem;
   gap: var(--s-8);
   align-items: start;
 }
 
-.game-step {
+.decide-step {
   display: grid;
   gap: var(--s-4);
   max-width: 60rem;
@@ -3290,7 +3290,7 @@ table.compare tr.is-you {
 }
 
 @media (max-width: 1100px) {
-  .game-layout {
+  .decide-layout {
     grid-template-columns: minmax(0, 1fr);
   }
 
