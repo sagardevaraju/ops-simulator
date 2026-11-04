@@ -16,9 +16,9 @@ Branch `build/simulate`, made from `origin/build/ui` at `be384a8`. No pull reque
 * **Live numbers.** There are three tiles, each with a big number and a running uPlot chart from the new `liveChart` in `src/ui/charts.ts`:
   * Jobs shipped each round, the average over the last 50 rounds.
   * Jobs on the floor right now.
-  * Start to finish, with order to shipping beside it, which includes the wait outside the line.
+  * How long a job takes. Time on the floor and order to shipping, which includes the wait outside the line, sit side by side at one size. A cap moves the queue outside, so it never looks faster for customers than it is.
 
-  One plain sentence sits under each board. It reads what the engine did, and holds a trend for 10 rounds before it changes, so it never flickers.
+  One plain sentence sits under each board. It reads what the engine did, and holds a trend for 10 rounds before it changes, so it never flickers. It says the floor keeps filling only when jobs went on over the last 100 rounds at least as fast as the line can finish them, by the engine's `stationCapacity`. No trend shows before 100 rounds of history. A line with cards is never said to fill past them.
 * **Take down and Bring up.** Each machine has a button over it.
   * The tag reads "Goes down next round", then "Down", then "Back up next round".
   * A random breakdown reads "Broken down, N more rounds".
@@ -67,7 +67,58 @@ To be filled in with the final run.
 
 ## What the reviews found and what was fixed
 
-To be filled in.
+Two independent reviews ran on commit `5f7b4df`, each in its own worktree, and each rechecked the fixes afterwards.
+
+**Fable, as a UI and UX designer, at 1440 and 1280.** It found six majors, and all six were fixed, as its recheck at `528a143` confirmed.
+
+1. The board was too small to read from the back of a room. The stage is now `clamp(340px, 46vh, 600px)` tall, and the floor words have larger minimums.
+2. Hide settings only widened the board. It now grows the board as well.
+3. Compare pushed the lesson below the fold. With the settings hidden, the two lines now sit side by side, each sentence sits under its own board, and the big numbers fit a 900 pixel screen. With the settings shown, the boards still stack and the numbers sit below the fold. So hide the settings before projecting compare.
+4. The number tiles were half empty. The live chart box no longer reserves the sweep chart's 230 pixels.
+5. Space on "Show as table" started the run. It now opens the table.
+6. Bring up dropped keyboard focus. It now uses `aria-disabled`, so focus stays on the button.
+
+Minors also taken:
+
+* The restart button is no longer a second primary.
+* Compare opens on two different methods.
+* The tile units sit on their own line.
+* The readout strip stays blank until hover.
+* One round shows its arrow key.
+* The hold controls sit higher over the machines.
+
+Minors not taken:
+
+* The two compare sentences can match word for word. Each now sits under its own board, so they are no longer ambiguous.
+* The flat board's own text is about 9 pixels.
+
+**Opus, as an instructor running a class.** It found these majors:
+
+* **M1:** the sentence called a flooding push line "keeping up", and flickered.
+* **M2:** it claimed a capacity fact from 40 rounds, and called a CONWIP line at its cap "filling".
+* **T1:** the default compare made CONWIP lose output. The slide's 7 cards are too few on this plant.
+* **T2:** "Start to finish" hid the wait outside the line, so CONWIP looked faster for customers.
+* **C1:** Reset and "Try different luck" quietly dropped a waiting card change.
+* **C2:** cards cannot change mid run.
+
+Its first recheck found M1, M2, T1 and C1 fixed, and C2 accepted as answered by a restart. T2 was partly fixed, and it raised a new major:
+
+* **N1:** at a push pace below the orders, the sentence said the floor fills while orders piled up outside.
+
+Both are now fixed: the sentence compares the rate jobs went onto the floor with capacity, and order to ship sits at full size. Its recheck of these two is pending.
+
+Minors also taken:
+
+* Averages now run over 50 rounds.
+* The "change from round N" note clears after 15 rounds.
+* The table caption is fixed.
+* The compare note says a machine taken down goes down on both lines.
+
+Minors not taken:
+
+* Space does nothing while a slider has focus. That is deliberate, so a slider keeps the arrow keys and Space.
+* No marker on the charts shows where settings changed.
+* At the default settings, push and CONWIP run the same. The difference shows once orders pass what the line can finish, so a class script should raise orders.
 
 ## Not done
 
@@ -76,3 +127,4 @@ To be filled in.
 * Cards cannot change partway through a run. The engine keeps them in the state, so the screen offers a restart instead, as asked.
 * The painted "Card return" lane shows on push's board too, since it is part of the stage's floor texture, which this branch does not edit.
 * Hand traces of these runs by Sagar have not been done.
+* When projecting compare, hide the settings first. With them shown, the two boards stack and the numbers sit below a 900 pixel fold.
