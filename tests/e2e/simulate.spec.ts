@@ -1,10 +1,11 @@
 /**
  * The simulation mode at #/simulate, in the browser. The line runs itself through the engine, so
- * these tests check what the instructor sees: the setup comes from the method list, Play and Pause
- * and One round move the round counter, a machine taken down shows "Goes down next round", then
- * "Down", then "Back up next round", Compare runs two lines on the same luck, and the old
- * experiments screen still opens at its unlinked route. Playwright drives the browser, so the board
- * draws in its lite mode.
+ * these tests check what the instructor sees: the screen wears hand play's full window frame and
+ * never scrolls, the settings drawer comes from the method list and opens on first load, Play and
+ * Pause and One round move the round counter, a machine clicked on the floor opens its panel and,
+ * taken down, shows "Goes down next round", then "Down", then "Back up next round", Compare runs
+ * two lines on the same luck, and the old experiments screen still opens at its unlinked route.
+ * Playwright drives the browser, so the board draws in its lite mode.
  */
 import { expect, test, type Page } from "@playwright/test";
 import { methodName, simMethods } from "../../src/ui/simModel";
@@ -15,6 +16,10 @@ const METHOD_NAMES = simMethods().map((m) => methodName(m.id));
 
 const sim = (page: Page) => page.locator("[data-sim]");
 const round = async (page: Page) => Number(await sim(page).getAttribute("data-round"));
+const drawer = (page: Page) => page.locator("[data-settings-drawer]");
+const panel = (page: Page) => page.locator("[data-machine-panel]");
+const holdButton = (page: Page) => page.locator("[data-machine-panel] [data-hold-toggle]");
+const settingsButton = (page: Page) => page.getByRole("button", { name: "Settings", exact: true });
 
 /** Runs at the fastest speed until the counter reaches at least the given round, then pauses. */
 async function runTo(page: Page, target: number): Promise<void> {
@@ -23,6 +28,44 @@ async function runTo(page: Page, target: number): Promise<void> {
   await expect.poll(() => round(page), { timeout: 150_000 }).toBeGreaterThanOrEqual(target);
   await page.locator('[data-run="play"]').click();
   await expect(sim(page)).toHaveAttribute("data-running", "false");
+}
+
+/** Opens the settings drawer, which Play closes. */
+async function openSettings(page: Page): Promise<void> {
+  if (await drawer(page).isVisible()) return;
+  await settingsButton(page).click();
+  await expect(drawer(page)).toBeVisible();
+}
+
+/** Clicks a station's machine on a 3D board, just above its name on the floor, as a player would. */
+async function clickMachine(page: Page, station: number, board = 0): Promise<void> {
+  const name = page.locator(".sim-stage").nth(board).locator(`.floor-word[data-anchor="plate.${station}"]`);
+  const box = (await name.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y - box.height * 1.2);
+  await expect(panel(page)).toBeVisible();
+  await expect(panel(page)).toHaveAttribute("data-station", String(station));
+}
+
+/** Opens the machine panel from the keyboard list, as a screen reader user would. */
+async function selectMachine(page: Page, station: number): Promise<void> {
+  await page.locator(`[data-select="${station}"]`).dispatchEvent("click");
+  await expect(panel(page)).toBeVisible();
+  await expect(panel(page)).toHaveAttribute("data-station", String(station));
+}
+
+/** The whole screen fits the window: no page scroll either way, and the rail and dock sit inside it uncut. */
+async function expectOneScreen(page: Page): Promise<void> {
+  const fit = await page.evaluate(() => {
+    const doc = document.documentElement;
+    const rail = document.querySelector<HTMLElement>(".sim-rail")!;
+    const dock = document.querySelector<HTMLElement>(".sim-dock")!.getBoundingClientRect();
+    return {
+      page: doc.scrollHeight <= innerHeight && doc.scrollWidth <= innerWidth,
+      rail: rail.scrollHeight <= rail.clientHeight + 1,
+      dock: dock.bottom <= innerHeight && dock.right <= innerWidth,
+    };
+  });
+  expect(fit, "the screen fits one window").toEqual({ page: true, rail: true, dock: true });
 }
 
 /** Words an instructor's screen never shows: the statistics terms the old page used. */
@@ -36,10 +79,14 @@ async function expectNoStatsWords(page: Page): Promise<void> {
 
 for (const width of WIDTHS) {
   for (const theme of THEMES) {
-    test(`the setup comes from the method list at ${width} ${theme}`, async ({ page }, info) => {
+    test(`the settings drawer comes from the method list and is open on first load at ${width} ${theme}`, async ({ page }, info) => {
       await open(page, "#/simulate", width, theme);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
       await expect(page.getByRole("link", { name: "Run a simulation" })).toHaveAttribute("aria-current", "page");
+      // The game frame covers the site header, as hand play does, and the settings are open for a first look.
+      await expect(sim(page)).toHaveCSS("position", "fixed");
+      await expect(drawer(page)).toBeVisible();
+      await expect(settingsButton(page)).toHaveAttribute("aria-expanded", "true");
       const methods = page.getByRole("radiogroup", { name: "How the line runs" }).getByRole("radio");
       await expect(methods).toHaveCount(METHOD_NAMES.length);
       await expect(page.getByRole("radiogroup", { name: "How the line runs" }).locator("label")).toHaveText(METHOD_NAMES);
@@ -51,12 +98,15 @@ for (const width of WIDTHS) {
       // Out of play, the pace collapses to one line, as the design system's lever does.
       await expect(page.locator("#p0-releaseRatePpm")).toBeDisabled();
       await expect(page.locator(".lever.is-off")).toContainText("Release pace");
-      await expect(page.locator(".sim-board-head .chip")).toHaveText("Push, every order straight in");
+      // The title plate names the method and its setting.
+      await expect(page.locator("[data-chip]")).toHaveText("Push, every order straight in");
       await straightIn.uncheck();
       // CONWIP's own param: its cards.
       await page.locator("label", { hasText: "CONWIP" }).first().click();
       await expect(page.getByRole("slider", { name: "Cards" })).toHaveValue("12");
       await expect(page.getByRole("slider", { name: "Release pace" })).toHaveCount(0);
+      await expect(page.locator("[data-chip]")).toHaveText("CONWIP, 12 cards");
+      await page.locator("label", { hasText: "Push" }).first().click();
       // The shared controls, with units in plain words.
       await expect(page.getByRole("slider", { name: "How fast orders come in" })).toBeVisible();
       await expect(page.getByRole("radiogroup", { name: "How often a machine breaks down" })).toBeVisible();
@@ -73,6 +123,34 @@ for (const width of WIDTHS) {
     });
   }
 }
+
+test("the settings close on Play, on their close button and on Escape, and the Settings button opens them again", async ({ page }) => {
+  await open(page, "#/simulate", 1280, "dark");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const rail = page.locator(".sim-rail");
+  await expect(drawer(page)).toBeVisible();
+  await expect(rail).toBeHidden();
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await expect(drawer(page)).toBeHidden();
+  await expect(rail).toBeVisible();
+  await expect(settingsButton(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(settingsButton(page)).toBeFocused();
+  await settingsButton(page).click();
+  await expect(drawer(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer(page)).toBeHidden();
+  await settingsButton(page).click();
+  await page.locator('[data-run="play"]').click();
+  await expect(sim(page)).toHaveAttribute("data-running", "true");
+  await expect(drawer(page)).toBeHidden();
+  await page.locator('[data-run="play"]').click();
+  // A setting changed with the drawer open again behaves as before: before the first round it starts the line over.
+  await page.locator('[data-run="reset"]').click();
+  await openSettings(page);
+  await page.locator("label", { hasText: "CONWIP" }).first().click();
+  await expect(page.locator("[data-chip]")).toHaveText("CONWIP, 12 cards");
+  expect(pageErrors(page)).toEqual([]);
+});
 
 test("orders at or above what the line can finish are flagged", async ({ page }) => {
   await open(page, "#/simulate", 1440, "dark");
@@ -95,6 +173,7 @@ test("Play runs the line by itself, Pause stops it, One round adds one, and Rese
   await expect(page.locator('[data-run="play"]')).toContainText("Keep playing");
   await page.locator('[data-run="step"]').click();
   await expect.poll(() => round(page)).toBe(paused + 1);
+  await expect(page.locator(".sim-round")).toContainText(String(paused + 1));
   // The numbers come from the rounds played: something shipped, and the floor is never negative.
   const board = page.locator(".sim-board").first();
   expect(Number(await board.getAttribute("data-shipped"))).toBeGreaterThan(0);
@@ -105,8 +184,16 @@ test("Play runs the line by itself, Pause stops it, One round adds one, and Rese
   const onFloor = parseFloat(await page.locator('[data-figure="cycle.0"] .sim-big:not(.sim-big-order)').innerText());
   const fromOrder = parseFloat(await page.locator('[data-figure="cycle.0"] .sim-big-order').innerText());
   expect(fromOrder).toBeGreaterThanOrEqual(onFloor);
-  await expect(page.locator(".chart canvas")).toHaveCount(3);
+  // The three readings stand in the rail, each a big number over a small chart, the table one click away.
+  await expect(page.locator(".sim-rail .chart canvas")).toHaveCount(3);
+  await expect(page.locator(".sim-rail details.chart-table")).toHaveCount(3);
+  for (const d of await page.locator(".sim-rail details.chart-table").all()) await expect(d).not.toHaveAttribute("open", "");
   await expect(page.locator(".sim-sentence")).not.toHaveText("Press Play and the line runs itself, one round at a time.");
+  // The rail never covers the line: the truck's count stands left of it.
+  const railLeft = (await page.locator(".sim-rail").boundingBox())!.x;
+  const shipped = (await page.locator('.sim-stage [data-count="shipped"]').boundingBox())!;
+  expect(shipped.x + shipped.width).toBeLessThan(railLeft);
+  await expectOneScreen(page);
   await expectNoOverlap(page);
   await expectNoOverflow(page);
   await expectHouseWords(page);
@@ -124,22 +211,47 @@ test("Play runs the line by itself, Pause stops it, One round adds one, and Rese
   expect(pageErrors(page)).toEqual([]);
 });
 
-test("a machine taken down goes down next round and stays down until it is brought up", async ({ page }, info) => {
+test("one line fits a 1280 by 800 window with no page scroll, and so does its machine panel", async ({ page }, info) => {
+  await open(page, "#/simulate", 1280, "dark");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await twoFrames(page);
+  await expectOneScreen(page);
+  await runTo(page, 20);
+  await expectOneScreen(page);
+  await expectNoOverlap(page);
+  await expectNoOverflow(page);
+  await shoot(page, "simulate-running-1280-dark", info);
+  await clickMachine(page, 3);
+  await expect(panel(page)).toContainText("Station 3, the packer");
+  await expect(holdButton(page)).toHaveText("Take down");
+  await expectOneScreen(page);
+  await shoot(page, "simulate-panel-1280-dark", info);
+  expect(pageErrors(page)).toEqual([]);
+});
+
+test("a machine clicked on the floor goes down next round and stays down until it is brought up", async ({ page }, info) => {
   await open(page, "#/simulate", 1440, "dark");
-  const board = page.locator(".sim-board").first();
-  const button = board.locator('[data-hold="2"]');
-  const tag = board.locator('[data-status="2"]');
+  const tag = page.locator('.sim-board [data-status="2"]');
+  const button = holdButton(page);
+  await expect(panel(page)).toBeHidden();
   await page.locator('[data-run="step"]').click();
+  // No button floats over the machines any more. A click on the machine opens its panel.
+  await expect(page.locator(".sim-stage button")).toHaveCount(0);
+  await clickMachine(page, 2);
+  await expect(panel(page)).toContainText("Station 2, the robot arm");
   await expect(button).toHaveText("Take down");
   await expect(tag).toBeHidden();
   await button.click();
   await expect(tag).toHaveText("Goes down next round");
   await expect(button).toHaveText("Bring up");
+  await expect(panel(page)).toContainText("Goes down at the start of next round.");
   await page.locator('[data-run="step"]').click();
   await expect(tag).toHaveText("Down");
   await expect(page.locator(".sim-sentence")).toContainText("Station 2 is down until you bring it back up.");
   await runTo(page, 25);
   await expect(tag).toHaveText("Down");
+  await expect(panel(page)).toContainText("Down until you bring it back up.");
+  await expectOneScreen(page);
   await shoot(page, "simulate-held-1440-dark", info);
   await button.click();
   await expect(tag).toHaveText("Back up next round");
@@ -150,11 +262,19 @@ test("a machine taken down goes down next round and stays down until it is broug
   await expect(tag).toBeHidden();
   await expect(button).toHaveText("Take down");
   await expect(button).not.toHaveAttribute("aria-disabled");
-  // Bringing up a machine before it goes down simply cancels it.
-  await board.locator('[data-hold="1"]').click();
-  await expect(board.locator('[data-status="1"]')).toHaveText("Goes down next round");
-  await board.locator('[data-hold="1"]').click();
-  await expect(board.locator('[data-status="1"]')).toBeHidden();
+  // Bringing up a machine before it goes down simply cancels it, from the keyboard's way in too.
+  await selectMachine(page, 1);
+  await expect(button).toBeFocused();
+  await button.click();
+  await expect(page.locator('.sim-board [data-status="1"]')).toHaveText("Goes down next round");
+  await button.click();
+  await expect(page.locator('.sim-board [data-status="1"]')).toBeHidden();
+  // Escape closes the panel, and a click on the floor away from a machine does too.
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeHidden();
+  await clickMachine(page, 3);
+  await page.mouse.click(700, 140);
+  await expect(panel(page)).toBeHidden();
   await expectNoOverlap(page);
   expect(pageErrors(page)).toEqual([]);
 });
@@ -164,6 +284,7 @@ test("a change to orders waits for the next round, and a change to the method of
   await page.locator("label", { hasText: "CONWIP" }).first().click();
   await runTo(page, 10);
   const at = await round(page);
+  await openSettings(page);
   await page.getByRole("slider", { name: "How fast orders come in" }).fill("0.9");
   await expect(page.locator(".sim-shared-note")).toHaveText(`Orders and breakdowns change from round ${at + 1}.`);
   expect(await round(page), "the run goes on").toBe(at);
@@ -176,23 +297,25 @@ test("a change to orders waits for the next round, and a change to the method of
   await page.getByRole("slider", { name: "Cards" }).fill("15");
   await restart.click();
   await expect.poll(() => round(page)).toBe(0);
-  await expect(page.locator(".sim-board-head .chip").first()).toHaveText("CONWIP, 15 cards");
+  await expect(page.locator("[data-chip]")).toHaveText("CONWIP, 15 cards");
   // Reset starts over with the settings on screen, so a change waiting for a restart is never lost.
   await runTo(page, 5);
+  await openSettings(page);
   await page.getByRole("slider", { name: "Cards" }).fill("9");
   await expect(restart).toBeVisible();
   await page.locator('[data-run="reset"]').click();
-  await expect(page.locator(".sim-board-head .chip").first()).toHaveText("CONWIP, 9 cards");
+  await expect(page.locator("[data-chip]")).toHaveText("CONWIP, 9 cards");
   await expect(restart).toBeHidden();
   await expect(page.getByRole("slider", { name: "How fast orders come in" })).toHaveValue("0.9");
   expect(pageErrors(page)).toEqual([]);
 });
 
-test("Compare runs two lines on the same luck with their numbers side by side", async ({ page }, info) => {
+test("Compare runs two lines on the same luck, stacked, with their numbers side by side", async ({ page }, info) => {
   await open(page, "#/simulate", 1440, "dark");
   await page.getByRole("radio", { name: "Compare two lines" }).check({ force: true });
   await expect(page.locator(".sim-board")).toHaveCount(2);
   await expect(page.locator(".sim-board-head .chip")).toHaveText(["Push, pace 1.00", "CONWIP, 12 cards"]);
+  await expect(page.locator(".sim-line-name")).toHaveText(["Line A", "Line B"]);
   await page.getByRole("slider", { name: "How fast orders come in" }).fill("0.95");
   await runTo(page, 40);
   const boards = page.locator(".sim-board");
@@ -201,39 +324,50 @@ test("Compare runs two lines on the same luck with their numbers side by side", 
   expect(Number(orders[0])).toBeGreaterThan(20);
   expect(orders[1]).toBe(orders[0]);
   expect(Number(await boards.nth(1).getAttribute("data-floor"))).toBeLessThanOrEqual(12);
-  for (const key of ["shipped", "floor", "cycle"]) await expect(page.locator(`[data-number="${key}"] .sim-figure`)).toHaveCount(2);
+  // The rail shows A and B side by side, each under its own chip.
+  for (const key of ["shipped", "floor", "cycle"]) {
+    await expect(page.locator(`[data-number="${key}"] .sim-figure`)).toHaveCount(2);
+    await expect(page.locator(`[data-number="${key}"] .chip`)).toHaveText(["Line A", "Line B"]);
+  }
+  const [shipA, shipB] = [await page.locator('[data-figure="shipped.0"] .sim-big').boundingBox(), await page.locator('[data-figure="shipped.1"] .sim-big').boundingBox()];
+  expect(Math.abs(shipA!.y - shipB!.y)).toBeLessThan(2);
+  expect(shipB!.x).toBeGreaterThan(shipA!.x + 40);
   await expect(page.locator(".sim-sentence")).toHaveCount(2);
-  // A machine taken down goes down on both lines.
-  await boards.nth(0).locator('[data-hold="2"]').click();
+  // The two lines stack, each about half the height, and both sentences sit under them, over the dock.
+  const [a, b] = [(await boards.nth(0).boundingBox())!, (await boards.nth(1).boundingBox())!];
+  expect(Math.abs(a.x - b.x)).toBeLessThan(2);
+  expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
+  expect(Math.abs(a.height - b.height)).toBeLessThan(2);
+  const first = (await page.locator(".sim-sentence").nth(0).boundingBox())!;
+  const second = (await page.locator(".sim-sentence").nth(1).boundingBox())!;
+  expect(first.y).toBeGreaterThanOrEqual(b.y + b.height);
+  expect(second.y + second.height).toBeLessThan((await page.locator(".sim-dock").boundingBox())!.y);
+  // A machine taken down goes down on both lines, from one panel.
+  await clickMachine(page, 2, 0);
+  await expect(panel(page)).toContainText("A machine you take down goes down on both lines.");
+  await holdButton(page).click();
   await expect(boards.nth(0).locator('[data-status="2"]')).toHaveText("Goes down next round");
   await expect(boards.nth(1).locator('[data-status="2"]')).toHaveText("Goes down next round");
-  await expect(boards.nth(1).locator('[data-hold="2"]')).toHaveAttribute("aria-label", "Bring up Station 2 on both lines");
+  await expect(holdButton(page)).toHaveAttribute("aria-label", "Bring up Station 2 on both lines");
+  await expectOneScreen(page);
   await expectNoOverlap(page);
   await expectNoOverflow(page);
   await expectHouseWords(page);
   await expectNoStatsWords(page);
   expect(pageErrors(page)).toEqual([]);
+  await page.keyboard.press("Escape");
   await shoot(page, "simulate-compare-1440-dark", info);
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await twoFrames(page);
+  await expectOneScreen(page);
   await expectNoOverlap(page);
   await expectNoOverflow(page);
   await shoot(page, "simulate-compare-1280-dark", info);
-  // With the settings hidden, the two lines sit side by side and both sentences fit one screen.
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole("button", { name: "Hide settings" }).click();
-  await twoFrames(page);
-  const [a, b] = [await boards.nth(0).boundingBox(), await boards.nth(1).boundingBox()];
-  expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
-  const sentence = await page.locator(".sim-sentence").nth(1).boundingBox();
-  expect(sentence!.y + sentence!.height).toBeLessThan(900);
-  await expectNoOverlap(page);
-  await expectNoOverflow(page);
-  await shoot(page, "simulate-compare-wide-1440-dark", info);
 });
 
 test("Space opens a chart's table when the table has focus, rather than playing", async ({ page }) => {
   await open(page, "#/simulate", 1440, "dark");
+  await page.keyboard.press("Escape");
   const summary = page.locator('[data-number="floor"] summary');
   await summary.focus();
   await page.keyboard.press("Space");
@@ -241,26 +375,23 @@ test("Space opens a chart's table when the table has focus, rather than playing"
   await expect(page.locator('[data-number="floor"] details')).toHaveAttribute("open", "");
 });
 
-test("Hide settings gives the board the full width", async ({ page }) => {
-  await open(page, "#/simulate", 1280, "dark");
-  const before = await page.locator(".sim-board").first().boundingBox();
-  await page.getByRole("button", { name: "Hide settings" }).click();
-  await expect(page.locator(".sim-setup")).toBeHidden();
-  const after = await page.locator(".sim-board").first().boundingBox();
-  expect(after!.width).toBeGreaterThan(before!.width + 200);
-  await page.getByRole("button", { name: "Show settings" }).click();
-  await expect(page.locator(".sim-setup")).toBeVisible();
-});
-
-test("the flat board takes over without WebGL, with the same controls", async ({ page }, info) => {
+test("the flat board takes over without WebGL, in the same frame with the same controls", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?flat#/simulate");
   await expect(sim(page)).toHaveAttribute("data-flat", "true");
   await expect(page.locator(".sim-board-flat svg.floor")).toBeVisible();
-  const board = page.locator(".sim-board").first();
-  await board.locator('[data-hold="1"]').click();
+  await expect(drawer(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer(page)).toBeHidden();
+  for (const run of ["play", "step", "reset"]) await expect(page.locator(`.sim-dock [data-run="${run}"]`)).toBeVisible();
+  await expect(page.locator(".sim-rail [data-number]")).toHaveCount(3);
+  // A click on a machine in the drawing opens the same panel.
+  await page.locator('.sim-board-flat [data-station="1"]').click();
+  await expect(panel(page)).toHaveAttribute("data-station", "1");
+  await holdButton(page).click();
   await page.locator('[data-run="step"]').click();
-  await expect(board.locator('[data-status="1"]')).toHaveText("Down");
+  await expect(page.locator('.sim-board-flat [data-station="1"] .down-tag text')).toHaveText("Down");
+  await expectOneScreen(page);
   await expectNoOverlap(page);
   await expectNoOverflow(page);
   await shoot(page, "simulate-flat-1440-dark", info);
@@ -282,6 +413,9 @@ test("the old instructors' page opens at its unlinked route, and old links land 
   await expect(page.getByRole("link", { name: "For instructors" })).toHaveAttribute("href", "#/simulate");
   await page.getByRole("link", { name: "For instructors" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
+  // Home leads back out of the full window frame.
+  await page.getByRole("link", { name: "Home" }).click();
+  await expect(page).toHaveURL(/#\/$/);
   await page.goto("/#/_experiments/E1");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("When does push equal pull?");
   await expect(page.locator(".setting-list a").first()).toHaveAttribute("href", /^#\/_experiments\//);
@@ -294,6 +428,7 @@ test("the old instructors' page opens at its unlinked route, and old links land 
 
 /** Picks a method for a line by its name in the setup list. */
 async function pick(page: Page, name: string, line = 0): Promise<void> {
+  await openSettings(page);
   await page.locator(`[data-line-setup="${line}"] label`, { hasText: name }).click();
 }
 
@@ -307,17 +442,17 @@ for (const width of WIDTHS) {
     await expect(cards).toHaveCount(4);
     expect(await cards.evaluateAll((list) => list.map((i) => (i as HTMLInputElement).value))).toEqual(["3", "5", "5", "5"]);
     await expect(page.getByRole("spinbutton", { name: "Cards in each loop, Raw" })).toBeVisible();
-    await expect(page.locator(".sim-board-head .chip")).toHaveText("1 card Kanban, cards 3/5/5/5");
+    await expect(page.locator("[data-chip]")).toHaveText("1 card Kanban, cards 3/5/5/5");
     await expect(post).toContainText("3 of 3");
     await expect(post).toContainText("Free raw cards");
     await expect(page.locator('.sim-stage [data-box="1"]')).toContainText("5 of 5");
     // A change before the first round starts the line over with it, and a value out of range snaps back.
     await page.getByRole("spinbutton", { name: "Cards in each loop, Station 2" }).fill("7");
-    await expect(page.locator(".sim-board-head .chip")).toHaveText("1 card Kanban, cards 3/5/7/5");
+    await expect(page.locator("[data-chip]")).toHaveText("1 card Kanban, cards 3/5/7/5");
     await page.getByRole("spinbutton", { name: "Cards in each loop, Station 2" }).fill("0");
     await page.getByRole("spinbutton", { name: "Cards in each loop, Station 2" }).blur();
     await expect(page.getByRole("spinbutton", { name: "Cards in each loop, Station 2" })).toHaveValue("1");
-    await expect(page.locator(".sim-board-head .chip")).toHaveText("1 card Kanban, cards 3/5/1/5");
+    await expect(page.locator("[data-chip]")).toHaveText("1 card Kanban, cards 3/5/1/5");
     await expectNoOverlap(page);
     await expectNoOverflow(page);
     await shoot(page, `simulate-kanban1-${width}-dark`, info);
@@ -328,7 +463,7 @@ for (const width of WIDTHS) {
     await expect(page.locator('[data-count-param="move"] input')).toHaveCount(3);
     await expect(page.locator('[data-count-param="production"] .card-mark')).toHaveText("P");
     await expect(page.locator('[data-count-param="move"] .card-mark')).toHaveText("M");
-    await expect(page.locator(".sim-board-head .chip")).toHaveText("2 card Kanban, production 2/3/3, move 2/3/3");
+    await expect(page.locator("[data-chip]")).toHaveText("2 card Kanban, production 2/3/3, move 2/3/3");
     await expect(post).toContainText("Free move cards");
     await runTo(page, 12);
     await expect(page.locator('.sim-stage [data-box="1"] .card-chip i')).toHaveText(["P"]);
@@ -345,7 +480,7 @@ for (const width of WIDTHS) {
     await page.getByRole("button", { name: "Restart with these settings" }).click();
     await expect(page.locator('[data-count-param="schedule"] input')).toHaveCount(8);
     await expect(page.getByRole("spinbutton", { name: "Jobs to let in, by round, Round 8" })).toHaveValue("4");
-    await expect(page.locator(".sim-board-head .chip")).toHaveText("MRP, plan 4/2/2/1/4/4/4/4");
+    await expect(page.locator("[data-chip]")).toHaveText("MRP, plan 4/2/2/1/4/4/4/4");
     await expect(post).toHaveText("4Planned next round");
     await expect(page.locator(".sim-stage [data-box]:not([hidden])")).toHaveCount(0);
     await expectNoOverlap(page);
@@ -355,7 +490,7 @@ for (const width of WIDTHS) {
   });
 }
 
-test("Compare runs a kanban line against push on the same luck, and a machine goes down on both", async ({ page }, info) => {
+test("Compare runs a kanban line against push on the same luck, and a machine clicked on either line goes down on both", async ({ page }, info) => {
   await open(page, "#/simulate", 1440, "dark");
   await page.getByRole("radio", { name: "Compare two lines" }).check({ force: true });
   await pick(page, "1 card Kanban", 1);
@@ -365,18 +500,18 @@ test("Compare runs a kanban line against push on the same luck, and a machine go
   const orders = await boards.evaluateAll((list) => list.map((b) => (b as HTMLElement).dataset.orders));
   expect(orders[1]).toBe(orders[0]);
   expect(Number(await boards.nth(1).getAttribute("data-floor"))).toBeLessThanOrEqual(18);
-  await boards.nth(1).locator('[data-hold="3"]').click();
+  await clickMachine(page, 3, 1);
+  await holdButton(page).click();
   await page.locator('[data-run="step"]').click();
   await expect(boards.nth(0).locator('[data-status="3"]')).toHaveText("Down");
   await expect(boards.nth(1).locator('[data-status="3"]')).toHaveText("Down");
   await expect(page.locator(".sim-sentence").nth(1)).toContainText("Station 3 is down until you bring it back up.");
-  await boards.nth(0).locator('[data-hold="3"]').click();
+  await clickMachine(page, 3, 0);
+  await holdButton(page).click();
   await page.locator('[data-run="step"]').click();
   await expect(boards.nth(1).locator('[data-status="3"]')).toBeHidden();
-  await expectNoOverlap(page);
-  await expectNoOverflow(page);
-  await page.getByRole("button", { name: "Hide settings" }).click();
-  await twoFrames(page);
+  await page.keyboard.press("Escape");
+  await expectOneScreen(page);
   await expectNoOverlap(page);
   await expectNoOverflow(page);
   await shoot(page, "simulate-compare-kanban-1440-dark", info);
@@ -401,9 +536,10 @@ test("the flat board draws each method's own floor: cards where it has them, and
   await page.getByRole("button", { name: "Restart with these settings" }).click();
   await expect(tray).toHaveAttribute("display", "none");
   await expect(plan).toHaveText("The plan brings in 4 next round");
-  await page.locator('.sim-board [data-hold="2"]').click();
+  await selectMachine(page, 2);
+  await holdButton(page).click();
   await page.locator('[data-run="step"]').click();
-  await expect(page.locator('.sim-board [data-status="2"]')).toHaveText("Down");
+  await expect(page.locator('.sim-board-flat [data-station="2"] .down-tag text')).toHaveText("Down");
   await expectNoOverlap(page);
   await expectNoOverflow(page);
   await shoot(page, "simulate-flat-mrp-1440-dark", info);

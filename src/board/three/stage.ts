@@ -843,7 +843,8 @@ export class Stage {
     const maxY = Math.max(...ys);
     const { top, bottom, left, right } = this.margins;
     const scale = Math.max((maxX - minX) / (w - left - right), (maxY - minY) / (h - top - bottom));
-    const cx = (minX + maxX) / 2 - ((right - left) / 2) * scale;
+    // A wider right margin moves the line left, so the camera centre moves right.
+    const cx = (minX + maxX) / 2 + ((right - left) / 2) * scale;
     const cy = (minY + maxY) / 2 + ((top - bottom) / 2) * scale;
     this.camera.left = cx - (w / 2) * scale;
     this.camera.right = cx + (w / 2) * scale;

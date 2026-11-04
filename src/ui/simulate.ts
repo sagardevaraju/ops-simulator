@@ -4,10 +4,15 @@
  * the 3D board only draws what the engine decided, and the flat board takes over without WebGL.
  * The methods come from METHODS and each method's controls from its own params, so a method added
  * later shows up here with no change to this screen.
+ *
+ * The screen is hand play's game frame (src/board/game.css): the line fills the window, the round
+ * and the way back home float on top, the run controls sit in a dock at the bottom, the live
+ * numbers stand in a slim rail on the right, and the settings slide over that rail when wanted.
  */
 import "../board/board.css";
 import "../board/game.css";
 import "./simulate.css";
+import { STATION_NAMES } from "../board/copy";
 import { createFloor, type Floor } from "../board/floor";
 import { cardLookOf } from "../board/three/models";
 import { CONWIP_BOARD, Stage, webglAvailable, type BoardSetup, type BoardView } from "../board/three/stage";
@@ -61,12 +66,15 @@ const LINE_NAMES = ["Line A", "Line B"];
 
 type View = "one" | "compare";
 type Draft = { view: View; lines: [LineChoice, LineChoice]; shared: Shared };
+type Margins = { top: number; bottom: number; left: number; right: number };
 
 const ICONS = {
   play: "M7 5v14l12-7z",
   pause: "M8 5v14m8-14v14",
   step: "M5 5v14l9-7zM17 5v14",
   reset: "M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5",
+  settings: "M4 7h9m4 0h3M4 17h3m4 0h9M15 4.5v5M9 14.5v5",
+  home: "M4 11.5 12 5l8 6.5M6.5 9.8V19h11V9.8",
 };
 
 function icon(d: string, solid = false): SVGElement {
@@ -83,14 +91,21 @@ function chip(choice: LineChoice, text = choiceSummary(choice)): HTMLElement {
 
 // ---------- One board ----------
 
-type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null): void; destroy(): void };
+type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null): void; fit(): void; destroy(): void };
 
 type BoardHost = {
   lite: boolean;
   still: boolean;
   slow: number;
-  onHold(station: number, down: boolean): void;
   lineCount(): number;
+  /** The machine whose panel is open, so the floor marks the same machine. */
+  selected(): number | null;
+  /** A click on a machine opens its panel. */
+  pick(station: number): void;
+  /** A click on the floor that lands on no machine closes it. */
+  miss(): void;
+  /** Where the line may stand inside its board, clear of the HUD, the rail and the dock. */
+  margins(): Margins;
 };
 
 /** The floor for a line's method, as hand play sets it up: CONWIP's post and lane, a kanban post of the release loop's cards, or none. */
@@ -139,7 +154,7 @@ function cardMark(look: "K" | "P" | "M", box: string): string {
   return owner === "0" ? "R" : String(owner);
 }
 
-/** A station's status tag and its Take down or Bring up button, from the engine's state. */
+/** A station's flag on the floor and its Take down or Bring up button, from the engine's state. */
 function machineWords(line: SimLine, k: number): { tag: string | null; tone: "down" | "amber" | "run" | null; button: string; down: boolean; disabled: boolean } {
   const status = line.holdStatus(k);
   if (status === "goingDown") return { tag: "Goes down next round", tone: "amber", button: "Bring up", down: false, disabled: false };
@@ -152,57 +167,26 @@ function machineWords(line: SimLine, k: number): { tag: string | null; tone: "do
   return { tag: null, tone: null, button: "Take down", down: true, disabled: false };
 }
 
-function machineControls(host: BoardHost): { root: HTMLElement; items: HTMLElement[]; update(line: SimLine): void } {
-  const items = STATIONS.map((k) => {
-    const tag = h("span", { class: "sim-tag", "data-status": String(k), hidden: true });
-    const button = h("button", { class: "btn btn-sm sim-hold", type: "button", "data-hold": String(k) });
-    button.addEventListener("click", () => {
-      if (button.getAttribute("aria-disabled") === "true") return;
-      host.onHold(k, button.dataset.down === "true");
-    });
-    return h("div", { class: "sim-machine", "data-anchor": `top.${k}`, "data-name": `Station ${k}` }, tag, button);
-  });
-  const update = (line: SimLine) => {
-    STATIONS.forEach((k, i) => {
-      const words = machineWords(line, k);
-      const item = items[i]!;
-      const tag = item.querySelector<HTMLElement>(".sim-tag")!;
-      const button = item.querySelector<HTMLButtonElement>("button")!;
-      tag.hidden = words.tag === null;
-      tag.textContent = words.tag ?? "";
-      tag.dataset.tone = words.tone ?? "";
-      button.textContent = words.button;
-      button.dataset.down = String(words.down);
-      // aria-disabled, not disabled, so a keyboard user keeps focus on the button after Bring up.
-      if (words.disabled) button.setAttribute("aria-disabled", "true");
-      else button.removeAttribute("aria-disabled");
-      const both = host.lineCount() > 1 ? " on both lines" : "";
-      button.setAttribute("aria-label", `${words.button} Station ${k}${both}`);
-      button.title = words.disabled ? "It comes back up at the start of the next round" : "";
-      item.classList.toggle("is-down", words.tone === "down");
-    });
-  };
-  return { root: h("div", { class: "sim-controls" }, items), items, update };
-}
-
 /** The 3D board, built from the first line's floor, so the scene is not built twice as the screen opens. */
 function stageBoard(host: BoardHost, first: SimLine): BoardHandle {
   const stageEl = h("div", { class: "sim-stage" });
   const labels = h("div", { class: "world-labels", "aria-hidden": "true" });
   const word = (anchor: string, text: string) => h("span", { class: "floor-word", "data-anchor": anchor }, text);
   const num = (anchor: string, key: string, small: string, up = false) => h("span", { class: `floor-num${up ? " floor-num-up" : ""}`, "data-anchor": anchor, "data-count": key }, h("b", {}, "0"), h("small", {}, small));
+  const names = STATIONS.map((k) => word(`plate.${k}`, `Station ${k}`));
   const waits = STATIONS.map((k) => num(`badge.${k}`, String(k), "Waiting"));
   const orders = num("raw", "orders", "Orders waiting");
   const cards = h("span", { class: "floor-num floor-num-up", "data-anchor": "cards", "data-count": "free" }, h("b", {}, "0"), h("small", {}, "Free cards"));
   const shipped = num("shipped", "shipped", "Shipped", true);
   // 2 card's finished piles behind Stations 1 and 2, and each station's own free cards under kanban.
   const outs = [1, 2].map((k) => num(`out.${k}`, `out.${k}`, "Finished", true));
+  // The flag over a machine that is down, or about to change, where the floating button used to be.
+  const tags = STATIONS.map((k) => h("span", { class: "sim-tag", "data-anchor": `down.${k}`, "data-status": String(k), hidden: true }));
   const boxChips = STATIONS.map((k) => h("span", { class: "floor-chip", "data-box": String(k), hidden: true }));
   const rows = h("div", { class: "world-controls", "aria-hidden": "true" }, STATIONS.map((k) => h("div", { class: "station-row", "data-anchor": `plate.${k}` }, boxChips[k - 1]!)));
-  labels.append(...STATIONS.map((k) => word(`plate.${k}`, `Station ${k}`)), ...waits, orders, cards, shipped, ...outs);
-  const controls = machineControls(host);
+  labels.append(...names, ...waits, orders, cards, shipped, ...outs, ...tags);
   const described = h("p", { class: "visually-hidden" });
-  stageEl.append(labels, rows, controls.root, described);
+  stageEl.append(labels, rows, described);
   const head = h("div", { class: "sim-board-head" });
   const root = h("div", { class: "sim-board" }, head, stageEl);
 
@@ -211,11 +195,14 @@ function stageBoard(host: BoardHost, first: SimLine): BoardHandle {
     still: host.still,
     slow: host.slow,
     board: setupOf(first),
+    onPick: (t) => (t.kind === "machine" ? host.pick(t.station) : host.miss()),
+    onMiss: () => host.miss(),
     onShippedShown: (n) => {
       shipped.querySelector("b")!.textContent = String(n);
     },
   });
-  stage.setMargins(host.lineCount() > 1 ? { top: 52, bottom: 8, left: 44, right: 20 } : { top: 64, bottom: 24, left: 16, right: 16 });
+  // Every machine can be clicked to take it down, so each one shows the pointer and its outline on hover.
+  stage.setActionable(STATIONS.map((k) => `machine.${k}`));
 
   const place = () => {
     const anchors = stage.anchors();
@@ -226,14 +213,14 @@ function stageBoard(host: BoardHost, first: SimLine): BoardHandle {
     }
   };
   stageEl.addEventListener("stagefit", place);
-  window.addEventListener("resize", place);
 
   return {
     root,
     draw(line, animate, name) {
       stage.configure(setupOf(line));
       stage.show(viewOf(line), animate);
-      head.replaceChildren(...(name ? [h("span", { class: "sim-line-name" }, name)] : []), chip(line.choice));
+      head.replaceChildren(...(name ? [h("span", { class: "sim-line-name" }, name), chip(line.choice)] : []));
+      head.querySelector(".chip")?.setAttribute("data-chip", name === LINE_NAMES[1] ? "1" : "0");
       const s = line.state;
       waits.forEach((el, i) => (el.querySelector("b")!.textContent = String(s.zones[`inbound.${i + 1}`]?.length ?? 0)));
       orders.querySelector("b")!.textContent = String(line.waiting);
@@ -256,8 +243,14 @@ function stageBoard(host: BoardHost, first: SimLine): BoardHandle {
           ...(own.length > 0 ? [h("small", {}, "Free cards")] : []),
           ...own.map((b) => h("span", { class: `card-chip card-${b.look}` }, h("i", { "aria-hidden": "true" }, cardMark(b.look, b.box)), h("b", {}, String(b.free)), h("em", {}, ` of ${b.of}`))),
         );
+        const words = machineWords(line, k);
+        const tag = tags[i]!;
+        tag.hidden = words.tag === null;
+        tag.textContent = words.tag ?? "";
+        tag.dataset.tone = words.tone ?? "";
+        names[i]!.classList.toggle("is-selected", host.selected() === k);
+        names[i]!.classList.toggle("is-held", line.holdStatus(k) === "held" || line.holdStatus(k) === "comingUp");
       });
-      controls.update(line);
       described.textContent = boardWords(line);
       root.dataset.floor = String(line.floor);
       root.dataset.shipped = String(s.shipped);
@@ -265,19 +258,21 @@ function stageBoard(host: BoardHost, first: SimLine): BoardHandle {
       root.dataset.orders = String(s.ordersIn);
       place();
     },
+    fit() {
+      stage.setMargins(host.margins());
+    },
     destroy() {
-      window.removeEventListener("resize", place);
       stage.destroy();
     },
   };
 }
 
+/** The flat board: the same floor hand play draws without WebGL, with a click on a machine opening its panel. */
 function flatBoard(host: BoardHost): BoardHandle {
-  const floor: Floor = createFloor();
-  const controls = machineControls(host);
+  const floor: Floor = createFloor((k) => host.pick(k));
   const head = h("div", { class: "sim-board-head" });
   const orders = h("p", { class: "sim-flat-orders" });
-  const root = h("div", { class: "sim-board sim-board-flat" }, head, h("div", { class: "floor-frame" }, floor.root), h("div", { class: "sim-flat-controls" }, orders, controls.root));
+  const root = h("div", { class: "sim-board sim-board-flat" }, head, h("div", { class: "sim-flat-frame" }, floor.root, orders));
   return {
     root,
     draw(line, animate, name) {
@@ -296,16 +291,18 @@ function flatBoard(host: BoardHost): BoardHandle {
         stationBoxes: (k) => stationBoxes(line, k).map((b) => ({ look: b.look, free: b.free, of: b.of })),
         plan: plan !== null ? `The plan brings in ${plan} next round` : line.module.releaseBox === null ? (line.choice.params.onArrival === 1 ? "Every order comes straight in" : "New jobs come in at the set pace") : undefined,
         focus: null,
+        selected: host.selected(),
         animate,
       });
-      head.replaceChildren(...(name ? [h("span", { class: "sim-line-name" }, name)] : []), chip(line.choice));
+      head.replaceChildren(...(name ? [h("span", { class: "sim-line-name" }, name), chip(line.choice)] : []));
+      head.querySelector(".chip")?.setAttribute("data-chip", name === LINE_NAMES[1] ? "1" : "0");
       orders.textContent = `${plural(line.waiting, "order", "orders")} waiting to start. ${plural(line.state.shipped, "job", "jobs")} shipped.`;
-      controls.update(line);
       root.dataset.floor = String(line.floor);
       root.dataset.shipped = String(line.state.shipped);
       root.dataset.method = line.choice.method;
       root.dataset.orders = String(line.state.ordersIn);
     },
+    fit() {},
     destroy() {
       floor.destroy();
     },
@@ -346,19 +343,43 @@ export function simulateScreen(): Screen {
   let lastSentence = "";
   let keepers: SentenceKeeper[] = [];
   let noteUntil = 0;
+  /** The machine whose panel is open. A machine taken down goes down on every line, so one panel serves both. */
+  let selected: number | null = null;
 
-  const host: BoardHost = { lite, still, slow, onHold: (k, down) => hold(k, down), lineCount: () => lines.length };
+  const host: BoardHost = {
+    lite,
+    still,
+    slow,
+    lineCount: () => lines.length,
+    selected: () => selected,
+    pick: (k) => select(k),
+    miss: () => selected !== null && select(null),
+    margins: () => margins(),
+  };
 
-  // ---------- Toolbar ----------
+  // ---------- Top HUD ----------
 
-  const playBtn = h("button", { class: "btn btn-primary sim-play", type: "button", "data-run": "play", onclick: () => setRunning(!running) });
-  const stepBtn = h("button", { class: "btn", type: "button", "data-run": "step", onclick: () => oneRound() }, icon(ICONS.step, true), "One round", h("kbd", { "aria-label": "Right arrow" }, "→"));
-  const resetBtn = h("button", { class: "btn", type: "button", "data-run": "reset", onclick: () => reset() }, icon(ICONS.reset), "Reset");
-  const roundNum = h("b", {}, "0");
-  const roundBox = h("div", { class: "sim-round", role: "status", "aria-live": "off" }, h("span", {}, "Round"), roundNum);
+  const titleSub = h("span", { class: "hud-goal sim-title-sub" });
+  const roundNum = h("b", { class: "hud-num" }, "0");
+  const roundBox = h("div", { class: "plate-hud hud-round sim-round", role: "status", "aria-live": "off" }, h("span", { class: "hud-eyebrow" }, "Round"), roundNum);
+  const settingsBtn = h("button", { class: "plate-hud tool", type: "button", "data-settings": "", "aria-controls": "sim-drawer", "aria-expanded": "true", onclick: () => setDrawer(!drawerOpen, true) }, icon(ICONS.settings), h("span", {}, "Settings"));
+  const homeLink = h("a", { class: "plate-hud tool", href: "#/" }, icon(ICONS.home), h("span", {}, "Home"));
+  const hudTop = h(
+    "header",
+    { class: "hud-top" },
+    h("div", { class: "plate-hud hud-level sim-title" }, h("div", { class: "hud-level-text" }, h("h1", { class: "hud-title", tabindex: "-1" }, "Run a simulation"), titleSub)),
+    roundBox,
+    h("div", { class: "hud-right" }, h("div", { class: "hud-tools" }, settingsBtn, homeLink)),
+  );
+
+  // ---------- The dock ----------
+
+  const playBtn = h("button", { class: "end-turn is-ready sim-play", type: "button", "data-run": "play", onclick: () => setRunning(!running) });
+  const stepBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-run": "step", onclick: () => oneRound() }, icon(ICONS.step, true), "One round", h("kbd", { "aria-label": "Right arrow" }, "→"));
+  const resetBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-run": "reset", onclick: () => reset() }, icon(ICONS.reset), "Reset");
   const speedSeg = h(
     "div",
-    { class: "seg seg-sm", role: "radiogroup", "aria-label": "Speed" },
+    { class: "seg seg-sm sim-speed-seg", role: "radiogroup", "aria-label": "Speed" },
     SPEEDS.map((s) => {
       const input = h("input", { type: "radio", name: "sim-speed", value: s.id, checked: s.id === speed.id });
       input.addEventListener("change", () => {
@@ -368,19 +389,19 @@ export function simulateScreen(): Screen {
       return h("label", {}, input, s.label);
     }),
   );
-  const wideBtn = h("button", { class: "btn btn-quiet", type: "button", "aria-pressed": "false", onclick: () => toggleWide() }, "Hide settings");
-  const toolbar = h(
+  const dock = h(
     "div",
-    { class: "sim-toolbar plate", role: "group", "aria-label": "Run the line" },
-    h("div", { class: "sim-run" }, playBtn, stepBtn, resetBtn),
-    h("div", { class: "sim-speed" }, h("span", { class: "sim-speed-label", "aria-hidden": "true" }, "Speed"), speedSeg),
-    roundBox,
-    wideBtn,
+    { class: "plate-hud dock sim-dock", role: "group", "aria-label": "Run the line" },
+    playBtn,
+    stepBtn,
+    resetBtn,
+    h("span", { class: "dock-rule", "aria-hidden": "true" }),
+    h("div", { class: "sim-speed" }, h("span", { class: "hud-eyebrow", "aria-hidden": "true" }, "Speed"), speedSeg),
   );
 
   // ---------- Setup ----------
 
-  const setup = h("form", { class: "sim-setup plate", "aria-label": "Settings", onsubmit: (e: Event) => e.preventDefault() });
+  const setup = h("form", { class: "sim-setup", "aria-label": "Settings", onsubmit: (e: Event) => e.preventDefault() });
   const restartNote = h("div", { class: "sim-restart", hidden: true, role: "status" });
   const sharedNote = h("p", { class: "sim-shared-note small", role: "status" });
   const capacityNote = h("p", { class: "small muted" });
@@ -632,12 +653,38 @@ export function simulateScreen(): Screen {
     capacityFlag.textContent = "Orders come in at least as fast as the line can finish them, so work piles up somewhere.";
   }
 
-  // ---------- Board and numbers ----------
+  // ---------- The settings drawer ----------
+
+  /** Open when the screen first loads, so a first time user sees the choices before pressing Play. */
+  let drawerOpen = true;
+  const drawerTitle = h("h2", { class: "sim-drawer-title", id: "sim-drawer-h", tabindex: "-1" }, "Settings");
+  const drawer = h(
+    "aside",
+    { class: "plate-hud sim-drawer", id: "sim-drawer", "aria-labelledby": "sim-drawer-h", "data-settings-drawer": "" },
+    h(
+      "div",
+      { class: "sim-drawer-head" },
+      h("div", { class: "sim-drawer-text" }, drawerTitle, h("p", { class: "sim-drawer-lede" }, "Pick how the line runs and press Play. The line runs by itself, so the class can watch where work piles up.")),
+      h("button", { class: "machine-panel-close", type: "button", "aria-label": "Close settings", "data-drawer-close": "", onclick: () => setDrawer(false, true) }, "×"),
+    ),
+    h("div", { class: "sim-drawer-body" }, setup),
+  );
+
+  function setDrawer(open: boolean, focus = false): void {
+    drawerOpen = open;
+    root.dataset.drawer = open ? "open" : "closed";
+    drawer.inert = !open;
+    rail.inert = open;
+    settingsBtn.setAttribute("aria-expanded", String(open));
+    if (focus) (open ? drawerTitle : settingsBtn).focus({ preventScroll: true });
+  }
+
+  // ---------- Boards, the rail and the sentence ----------
 
   const boardsEl = h("div", { class: "sim-boards" });
-  const numbersEl = h("section", { class: "sim-numbers", "aria-label": "Live numbers" });
+  const rail = h("section", { class: "sim-rail", "aria-label": "Live numbers" });
+  const sayEl = h("div", { class: "sim-say" });
   let sentenceEls: HTMLElement[] = [];
-  const main = h("div", { class: "sim-main" }, boardsEl, numbersEl);
 
   type Tile = { key: string; root: HTMLElement; figures: HTMLElement[]; sub: HTMLElement; chart: LiveHandle };
   let tiles: Tile[] = [];
@@ -658,23 +705,26 @@ export function simulateScreen(): Screen {
       { key: "cycle", title: "How long a job takes, start to finish", unit: `average, last ${SIM.window} rounds`, format: (y: number) => y.toFixed(1) },
     ];
     const series = seriesFor();
+    const two = lines.length > 1;
     tiles = specs.map((spec) => {
       const figures = lines.map((line, i) =>
         h(
           "div",
           { class: "sim-figure", "data-figure": `${spec.key}.${i}` },
-          lines.length > 1 ? chip(line.choice, `${LINE_NAMES[i]}, ${methodName(line.choice.method)}`) : null,
+          // The chip names the line and wears its method's colour and mark, which the lane's own chip spells out.
+          two ? chip(line.choice, LINE_NAMES[i]) : null,
           spec.key === "cycle"
             ? h(
                 "div",
                 { class: "sim-pair" },
                 h("div", { class: "sim-pair-item" }, h("b", { class: "sim-big" }, "0"), h("span", { class: "sim-caption" }, "on the floor")),
-                h("div", { class: "sim-pair-item" }, h("b", { class: "sim-big sim-big-order" }, "0"), h("span", { class: "sim-caption" }, "from order, with the wait outside")),
+                // In compare the tile's own line says what the gap is, so the caption stays short.
+                h("div", { class: "sim-pair-item" }, h("b", { class: "sim-big sim-big-order" }, "0"), h("span", { class: "sim-caption" }, two ? "from order" : "from order, with the wait outside")),
               )
             : h("b", { class: "sim-big" }, "0"),
         ),
       );
-      const sub = h("p", { class: "small muted sim-sub" });
+      const sub = h("p", { class: "sim-sub" });
       const chart = liveChart({
         id: `sim-chart-${spec.key}`,
         title: spec.title,
@@ -683,22 +733,47 @@ export function simulateScreen(): Screen {
         yFormat: spec.format,
         yTick: "tick" in spec ? spec.tick : undefined,
         series,
-        height: 150,
+        height: two ? 56 : 72,
       });
       const header = h("h2", { class: "sim-tile-title" }, h("span", {}, spec.title), h("span", { class: "unit" }, spec.unit));
-      return { key: spec.key, figures, sub, chart, root: h("div", { class: "sim-tile plate", "data-number": spec.key }, header, h("div", { class: "sim-figures" }, figures), sub, chart.root) };
+      return { key: spec.key, figures, sub, chart, root: h("div", { class: "sim-tile plate-hud", "data-number": spec.key }, header, h("div", { class: "sim-figures" }, figures), sub, chart.root) };
     });
-    numbersEl.replaceChildren(...tiles.map((t) => t.root));
+    rail.replaceChildren(...tiles.map((t) => t.root));
   }
 
   function ensureBoards(): void {
     if (boards.length === lines.length) return;
     for (const b of boards) b.destroy();
     boards = lines.map((line) => (flat ? flatBoard(host) : stageBoard(host, line)));
-    // Each line's sentence sits right under its own board, so compare never leaves a reader guessing which is which.
-    sentenceEls = boards.map((_b, i) => h("p", { class: "sim-sentence", "data-sentence": String(i), "aria-live": "polite" }));
-    boardsEl.replaceChildren(...boards.map((b, i) => h("div", { class: "sim-lane" }, b.root, sentenceEls[i])));
+    boardsEl.replaceChildren(...boards.map((b) => h("div", { class: "sim-lane" }, b.root)));
     boardsEl.dataset.count = String(boards.length);
+    // The sentences sit together over the dock. In compare each carries its line's name and mark.
+    sentenceEls = boards.map(() => h("span", { class: "sim-sentence-text" }));
+    sayEl.replaceChildren(
+      ...sentenceEls.map((text, i) =>
+        h("p", { class: "plate-hud sim-sentence", "data-sentence": String(i), "aria-live": "polite" }, boards.length > 1 ? h("span", { class: "sim-sentence-line", "data-sentence-line": String(i) }) : null, text),
+      ),
+    );
+    fitBoards();
+  }
+
+  /**
+   * Where the line stands. One line fills the window like hand play and keeps clear of the HUD, the
+   * rail and the dock with the sentence over it. In compare each line has its own band, so the
+   * margins only leave room for its name.
+   */
+  function margins(): Margins {
+    if (lines.length > 1) return { top: 40, bottom: 6, left: 10, right: 10 };
+    const top = hudTop.getBoundingClientRect().bottom;
+    const railLeft = rail.getBoundingClientRect().left;
+    const dockTop = dock.getBoundingClientRect().top;
+    // Before the screen is on the page nothing has a size yet, so the line takes hand play's margins until it does.
+    if (!railLeft || !dockTop) return { top: 108, bottom: 160, left: 28, right: 380 };
+    return { top: top + 20, bottom: innerHeight - dockTop + 64, left: 32, right: innerWidth - railLeft + 28 };
+  }
+
+  function fitBoards(): void {
+    for (const b of boards) b.fit();
   }
 
   function updateNumbers(): void {
@@ -711,11 +786,13 @@ export function simulateScreen(): Screen {
       const cycleBig = big("cycle", i);
       if (cycle === null) cycleBig.replaceChildren("None yet");
       else cycleBig.replaceChildren(cycle.toFixed(1), h("small", {}, " rounds"));
+      cycleBig.classList.toggle("is-none", cycle === null);
       // Order to shipping at the same size, so a cap that moves the queue outside never looks faster for customers than it is.
       const wait = line.orderToShip();
       const orderBig = tiles.find((t) => t.key === "cycle")!.figures[i]!.querySelector<HTMLElement>(".sim-big-order")!;
       if (wait === null) orderBig.replaceChildren("None yet");
       else orderBig.replaceChildren(wait.toFixed(1), h("small", {}, " rounds"));
+      orderBig.classList.toggle("is-none", wait === null);
     });
     const one = lines.length === 1 ? lines[0]! : null;
     const sub = (key: string, text: string) => (tiles.find((t) => t.key === key)!.sub.textContent = text);
@@ -726,7 +803,7 @@ export function simulateScreen(): Screen {
       sub("cycle", one.startToFinish() === null ? `No job has shipped in the last ${SIM.window} rounds.` : one.waiting > 0 ? "The gap is the time orders wait outside the line." : "No orders are waiting outside, so the two match.");
     } else {
       sub("shipped", lines.map((l, i) => `${LINE_NAMES[i]} shipped ${l.state.shipped}`).join(". ") + ".");
-      sub("floor", lines.map((l, i) => `${LINE_NAMES[i]}: ${plural(l.waiting, "order", "orders")} waiting outside`).join(". ") + ".");
+      sub("floor", `Orders waiting outside: ${lines.map((l, i) => `${LINE_NAMES[i]} ${l.waiting}`).join(", ")}.`);
       sub("cycle", "The gap between the two is the time orders wait outside the line.");
     }
     const xs = lines[0]!.history.map((r) => r.round);
@@ -749,11 +826,88 @@ export function simulateScreen(): Screen {
     });
   }
 
+  /** The title plate names the method and its setting, and in compare says both lines share the luck. */
+  function updateTitle(): void {
+    if (lines.length === 1) {
+      const c = chip(lines[0]!.choice);
+      c.dataset.chip = "0";
+      titleSub.replaceChildren(c);
+    } else titleSub.replaceChildren("Two lines on the same luck");
+    sayEl.querySelectorAll<HTMLElement>("[data-sentence-line]").forEach((el, i) => el.replaceChildren(chip(lines[i]!.choice, LINE_NAMES[i])));
+  }
+
+  // ---------- The machine panel ----------
+
+  const panelTitle = h("span", { class: "machine-panel-title", id: "sim-panel-h" });
+  const panelState = h("span", { class: "machine-panel-state" });
+  const panelBoth = h("span", { class: "machine-panel-state sim-panel-both", hidden: true }, "A machine you take down goes down on both lines.");
+  const panelBtn = h("button", { class: "game-btn machine-panel-btn", type: "button", "data-hold-toggle": "" });
+  panelBtn.addEventListener("click", () => {
+    if (selected === null || panelBtn.getAttribute("aria-disabled") === "true") return;
+    hold(selected, panelBtn.dataset.down === "true");
+  });
+  const machinePanel = h(
+    "section",
+    { class: "plate-hud machine-panel sim-panel", "data-machine-panel": "", "aria-labelledby": "sim-panel-h", hidden: true },
+    h("div", { class: "machine-panel-head" }, h("div", { class: "machine-panel-text" }, panelTitle, panelState, panelBoth), h("button", { class: "machine-panel-close", type: "button", "aria-label": "Close", onclick: () => select(null) }, "×")),
+    panelBtn,
+  );
+  // Keyboard and screen reader users open the panel from here, as a click on a machine does.
+  const actions = h(
+    "div",
+    { class: "action-list", role: "group", "aria-label": "Machines" },
+    STATIONS.map((k) => h("button", { class: "game-btn", type: "button", "data-select": String(k), onclick: () => select(k, true) }, `Station ${k}'s machine: take down or bring up`)),
+  );
+
+  /** Opens the machine panel on a station, or closes it. */
+  function select(k: number | null, focus = false): void {
+    selected = k;
+    draw(false);
+    if (focus && k !== null) panelBtn.focus({ preventScroll: true });
+  }
+
+  /** The panel's words: what the machine is doing now, and the one button that changes it. */
+  function updatePanel(): void {
+    machinePanel.hidden = selected === null;
+    if (selected === null) return;
+    const k = selected;
+    const line = lines[0]!;
+    const both = lines.length > 1;
+    const words = machineWords(line, k);
+    const status = line.holdStatus(k);
+    panelTitle.textContent = `Station ${k}, the ${STATION_NAMES[k]}`;
+    panelState.textContent =
+      status === "held"
+        ? "Down until you bring it back up."
+        : status === "goingDown"
+          ? "Goes down at the start of next round."
+          : status === "comingUp"
+            ? "Down now, back up at the start of next round."
+            : line.wasDown(k)
+              ? `${words.tag}.`
+              : both
+                ? "Running on both lines."
+                : (line.state.zones[`machine.${k}`]?.length ?? 0) > 0
+                  ? "Running, with a job in it."
+                  : "Running, waiting for work.";
+    panelBoth.hidden = !both;
+    panelBtn.textContent = words.button;
+    panelBtn.dataset.down = String(words.down);
+    panelBtn.dataset.hold = String(k);
+    // aria-disabled, not disabled, so a keyboard user keeps focus on the button after Bring up.
+    if (words.disabled) panelBtn.setAttribute("aria-disabled", "true");
+    else panelBtn.removeAttribute("aria-disabled");
+    panelBtn.setAttribute("aria-label", `${words.button} Station ${k}${both ? " on both lines" : ""}`);
+    panelBtn.title = words.disabled ? "It comes back up at the start of the next round" : "";
+    machinePanel.dataset.station = String(k);
+  }
+
   function draw(animate: boolean): void {
     ensureBoards();
     lines.forEach((line, i) => boards[i]!.draw(line, animate && !reduced, lines.length > 1 ? LINE_NAMES[i]! : null));
     updateNumbers();
     updateSentences();
+    updatePanel();
     const rounds = lines[0]!.rounds;
     if (noteUntil > 0 && rounds > noteUntil) {
       sharedNote.textContent = "";
@@ -796,6 +950,8 @@ export function simulateScreen(): Screen {
   function setRunning(on: boolean): void {
     running = on && lines[0]!.rounds < MAX_ROUNDS;
     if (running) {
+      // Play gives the line the whole screen, so the settings slide away.
+      if (drawerOpen) setDrawer(false);
       advance(speed.animate);
       schedule();
     } else window.clearTimeout(timer);
@@ -820,6 +976,7 @@ export function simulateScreen(): Screen {
     buildNumbers();
     lastSentence = "";
     sharedNote.textContent = "";
+    updateTitle();
     draw(false);
     updateRestartNote();
   }
@@ -903,10 +1060,10 @@ export function simulateScreen(): Screen {
       const other = methods.find((m) => m.id !== draft.lines[0].method);
       if (other) draft.lines[1] = defaultChoice(other.id);
     }
+    root.classList.toggle("is-compare", view === "compare");
     applied = clone(draft);
     restart();
     renderSetup();
-    root.classList.toggle("is-compare", view === "compare");
     sharedNote.textContent = view === "compare" ? "Two lines, same luck. Press Play to run them together." : "";
     setup.querySelector<HTMLInputElement>(`input[name=sim-view][value=${view}]`)?.focus();
   }
@@ -917,27 +1074,27 @@ export function simulateScreen(): Screen {
     draw(false);
   }
 
-  function toggleWide(): void {
-    const wide = !root.classList.contains("is-wide");
-    root.classList.toggle("is-wide", wide);
-    wideBtn.textContent = wide ? "Show settings" : "Hide settings";
-    wideBtn.setAttribute("aria-pressed", String(wide));
-  }
-
   const root = h(
     "div",
-    { class: "sim", "data-sim": "", "data-flat": flat ? "true" : "false" },
-    h(
-      "header",
-      { class: "page-head sim-head" },
-      h("h1", { tabindex: "-1" }, "Run a simulation"),
-      h("p", { class: "lede" }, "Pick how the line runs and press Play. The line runs by itself, so the class can watch where work piles up."),
-    ),
-    toolbar,
-    h("div", { class: "sim-layout" }, setup, main),
+    { class: still ? "game sim is-still" : "game sim", "data-sim": "", "data-flat": flat ? "true" : "false", "data-drawer": "open" },
+    hudTop,
+    boardsEl,
+    sayEl,
+    h("footer", { class: "hud-bottom" }, dock),
+    rail,
+    drawer,
+    machinePanel,
+    actions,
   );
+  rail.inert = true;
 
   const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      // Escape closes what was opened last: the machine panel, then the settings.
+      if (selected !== null) select(null);
+      else if (drawerOpen) setDrawer(false, true);
+      return;
+    }
     const target = event.target as HTMLElement | null;
     if (target?.closest("input, select, textarea, button, a, summary, [tabindex]:not([tabindex=\"-1\"]), [contenteditable]")) return;
     if (event.code === "Space") {
@@ -949,6 +1106,9 @@ export function simulateScreen(): Screen {
     }
   };
   window.addEventListener("keydown", onKey);
+  // The rail and the dock set where the line may stand, so the camera refits whenever the window changes.
+  const resized = new ResizeObserver(() => fitBoards());
+  resized.observe(root);
 
   renderSetup();
   restart();
@@ -961,6 +1121,7 @@ export function simulateScreen(): Screen {
       alive = false;
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onKey);
+      resized.disconnect();
       for (const t of tiles) t.chart.destroy();
       for (const b of boards) b.destroy();
     },
