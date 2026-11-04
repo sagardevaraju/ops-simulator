@@ -20,6 +20,14 @@ const drawer = (page: Page) => page.locator("[data-settings-drawer]");
 const panel = (page: Page) => page.locator("[data-machine-panel]");
 const holdButton = (page: Page) => page.locator("[data-machine-panel] [data-hold-toggle]");
 const settingsButton = (page: Page) => page.getByRole("button", { name: "Settings", exact: true });
+const summary = (page: Page) => page.locator(".sim-rail");
+const summaryHandle = (page: Page) => page.locator("[data-summary-toggle]");
+
+/** The middle of an element's box, across. */
+async function centreX(page: Page, selector: string): Promise<number> {
+  const box = (await page.locator(selector).first().boundingBox())!;
+  return box.x + box.width / 2;
+}
 
 /** Runs at the fastest speed until the counter reaches at least the given round, then pauses. */
 async function runTo(page: Page, target: number): Promise<void> {
@@ -57,7 +65,7 @@ async function selectMachine(page: Page, station: number): Promise<void> {
 async function expectOneScreen(page: Page): Promise<void> {
   const fit = await page.evaluate(() => {
     const doc = document.documentElement;
-    const rail = document.querySelector<HTMLElement>(".sim-rail")!;
+    const rail = document.querySelector<HTMLElement>(".sim-rail-body")!;
     const dock = document.querySelector<HTMLElement>(".sim-dock")!.getBoundingClientRect();
     return {
       page: doc.scrollHeight <= innerHeight && doc.scrollWidth <= innerWidth,
@@ -151,6 +159,94 @@ test("the settings close on Play, on their close button and on Escape, and the S
   await expect(page.locator("[data-chip]")).toHaveText("CONWIP, 12 cards");
   expect(pageErrors(page)).toEqual([]);
 });
+
+test("Summary collapses to its handle and reopens, never sits open with Settings, and stays collapsed on a reload", async ({ page }) => {
+  await open(page, "#/simulate", 1440, "dark");
+  // Settings open on first load, so Summary waits behind them, then shows when they close.
+  await expect(summary(page)).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(summary(page)).toBeVisible();
+  await expect(summaryHandle(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(summaryHandle(page)).toContainText("Summary");
+  // Collapsed, the line, the round and the dock take the full width.
+  const truckOpen = (await page.locator('.sim-stage [data-count="shipped"]').boundingBox())!;
+  await summaryHandle(page).click();
+  await expect(summary(page)).toBeHidden();
+  await expect(summaryHandle(page)).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(async () => Math.abs((await centreX(page, ".sim-dock")) - 720)).toBeLessThan(2);
+  await expect.poll(async () => Math.abs((await centreX(page, ".sim-round")) - 720)).toBeLessThan(2);
+  await expect.poll(async () => (await page.locator('.sim-stage [data-count="shipped"]').boundingBox())!.x).toBeGreaterThan(truckOpen.x + 150);
+  // Open again from the handle, and collapse from its own close button.
+  await summaryHandle(page).click();
+  await expect(summary(page)).toBeVisible();
+  await expect.poll(async () => Math.abs((await centreX(page, ".sim-round")) - (await centreX(page, ".sim-dock")))).toBeLessThan(2);
+  await expect.poll(() => centreX(page, ".sim-dock")).toBeLessThan(620);
+  await page.getByRole("button", { name: "Collapse summary" }).click();
+  await expect(summary(page)).toBeHidden();
+  // Opening one closes the other.
+  await settingsButton(page).click();
+  await expect(drawer(page)).toBeVisible();
+  await summaryHandle(page).click();
+  await expect(summary(page)).toBeVisible();
+  await expect(drawer(page)).toBeHidden();
+  await settingsButton(page).click();
+  await expect(summary(page)).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(summary(page)).toBeVisible();
+  // A collapse lasts the visit, through a reload.
+  await summaryHandle(page).click();
+  await page.reload();
+  await page.keyboard.press("Escape");
+  await expect(drawer(page)).toBeHidden();
+  await expect(summary(page)).toBeHidden();
+  await expect(summaryHandle(page)).toHaveAttribute("aria-expanded", "false");
+  expect(pageErrors(page)).toEqual([]);
+});
+
+for (const [width, height] of [
+  [1440, 900],
+  [1280, 800],
+] as const) {
+  test(`one line and compare fit ${width} by ${height} with no page scroll, with Summary open and collapsed`, async ({ page }, info) => {
+    // Four states and two runs in one test, so it gets the long timeout.
+    test.slow();
+    await open(page, "#/simulate", width, "dark");
+    await page.setViewportSize({ width, height });
+    await runTo(page, 15);
+    await expect(summary(page)).toBeVisible();
+    await expectOneScreen(page);
+    await summaryHandle(page).click();
+    await expect(summary(page)).toBeHidden();
+    await expect.poll(async () => Math.abs((await centreX(page, ".sim-round")) - width / 2)).toBeLessThan(2);
+    await expectOneScreen(page);
+    await expectNoOverlap(page);
+    await shoot(page, `simulate-running-closed-${width}-dark`, info);
+    // Compare, collapsed first: the two boards run the full width, so the round and the dock centre on the window.
+    await openSettings(page);
+    await page.getByRole("radio", { name: "Compare two lines" }).check({ force: true });
+    await runTo(page, 15);
+    await expect(summary(page)).toBeHidden();
+    const boards = page.locator(".sim-board");
+    const full = (await boards.nth(0).boundingBox())!;
+    expect(full.width).toBeGreaterThan(width - 50);
+    expect(Math.abs((await centreX(page, ".sim-dock")) - width / 2)).toBeLessThan(2);
+    expect(Math.abs((await centreX(page, ".sim-round")) - width / 2)).toBeLessThan(2);
+    await expectOneScreen(page);
+    await expectNoOverlap(page);
+    await shoot(page, `simulate-compare-closed-${width}-dark`, info);
+    // With Summary open the boards narrow to the space left of it, and the panel shows A and B side by side.
+    await summaryHandle(page).click();
+    await expect(summary(page)).toBeVisible();
+    await expect.poll(async () => (await boards.nth(0).boundingBox())!.width).toBeLessThan(width - 300);
+    const railLeft = (await summary(page).boundingBox())!.x;
+    const narrow = (await boards.nth(0).boundingBox())!;
+    expect(narrow.x + narrow.width).toBeLessThan(railLeft);
+    await expect(page.locator('[data-number="shipped"] .chip')).toHaveText(["Line A", "Line B"]);
+    await expectOneScreen(page);
+    await expectNoOverlap(page);
+    expect(pageErrors(page)).toEqual([]);
+  });
+}
 
 test("orders at or above what the line can finish are flagged", async ({ page }) => {
   await open(page, "#/simulate", 1440, "dark");
@@ -404,6 +500,21 @@ test("the flat board takes over without WebGL, in the same frame with the same c
   await expectNoOverlap(page);
   await expectNoOverflow(page);
   await shoot(page, "simulate-flat-1440-dark", info);
+  // Compare on the flat board takes the same full width boards once Summary is collapsed.
+  await page.keyboard.press("Escape");
+  await openSettings(page);
+  await page.getByRole("radio", { name: "Compare two lines" }).check({ force: true });
+  await page.keyboard.press("Escape");
+  await expect(summary(page)).toBeVisible();
+  await summaryHandle(page).click();
+  await expect(summary(page)).toBeHidden();
+  await expect(page.locator(".sim-board-flat")).toHaveCount(2);
+  await expect(page.locator(".sim-board-flat .sim-sentence")).toHaveCount(2);
+  await page.locator('[data-run="step"]').click();
+  await expect.poll(async () => (await page.locator(".sim-board-flat").first().boundingBox())!.width).toBeGreaterThan(1380);
+  await expectOneScreen(page);
+  await expectNoOverlap(page);
+  await shoot(page, "simulate-flat-compare-1440-dark", info);
 });
 
 test("reduced motion still runs the line, with every move a jump", async ({ page }) => {

@@ -95,6 +95,19 @@ export type StageOptions = {
   /** Called with the shipped count as crates reach the truck, so the number moves when the job arrives. */
   onShippedShown?(shipped: number, arrived: boolean): void;
   board?: BoardSetup;
+  /**
+   * The camera. "standard" is hand play's three quarter view. "side" looks at the line almost from
+   * the front and a little lower, so it runs flat from left to right and fills a short, wide board.
+   */
+  view?: StageView;
+};
+
+export type StageView = "standard" | "side";
+
+/** The camera's turn about the vertical and its tilt down onto the floor, in radians, for each view. */
+const VIEWS: Record<StageView, { yaw: number; pitch: number }> = {
+  standard: { yaw: -0.26, pitch: 0.84 },
+  side: { yaw: -0.03, pitch: 0.7 },
 };
 
 /** The site is dark only, so the stage always uses the night palette. */
@@ -818,8 +831,7 @@ export class Stage {
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
     const target = new THREE.Vector3(0, 1.6, 1.2);
-    const yaw = -0.26;
-    const pitch = 0.84;
+    const { yaw, pitch } = VIEWS[this.opts.view ?? "standard"];
     const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     this.camera.position.copy(target).addScaledVector(dir, 120);
     this.camera.up.set(0, 1, 0);

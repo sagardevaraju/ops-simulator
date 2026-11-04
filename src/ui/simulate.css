@@ -1,9 +1,10 @@
 /*
   The simulation mode at #/simulate, built to be read from the back of a room. It wears hand play's
   game frame from board/game.css: the line fills the window, the HUD plates float on top, the run
-  controls sit in the dock at the bottom, and the live numbers stand in a slim rail on the right.
-  The settings slide over that rail, so they never cover the line. Tokens come from styles.css, and
-  the words on the floor reuse hand play's .floor-word and .floor-num.
+  controls sit in the dock at the bottom, and the live numbers sit in Summary, a panel on the right
+  that collapses to its handle. Settings slide over the same column, and the line takes whatever
+  width the column leaves. Tokens come from styles.css, and the words on the floor reuse hand play's
+  .floor-word and .floor-num.
 */
 
 .sim {
@@ -13,9 +14,17 @@
   --top: 96px;
   /* Just over the dock: its 72 pixels, the 24 under it, and a little air. */
   --say-bottom: 108px;
-  /* What is left for the line on the left of the rail. */
-  --area-right: calc(var(--side) + 48px);
+  /* What the line leaves on its right: the gutter, or the right column while Summary or Settings is open. */
+  --area-right: 24px;
+  /* The middle of the line's space, where the round, the sentence and the dock all centre. */
+  --axis: calc((24px + 100% - var(--area-right)) / 2);
+  /* The HUD's tool buttons at the top right, which the compare machine panel keeps clear of. */
+  --tools-w: 400px;
   --card-production: #e86fb8;
+}
+
+.sim[data-side="open"] {
+  --area-right: calc(var(--side) + 48px);
 }
 
 /* ---------- Top HUD ---------- */
@@ -45,8 +54,9 @@
 .sim .sim-round {
   position: absolute;
   top: 20px;
-  left: calc((24px + 100% - var(--area-right)) / 2);
+  left: var(--axis);
   transform: translateX(-50%);
+  transition: left var(--dur-2) var(--ease-out);
 }
 
 .sim-round {
@@ -87,6 +97,7 @@
 /* The dock centres on the part of the window the line uses, so it never runs under the rail. */
 .sim .hud-bottom {
   padding-right: var(--area-right);
+  transition: padding-right var(--dur-2) var(--ease-out);
 }
 
 .sim-dock {
@@ -410,26 +421,67 @@
   color: var(--plate-muted);
 }
 
-/* ---------- The rail of live numbers ---------- */
+/* ---------- Summary: the live numbers ---------- */
 
+/* Its own panel in the right column, styled like Settings, sliding away to its handle in the HUD. */
 .sim-rail {
   position: absolute;
-  z-index: 3;
+  z-index: 5;
   top: var(--top);
   right: 24px;
   bottom: 24px;
   width: var(--side);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--plate);
+  box-shadow: 0 30px 60px -28px rgba(0, 0, 0, 0.85);
+  /* A closed panel leaves the page entirely, and slides in and out on the way. */
+  transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), display var(--dur-2) allow-discrete;
+}
+
+.sim[data-summary="closed"] .sim-rail {
+  display: none;
+  opacity: 0;
+  transform: translateX(24px);
+}
+
+.sim-rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--plate-edge);
+}
+
+.sim-rail-head .sim-drawer-title {
+  font-size: 1.0625rem;
+}
+
+.sim-rail-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
-/* The settings slide over the rail, so the numbers step aside while they are open. */
-.sim[data-drawer="open"] .sim-rail {
-  visibility: hidden;
+/* Inside the panel the readings are sections split by a hairline, not plates of their own. */
+.sim-rail .sim-tile {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.sim-rail .sim-tile + .sim-tile {
+  border-top: 1px solid var(--plate-edge);
+}
+
+/* The handle's chevron. */
+.sim-chevron {
+  display: inline-flex;
 }
 
 .sim-tile {
@@ -437,7 +489,7 @@
   display: grid;
   gap: 6px;
   align-content: start;
-  padding: 11px 14px 8px;
+  padding: 9px 14px 8px;
   min-width: 0;
   flex: none;
 }
@@ -625,14 +677,14 @@
   color: var(--ink);
   background: var(--plate);
   box-shadow: 0 30px 60px -28px rgba(0, 0, 0, 0.85);
-  transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s linear 0s;
+  /* A closed panel leaves the page entirely, and slides in and out on the way. */
+  transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), display var(--dur-2) allow-discrete;
 }
 
 .sim[data-drawer="closed"] .sim-drawer {
-  visibility: hidden;
+  display: none;
   opacity: 0;
   transform: translateX(24px);
-  transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-2);
 }
 
 .sim-drawer-head {
@@ -900,7 +952,97 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sim-drawer,
-  .sim[data-drawer="closed"] .sim-drawer {
+  .sim[data-drawer="closed"] .sim-drawer,
+  .sim-rail,
+  .sim[data-summary="closed"] .sim-rail,
+  .sim .sim-round,
+  .sim .hud-bottom {
     transition: none;
+  }
+}
+
+/* ---------- Compare: two full width boards ---------- */
+
+/* Station 1's flag drops onto the press's frame in the side view, clear of the board's head. */
+.sim.is-compare .sim-tag[data-anchor="down.1"] {
+  translate: -50% calc(var(--u) * 0.6);
+}
+
+/*
+ * In compare the machine panel opens in the HUD row beside the round, so it covers no board: to the
+ * round's left while the right column is free, and to its right while Summary or Settings is open.
+ */
+.sim.is-compare .sim-panel {
+  top: 20px;
+  left: 236px;
+  right: calc(100% - var(--axis) + 80px);
+  width: auto;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px 6px 14px;
+}
+
+.sim.is-compare .sim-panel[hidden] {
+  display: none;
+}
+
+/* The post's count stands to the post's right in the side view, over the low rack, clear of the board's head. */
+.sim.is-compare .sim-stage [data-count="free"] {
+  translate: calc(-50% + var(--u) * 5.4) calc(-100% + var(--u) * 2.6);
+}
+
+.sim.is-compare[data-side="open"] .sim-panel {
+  left: calc(var(--axis) + 80px);
+  right: calc(var(--tools-w) + 36px);
+}
+
+.sim.is-compare .sim-panel .machine-panel-head {
+  display: contents;
+}
+
+.sim.is-compare .sim-panel .machine-panel-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 1px;
+}
+
+.sim.is-compare .sim-panel .machine-panel-title {
+  font-size: 0.875rem;
+}
+
+.sim.is-compare .sim-panel .machine-panel-state {
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+
+.sim.is-compare .sim-panel .machine-panel-btn {
+  order: 1;
+  flex: none;
+  width: auto;
+  height: 40px;
+  padding: 0 14px;
+}
+
+.sim.is-compare .sim-panel .machine-panel-close {
+  order: 2;
+}
+
+/* The note that a take down reaches both lines stays for screen readers. The button's name says it too. */
+.sim.is-compare .sim-panel-both {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@starting-style {
+  .sim[data-summary="open"] .sim-rail,
+  .sim[data-drawer="open"] .sim-drawer {
+    opacity: 0;
+    transform: translateX(24px);
   }
 }

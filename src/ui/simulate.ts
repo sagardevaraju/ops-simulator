@@ -15,7 +15,7 @@ import "./simulate.css";
 import { STATION_NAMES } from "../board/copy";
 import { createFloor, type Floor } from "../board/floor";
 import { cardLookOf } from "../board/three/models";
-import { CONWIP_BOARD, Stage, webglAvailable, type BoardSetup, type BoardView } from "../board/three/stage";
+import { CONWIP_BOARD, Stage, webglAvailable, type BoardSetup, type BoardView, type StageView } from "../board/three/stage";
 import { PPM } from "../core/plant";
 import { planned } from "../methods/mrp";
 import type { ParamSpec } from "../core/types";
@@ -75,6 +75,9 @@ const ICONS = {
   reset: "M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5",
   settings: "M4 7h9m4 0h3M4 17h3m4 0h9M15 4.5v5M9 14.5v5",
   home: "M4 11.5 12 5l8 6.5M6.5 9.8V19h11V9.8",
+  // The Summary handle's chevron points the way the panel will move: left to open it, right to close it.
+  opens: "M14.5 6 8.5 12l6 6",
+  closes: "M9.5 6l6 6-6 6",
 };
 
 function icon(d: string, solid = false): SVGElement {
@@ -91,7 +94,7 @@ function chip(choice: LineChoice, text = choiceSummary(choice)): HTMLElement {
 
 // ---------- One board ----------
 
-type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null): void; fit(): void; destroy(): void };
+type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null): void; fit(m: Margins): void; destroy(): void };
 
 type BoardHost = {
   lite: boolean;
@@ -104,8 +107,6 @@ type BoardHost = {
   pick(station: number): void;
   /** A click on the floor that lands on no machine closes it. */
   miss(): void;
-  /** Where the line may stand inside its board, clear of the HUD, the rail and the dock. */
-  margins(): Margins;
 };
 
 /** The floor for a line's method, as hand play sets it up: CONWIP's post and lane, a kanban post of the release loop's cards, or none. */
@@ -187,8 +188,11 @@ function boardHead(say: HTMLElement | null): { root: HTMLElement; set(name: stri
   };
 }
 
+/** What a compare board carries besides the floor: its sentence for the head. */
+type BoardParts = { say: HTMLElement } | null;
+
 /** The 3D board, built from the first line's floor, so the scene is not built twice as the screen opens. */
-function stageBoard(host: BoardHost, first: SimLine, say: HTMLElement | null): BoardHandle {
+function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHandle {
   const stageEl = h("div", { class: "sim-stage" });
   const labels = h("div", { class: "world-labels", "aria-hidden": "true" });
   const word = (anchor: string, text: string) => h("span", { class: "floor-word", "data-anchor": anchor }, text);
@@ -207,7 +211,7 @@ function stageBoard(host: BoardHost, first: SimLine, say: HTMLElement | null): B
   labels.append(...names, ...waits, orders, cards, shipped, ...outs, ...tags);
   const described = h("p", { class: "visually-hidden" });
   stageEl.append(labels, rows, described);
-  const head = boardHead(say);
+  const head = boardHead(parts?.say ?? null);
   const root = h("div", { class: "sim-board" }, head.root, stageEl);
 
   const stage = new Stage(stageEl, {
@@ -215,6 +219,8 @@ function stageBoard(host: BoardHost, first: SimLine, say: HTMLElement | null): B
     still: host.still,
     slow: host.slow,
     board: setupOf(first),
+    // Two lines stack in short, wide boards, so they take the flatter side view and run across the board's width.
+    view: (parts ? "side" : "standard") satisfies StageView,
     onPick: (t) => (t.kind === "machine" ? host.pick(t.station) : host.miss()),
     onMiss: () => host.miss(),
     onShippedShown: (n) => {
@@ -278,8 +284,8 @@ function stageBoard(host: BoardHost, first: SimLine, say: HTMLElement | null): B
       root.dataset.orders = String(s.ordersIn);
       place();
     },
-    fit() {
-      stage.setMargins(host.margins());
+    fit(m) {
+      stage.setMargins(m);
     },
     destroy() {
       stage.destroy();
@@ -288,9 +294,9 @@ function stageBoard(host: BoardHost, first: SimLine, say: HTMLElement | null): B
 }
 
 /** The flat board: the same floor hand play draws without WebGL, with a click on a machine opening its panel. */
-function flatBoard(host: BoardHost, say: HTMLElement | null): BoardHandle {
+function flatBoard(host: BoardHost, parts: BoardParts): BoardHandle {
   const floor: Floor = createFloor((k) => host.pick(k));
-  const head = boardHead(say);
+  const head = boardHead(parts?.say ?? null);
   const orders = h("p", { class: "sim-flat-orders" });
   const root = h("div", { class: "sim-board sim-board-flat" }, head.root, h("div", { class: "sim-flat-frame" }, floor.root, orders));
   return {
@@ -338,6 +344,29 @@ function boardWords(line: SimLine): string {
 
 // ---------- The screen ----------
 
+/**
+ * Whether Summary is wanted open. It starts open, and a collapse lasts the visit: in this module for
+ * a trip to another screen and back, and in sessionStorage for a reload, where the browser allows it.
+ */
+let summaryWanted = readSummary();
+
+function readSummary(): boolean {
+  try {
+    return sessionStorage.getItem("sim-summary") !== "closed";
+  } catch {
+    return true;
+  }
+}
+
+function saveSummary(open: boolean): void {
+  summaryWanted = open;
+  try {
+    sessionStorage.setItem("sim-summary", open ? "open" : "closed");
+  } catch {
+    // Storage is off, so the choice lasts until the page reloads.
+  }
+}
+
 export function simulateScreen(): Screen {
   const query = new URLSearchParams(location.search);
   const lite = query.get("quality") === "full" ? false : navigator.webdriver || query.get("quality") === "lite";
@@ -373,7 +402,6 @@ export function simulateScreen(): Screen {
     selected: () => selected,
     pick: (k) => select(k),
     miss: () => selected !== null && select(null),
-    margins: () => margins(),
   };
 
   // ---------- Top HUD ----------
@@ -383,12 +411,14 @@ export function simulateScreen(): Screen {
   const roundBox = h("div", { class: "plate-hud hud-round sim-round", role: "status", "aria-live": "off" }, h("span", { class: "hud-eyebrow" }, "Round"), roundNum);
   const settingsBtn = h("button", { class: "plate-hud tool", type: "button", "data-settings": "", "aria-controls": "sim-drawer", "aria-expanded": "true", onclick: () => setDrawer(!drawerOpen, true) }, icon(ICONS.settings), h("span", {}, "Settings"));
   const homeLink = h("a", { class: "plate-hud tool", href: "#/" }, icon(ICONS.home), h("span", {}, "Home"));
+  const summaryIcon = h("span", { class: "sim-chevron" });
+  const summaryBtn = h("button", { class: "plate-hud tool", type: "button", "data-summary-toggle": "", "aria-controls": "sim-rail", "aria-expanded": "false", onclick: () => setSummary(root.dataset.summary !== "open", true) }, summaryIcon, h("span", {}, "Summary"));
   const hudTop = h(
     "header",
     { class: "hud-top" },
     h("div", { class: "plate-hud hud-level sim-title" }, h("div", { class: "hud-level-text" }, h("h1", { class: "hud-title", tabindex: "-1" }, "Run a simulation"), titleSub)),
     roundBox,
-    h("div", { class: "hud-right" }, h("div", { class: "hud-tools" }, settingsBtn, homeLink)),
+    h("div", { class: "hud-right" }, h("div", { class: "hud-tools" }, summaryBtn, settingsBtn, homeLink)),
   );
 
   // ---------- The dock ----------
@@ -697,15 +727,47 @@ export function simulateScreen(): Screen {
     drawerOpen = open;
     root.dataset.drawer = open ? "open" : "closed";
     drawer.inert = !open;
-    rail.inert = open;
     settingsBtn.setAttribute("aria-expanded", String(open));
+    layoutSide();
     if (focus) (open ? drawerTitle : settingsBtn).focus({ preventScroll: true });
+  }
+
+  /** Opens or collapses Summary. Settings and Summary share the right column, so opening Summary closes Settings. */
+  function setSummary(open: boolean, focus = false): void {
+    saveSummary(open);
+    if (open && drawerOpen) setDrawer(false);
+    else layoutSide();
+    if (focus) (open ? railTitle : summaryBtn).focus({ preventScroll: true });
+  }
+
+  /**
+   * Shows Summary when it is wanted and Settings is shut, and tells the frame whether the right column
+   * is taken. While it is, the line, the round and the dock centre on the space left of it. Otherwise
+   * they take the full width.
+   */
+  function layoutSide(): void {
+    const shown = summaryWanted && !drawerOpen;
+    root.dataset.summary = shown ? "open" : "closed";
+    root.dataset.side = shown || drawerOpen ? "open" : "closed";
+    rail.inert = !shown;
+    summaryBtn.setAttribute("aria-expanded", String(shown));
+    summaryBtn.setAttribute("aria-label", shown ? "Summary, collapse" : "Summary, open");
+    summaryIcon.replaceChildren(icon(shown ? ICONS.closes : ICONS.opens));
+    reframe();
   }
 
   // ---------- Boards, the rail and the sentence ----------
 
   const boardsEl = h("div", { class: "sim-boards" });
-  const rail = h("section", { class: "sim-rail", "aria-label": "Live numbers" });
+  // Summary: the live numbers, in a panel that slides over the right column like Settings and collapses to its handle.
+  const railTitle = h("h2", { class: "sim-drawer-title", id: "sim-rail-h", tabindex: "-1" }, "Summary");
+  const railBody = h("div", { class: "sim-rail-body" });
+  const rail = h(
+    "section",
+    { class: "plate-hud sim-rail", id: "sim-rail", "aria-labelledby": "sim-rail-h" },
+    h("div", { class: "sim-rail-head" }, railTitle, h("button", { class: "machine-panel-close", type: "button", "aria-label": "Collapse summary", "data-summary-close": "", onclick: () => setSummary(false, true) }, "×")),
+    railBody,
+  );
   const sayEl = h("div", { class: "sim-say" });
   let sentenceEls: HTMLElement[] = [];
 
@@ -763,13 +825,13 @@ export function simulateScreen(): Screen {
       const header = h("h2", { class: "sim-tile-title" }, h("span", {}, spec.title), h("span", { class: "unit" }, spec.unit));
       return { key: spec.key, figures, sub, chart, root: h("div", { class: "sim-tile plate-hud", "data-number": spec.key }, header, h("div", { class: "sim-figures" }, figures), sub, chart.root) };
     });
-    rail.replaceChildren(...tiles.map((t) => t.root));
+    railBody.replaceChildren(...tiles.map((t) => t.root));
     builtHeight = chartHeight();
   }
 
   /** The charts take the rail's spare height: taller on a window of 860 pixels or more, never so tall that the rail scrolls. */
   let builtHeight = 0;
-  const chartHeight = () => (lines.length > 1 ? (innerHeight >= 860 ? 72 : 56) : innerHeight >= 860 ? 96 : 80);
+  const chartHeight = () => (lines.length > 1 ? (innerHeight >= 860 ? 72 : 48) : innerHeight >= 860 ? 96 : 72);
 
   function ensureBoards(): void {
     if (boards.length === lines.length) return;
@@ -778,7 +840,8 @@ export function simulateScreen(): Screen {
     const two = lines.length > 1;
     sentenceEls = lines.map(() => h("span", { class: "sim-sentence-text" }));
     const sentences = sentenceEls.map((text, i) => h("p", { class: two ? "sim-sentence sim-sentence-head" : "plate-hud sim-sentence", "data-sentence": String(i), "aria-live": "polite" }, text));
-    boards = lines.map((line, i) => (flat ? flatBoard(host, two ? sentences[i]! : null) : stageBoard(host, line, two ? sentences[i]! : null)));
+    const parts = (i: number): BoardParts => (two ? { say: sentences[i]! } : null);
+    boards = lines.map((line, i) => (flat ? flatBoard(host, parts(i)) : stageBoard(host, line, parts(i))));
     boardsEl.replaceChildren(...boards.map((b) => h("div", { class: "sim-lane" }, b.root)));
     boardsEl.dataset.count = String(boards.length);
     sayEl.replaceChildren(...(two ? [] : sentences));
@@ -787,21 +850,49 @@ export function simulateScreen(): Screen {
 
   /**
    * Where the line stands. One line fills the window like hand play and keeps clear of the HUD, the
-   * rail and the dock with the sentence over it. In compare each line has its own band, and the
-   * top margin only leaves room for the truck's count, with the head in the corner the line's slope leaves free.
+   * rail and the dock with the sentence over it. In compare each line has its own full width band
+   * and a side view, and the top margin is a strip for the board's head and its numbers.
    */
   function margins(): Margins {
-    if (lines.length > 1) return { top: 40, bottom: 4, left: 0, right: 0 };
+    if (lines.length > 1) return { top: 56, bottom: 6, left: 0, right: 0 };
     const top = hudTop.getBoundingClientRect().bottom;
-    const railLeft = rail.getBoundingClientRect().left;
     const dockTop = dock.getBoundingClientRect().top;
     // Before the screen is on the page nothing has a size yet, so the line takes hand play's margins until it does.
-    if (!railLeft || !dockTop) return { top: 108, bottom: 160, left: 28, right: 380 };
-    return { top: top + 20, bottom: innerHeight - dockTop + 64, left: 28, right: innerWidth - railLeft + 28 };
+    if (!dockTop) return { top: 108, bottom: 160, left: 28, right: 380 };
+    // The right column is as wide as whichever of Summary or Settings fills it. Offset widths ignore the slide.
+    const right = root.dataset.side === "open" ? Math.max(rail.offsetWidth, drawer.offsetWidth) + 24 + 28 : 28;
+    return { top: top + 20, bottom: innerHeight - dockTop + 64, left: 28, right };
   }
 
-  function fitBoards(): void {
-    for (const b of boards) b.fit();
+  /** The margins the line stands in now, so a reframe can ease from them. */
+  let shownMargins: Margins | null = null;
+  let reframeFrame = 0;
+
+  function fitBoards(m: Margins = margins()): void {
+    cancelAnimationFrame(reframeFrame);
+    shownMargins = m;
+    for (const b of boards) b.fit(m);
+  }
+
+  /**
+   * Moves the line to the space Summary or Settings leaves, easing over a quarter second as the
+   * panel slides. Two lines refit as their boards resize, and still or reduced motion jumps.
+   */
+  function reframe(): void {
+    const to = margins();
+    const from = shownMargins;
+    if (!from || still || reduced || lines.length > 1 || !root.isConnected) return fitBoards(to);
+    cancelAnimationFrame(reframeFrame);
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const u = Math.min(1, (now - t0) / 260);
+      const e = 1 - (1 - u) ** 3;
+      const m = { top: to.top, bottom: to.bottom, left: from.left + (to.left - from.left) * e, right: from.right + (to.right - from.right) * e };
+      shownMargins = m;
+      for (const b of boards) b.fit(m);
+      if (u < 1) reframeFrame = requestAnimationFrame(step);
+    };
+    reframeFrame = requestAnimationFrame(step);
   }
 
   function updateNumbers(): void {
@@ -1114,11 +1205,11 @@ export function simulateScreen(): Screen {
     machinePanel,
     actions,
   );
-  rail.inert = true;
+  layoutSide();
 
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
-      // Escape closes what was opened last: the machine panel, then the settings.
+      // Escape closes what was opened last: the machine panel, then the settings. Summary stays, and its handle collapses it.
       if (selected !== null) select(null);
       else if (drawerOpen) setDrawer(false, true);
       return;
@@ -1157,6 +1248,7 @@ export function simulateScreen(): Screen {
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onKey);
       resized.disconnect();
+      cancelAnimationFrame(reframeFrame);
       for (const t of tiles) t.chart.destroy();
       for (const b of boards) b.destroy();
     },
