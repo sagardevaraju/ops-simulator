@@ -122,7 +122,7 @@ describe("a line", () => {
     for (let i = 0; i < 1000; i++) line.step();
     // About (0.95 - 0.8) x 1000 = 150 jobs. A wide band, since this is one run's luck.
     expect(line.floor).toBeGreaterThan(80);
-    expect(describeLine(line)).toBe("Orders come in at least as fast as the line can finish them, so the floor keeps filling up.");
+    expect(describeLine(line)).toBe("Jobs go onto the floor at least as fast as the line can finish them, so the floor keeps filling up.");
   });
 
   it("says the orders wait outside when every CONWIP card is on a job", () => {
@@ -136,7 +136,7 @@ describe("a line", () => {
   it("says the line keeps up when orders are light and nothing breaks", () => {
     const line = new SimLine(defaultChoice("push"), calm, 5);
     for (let i = 0; i < 300; i++) line.step();
-    expect(describeLine(line)).toMatch(/^The line is keeping up with orders, and the floor holds steady at about \d+ jobs?\.$/);
+    expect(describeLine(line)).toMatch(/^The line is keeping up with orders, with about \d+ jobs? on the floor lately\.$/);
   });
 
   it("starts with an invitation to press Play", () => {
@@ -157,12 +157,21 @@ describe("a line", () => {
 });
 
 describe("the sentence", () => {
+  it("says orders pile up outside, not that the floor fills, when push's pace is below the orders", () => {
+    const line = new SimLine({ method: "push", params: { releaseRatePpm: 500_000, onArrival: 0 } }, { ordersPpm: 900_000, breakdownPpm: 0, breakdownRounds: 1 }, 4);
+    for (let i = 0; i < 300; i++) {
+      line.step();
+      if (i >= 30) expect(describeLine(line)).not.toMatch(/floor keeps filling/);
+    }
+    expect(describeLine(line)).toBe("Orders are piling up outside the line, because jobs are let in slower than orders arrive.");
+  });
+
   it("never says a line with cards is filling its floor, even as it fills to its cap", () => {
     for (const seed of [1, 2, 3]) {
       const line = new SimLine(defaultChoice("conwip"), { ...DEFAULT_SHARED, ordersPpm: 700_000 }, seed);
       for (let i = 0; i < 600; i++) {
         line.step();
-        expect(describeLine(line)).not.toMatch(/filling/);
+        expect(describeLine(line)).not.toMatch(/floor keeps filling/);
       }
     }
   });

@@ -95,7 +95,11 @@ test("Play runs the line by itself, Pause stops it, One round adds one, and Rese
   expect(Number(await board.getAttribute("data-shipped"))).toBeGreaterThan(0);
   expect(Number(await board.getAttribute("data-floor"))).toBeGreaterThanOrEqual(0);
   await expect(page.locator('[data-figure="shipped.0"] .sim-big')).toHaveText(/^\d\.\d\d a round$/);
-  await expect(page.locator('[data-figure="cycle.0"] .sim-big')).toHaveText(/^\d+\.\d rounds$/);
+  await expect(page.locator('[data-figure="cycle.0"] .sim-big:not(.sim-big-order)')).toHaveText(/^\d+\.\d rounds$/);
+  // Order to shipping sits beside it at the same size, and is never shorter than the time on the floor.
+  const onFloor = parseFloat(await page.locator('[data-figure="cycle.0"] .sim-big:not(.sim-big-order)').innerText());
+  const fromOrder = parseFloat(await page.locator('[data-figure="cycle.0"] .sim-big-order').innerText());
+  expect(fromOrder).toBeGreaterThanOrEqual(onFloor);
   await expect(page.locator(".chart canvas")).toHaveCount(3);
   await expect(page.locator(".sim-sentence")).not.toHaveText("Press Play and the line runs itself, one round at a time.");
   await expectNoOverlap(page);
@@ -111,7 +115,7 @@ test("Play runs the line by itself, Pause stops it, One round adds one, and Rese
   await expect(sim(page)).toHaveAttribute("data-running", "false");
   await page.locator('[data-run="reset"]').click();
   await expect.poll(() => round(page)).toBe(0);
-  await expect(page.locator('[data-figure="cycle.0"] .sim-big')).toHaveText("None yet");
+  await expect(page.locator('[data-figure="cycle.0"] .sim-big')).toHaveText(["None yet", "None yet"]);
   expect(pageErrors(page)).toEqual([]);
 });
 

@@ -340,18 +340,19 @@ export type Reading = { kind: ReadingKind; text: string };
 /** Readings that follow a trend, so a little luck can flip them. The others follow an event. */
 const TREND_KINDS: readonly ReadingKind[] = ["filling", "piling", "steady"];
 
-/** Whether orders come in at least as fast as the slowest machine can finish them, by the engine's own formula. */
-export function ordersAtCapacity(line: SimLine): boolean {
-  const capacity = Math.min(...line.settings.stations.map(stationCapacity));
-  return line.settings.orders.ratePpm / PPM >= capacity;
+/** What the slowest machine can finish in a round over the long run, by the engine's own formula. */
+export function capacityOf(line: SimLine): number {
+  return Math.min(...line.settings.stations.map(stationCapacity));
 }
 
 /**
  * One plain sentence on what the line is doing, read from what the engine did. Each sentence says
- * only what its condition shows. A line with no cards fills its floor for sure once orders come in
- * at least as fast as it can finish them. Otherwise "filling" only says more jobs went on than
- * shipped over the last 100 rounds, and orders piling up outside only says fewer went on than came
- * in. A line with cards is never said to fill its floor, since its cards cap it.
+ * only what its condition shows. The floor is said to keep filling only when jobs went onto the
+ * floor over the last 100 rounds at least as fast as the line can finish them, by the engine's
+ * capacity formula. Below that a floor wanders with luck but does not grow without end, so a rise
+ * seen over a few rounds is not called filling. Orders piling up outside says fewer jobs went on
+ * than orders came in, by a clear margin. A line with cards is never said to fill past them. It may
+ * only be taking on jobs until every card is in use.
  */
 export function readLine(line: SimLine): Reading {
   const n = line.rounds;
@@ -392,19 +393,20 @@ export function readLine(line: SimLine): Reading {
   const floorBefore = first?.floor ?? 0;
   const waitingBefore = first?.waiting ?? 0;
   const released = recent.reduce((s, r) => s + r.released, 0);
-  const shipped = recent.reduce((s, r) => s + r.shipped, 0);
   const rise = (by: number) => by >= Math.max(5, 0.05 * recent.length);
-  if (!capped && ordersAtCapacity(line)) {
-    return { kind: "filling", text: "Orders come in at least as fast as the line can finish them, so the floor keeps filling up." };
+  if (!capped && recent.length >= 30 && released / recent.length >= capacityOf(line)) {
+    return { kind: "filling", text: "Jobs go onto the floor at least as fast as the line can finish them, so the floor keeps filling up." };
   }
-  if (!capped && rise(line.floor - floorBefore) && released > shipped) {
-    return { kind: "filling", text: "The floor keeps filling up, because more jobs went on than the line shipped lately." };
+  if (capped && (line.freeCards ?? 0) > 0 && rise(line.floor - floorBefore)) {
+    return { kind: "filling", text: `The line is taking on jobs until all ${line.totalCards} cards are in use.` };
   }
-  if (rise(line.waiting - waitingBefore)) {
+  // A line starting empty always fills a little at first, so a trend waits for a full window.
+  if (first === undefined) return { kind: "early", text: "The first jobs are making their way down the line." };
+  if (line.waiting >= 10 && line.waiting - waitingBefore >= Math.max(10, 0.1 * recent.length)) {
     return { kind: "piling", text: "Orders are piling up outside the line, because jobs are let in slower than orders arrive." };
   }
   const average = Math.round(recent.reduce((s, r) => s + r.floor, 0) / recent.length);
-  return { kind: "steady", text: `The line is keeping up with orders, and the floor holds steady at about ${jobsWord(average)}.` };
+  return { kind: "steady", text: `The line is keeping up with orders, with about ${jobsWord(average)} on the floor lately.` };
 }
 
 export function describeLine(line: SimLine): string {

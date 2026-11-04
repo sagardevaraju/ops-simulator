@@ -555,7 +555,7 @@ export function simulateScreen(): Screen {
     const specs = [
       { key: "shipped", title: "Jobs shipped each round", unit: `average, last ${SIM.window} rounds`, format: (y: number) => y.toFixed(2) },
       { key: "floor", title: "Jobs on the floor", unit: "right now", format: (y: number) => String(Math.round(y)) },
-      { key: "cycle", title: "Start to finish", unit: `average, last ${SIM.window} rounds`, format: (y: number) => y.toFixed(1) },
+      { key: "cycle", title: "How long a job takes, start to finish", unit: `average, last ${SIM.window} rounds`, format: (y: number) => y.toFixed(1) },
     ];
     const series = seriesFor();
     tiles = specs.map((spec) => {
@@ -564,7 +564,14 @@ export function simulateScreen(): Screen {
           "div",
           { class: "sim-figure", "data-figure": `${spec.key}.${i}` },
           lines.length > 1 ? chip(line.choice, `${LINE_NAMES[i]}, ${methodName(line.choice.method)}`) : null,
-          h("b", { class: "sim-big" }, "0"),
+          spec.key === "cycle"
+            ? h(
+                "div",
+                { class: "sim-pair" },
+                h("div", { class: "sim-pair-item" }, h("b", { class: "sim-big" }, "0"), h("span", { class: "sim-caption" }, "on the floor")),
+                h("div", { class: "sim-pair-item" }, h("b", { class: "sim-big sim-big-order" }, "0"), h("span", { class: "sim-caption" }, "from order, with the wait outside")),
+              )
+            : h("b", { class: "sim-big" }, "0"),
         ),
       );
       const sub = h("p", { class: "small muted sim-sub" });
@@ -603,6 +610,11 @@ export function simulateScreen(): Screen {
       const cycleBig = big("cycle", i);
       if (cycle === null) cycleBig.replaceChildren("None yet");
       else cycleBig.replaceChildren(cycle.toFixed(1), h("small", {}, " rounds"));
+      // Order to shipping at the same size, so a cap that moves the queue outside never looks faster for customers than it is.
+      const wait = line.orderToShip();
+      const orderBig = tiles.find((t) => t.key === "cycle")!.figures[i]!.querySelector<HTMLElement>(".sim-big-order")!;
+      if (wait === null) orderBig.replaceChildren("None yet");
+      else orderBig.replaceChildren(wait.toFixed(1), h("small", {}, " rounds"));
     });
     const one = lines.length === 1 ? lines[0]! : null;
     const sub = (key: string, text: string) => (tiles.find((t) => t.key === key)!.sub.textContent = text);
@@ -610,16 +622,11 @@ export function simulateScreen(): Screen {
       sub("shipped", `${plural(one.state.shipped, "job", "jobs")} shipped in all.`);
       const cap = one.totalCards;
       sub("floor", one.waiting > 0 ? `${plural(one.waiting, "more order waits", "more orders wait")} outside the line.` : cap !== null ? `The cards keep it at ${cap} or fewer.` : "No orders are waiting outside.");
-      const wait = one.orderToShip();
-      sub("cycle", wait === null ? `No job has shipped in the last ${SIM.window} rounds.` : `From order to shipping, with the wait outside: ${wait.toFixed(1)} rounds.`);
+      sub("cycle", one.startToFinish() === null ? `No job has shipped in the last ${SIM.window} rounds.` : one.waiting > 0 ? "The gap is the time orders wait outside the line." : "No orders are waiting outside, so the two match.");
     } else {
       sub("shipped", lines.map((l, i) => `${LINE_NAMES[i]} shipped ${l.state.shipped}`).join(". ") + ".");
       sub("floor", lines.map((l, i) => `${LINE_NAMES[i]}: ${plural(l.waiting, "order", "orders")} waiting outside`).join(". ") + ".");
-      const waits = lines.map((l, i) => {
-        const w = l.orderToShip();
-        return `${LINE_NAMES[i]} ${w === null ? "none yet" : w.toFixed(1)}`;
-      });
-      sub("cycle", `From order to shipping, with the wait outside: ${waits.join(", ")} rounds.`);
+      sub("cycle", "The gap between the two is the time orders wait outside the line.");
     }
     const xs = lines[0]!.history.map((r) => r.round);
     const runs = lines.map((l) => runningSeries(l.history));

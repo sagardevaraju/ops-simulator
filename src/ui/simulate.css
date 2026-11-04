@@ -586,3 +586,21 @@
 .live-chart .chart-table {
   min-width: 0;
 }
+
+/* Start to finish shows two numbers at one size: on the floor, and from order with the wait outside. */
+.sim-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-5);
+}
+
+.sim-pair-item {
+  display: grid;
+  gap: 2px;
+}
+
+.sim-caption {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
