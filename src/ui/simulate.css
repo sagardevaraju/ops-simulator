@@ -771,8 +771,15 @@
   width: 100%;
 }
 
+/* Each half of a switch takes the same width, whatever its label's length. */
 .sim-setup .seg label {
+  flex: 1 1 0;
+  min-width: 0;
   padding-inline: var(--s-2);
+}
+
+.sim-view-hint {
+  margin-top: var(--s-2);
 }
 
 /* The methods stack as a list, one row each, so the list grows with METHODS and every name reads in full. */
@@ -781,6 +788,7 @@
 }
 
 .sim-setup .sim-methods label {
+  flex: none;
   justify-content: flex-start;
   gap: var(--s-2);
   padding-inline: var(--s-3);

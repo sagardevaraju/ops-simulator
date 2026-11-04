@@ -608,7 +608,7 @@ export function simulateScreen(): Screen {
       (
         [
           ["one", "One line"],
-          ["compare", "Compare two lines"],
+          ["compare", "Two lines"],
         ] as const
       ).map(([value, label]) => {
         const input = h("input", { type: "radio", name: "sim-view", value, checked: draft.view === value });
@@ -667,10 +667,15 @@ export function simulateScreen(): Screen {
       });
     const lengthBox = h("div", {}, lengthLever());
     const parts: (Node | null)[] = [
-      h("fieldset", { class: "sim-line-set" }, h("legend", { class: "sim-legend" }, "What to show"), viewSeg),
+      h(
+        "fieldset",
+        { class: "sim-line-set" },
+        h("legend", { class: "sim-legend" }, "What to show"),
+        viewSeg,
+        draft.view === "compare" ? h("p", { class: "small muted sim-view-hint" }, "Both lines get the same orders and the same breakdowns, so any difference comes from how they run. A machine you take down goes down on both lines.") : null,
+      ),
       methodPicker(0),
       draft.view === "compare" ? methodPicker(1) : null,
-      draft.view === "compare" ? h("p", { class: "small muted" }, "Both lines get the same orders and the same breakdowns, so any difference comes from how they run. A machine you take down goes down on both lines.") : null,
       restartNote,
       h(
         "fieldset",
@@ -951,7 +956,7 @@ export function simulateScreen(): Screen {
       const c = chip(lines[0]!.choice);
       c.dataset.chip = "0";
       titleSub.replaceChildren(c);
-    } else titleSub.replaceChildren("Two lines on the same luck");
+    } else titleSub.replaceChildren(h("span", { class: "chip chip-neutral" }, "Two lines, same luck"));
   }
 
   // ---------- The machine panel ----------
@@ -1183,7 +1188,7 @@ export function simulateScreen(): Screen {
     applied = clone(draft);
     restart();
     renderSetup();
-    sharedNote.textContent = view === "compare" ? "Two lines, same luck. Press Play to run them together." : "";
+    sharedNote.textContent = "";
     setup.querySelector<HTMLInputElement>(`input[name=sim-view][value=${view}]`)?.focus();
   }
 

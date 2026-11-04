@@ -223,7 +223,7 @@ for (const [width, height] of [
     await shoot(page, `simulate-running-closed-${width}-dark`, info);
     // Compare, collapsed first: the two boards run the full width, so the round and the dock centre on the window.
     await openSettings(page);
-    await page.getByRole("radio", { name: "Compare two lines" }).check({ force: true });
+    await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
     await runTo(page, 15);
     await expect(summary(page)).toBeHidden();
     const boards = page.locator(".sim-board");
@@ -416,7 +416,7 @@ test("a change to orders waits for the next round, and a change to the method of
 
 test("Compare runs two lines on the same luck, stacked, with their numbers side by side", async ({ page }, info) => {
   await open(page, "#/simulate", 1440, "dark");
-  await page.getByRole("radio", { name: "Compare two lines" }).check({ force: true });
+  await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
   await expect(page.locator(".sim-board")).toHaveCount(2);
   await expect(page.locator(".sim-board-head .chip")).toHaveText(["Push, pace 1.00", "CONWIP, 12 cards"]);
   await expect(page.locator(".sim-line-name")).toHaveText(["Line A", "Line B"]);
@@ -503,7 +503,7 @@ test("the flat board takes over without WebGL, in the same frame with the same c
   // Compare on the flat board takes the same full width boards once Summary is collapsed.
   await page.keyboard.press("Escape");
   await openSettings(page);
-  await page.getByRole("radio", { name: "Compare two lines" }).check({ force: true });
+  await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
   await page.keyboard.press("Escape");
   await expect(summary(page)).toBeVisible();
   await summaryHandle(page).click();
@@ -612,7 +612,7 @@ for (const width of WIDTHS) {
 
 test("Compare runs a kanban line against push on the same luck, and a machine clicked on either line goes down on both", async ({ page }, info) => {
   await open(page, "#/simulate", 1440, "dark");
-  await page.getByRole("radio", { name: "Compare two lines" }).check({ force: true });
+  await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
   await pick(page, "1 card Kanban", 1);
   await expect(page.locator(".sim-board-head .chip")).toHaveText(["Push, pace 1.00", "1 card Kanban, cards 3/5/5/5"]);
   await runTo(page, 30);

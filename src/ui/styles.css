@@ -636,6 +636,12 @@ kbd {
   --chip-fill: var(--mrp-fill);
 }
 
+/* A plain fact about the screen, in no method's colour */
+.chip-neutral {
+  --chip: var(--muted);
+  --chip-fill: transparent;
+}
+
 /* Something that has not happened yet: muted words, dashed edge, full opacity */
 .chip-pending {
   --chip: var(--muted);
