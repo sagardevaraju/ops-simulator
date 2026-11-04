@@ -67,7 +67,7 @@ function settingList(current: string): HTMLElement {
           {},
           h(
             "a",
-            { href: `#/experiments/${s.id}`, "aria-current": s.id === current ? "page" : null },
+            { href: `#/_experiments/${s.id}`, "aria-current": s.id === current ? "page" : null },
             h("span", { class: "setting-id" }, s.id),
             h("span", { class: "setting-title" }, s.title),
           ),
@@ -633,7 +633,7 @@ function unknownSetting(id: string): Screen {
       { class: "failure", role: "alert" },
       h("h3", {}, h("span", { class: "andon andon-down", "aria-hidden": "true" }), `There is no setting called ${id}`),
       h("p", {}, "The link may be from an older build. Every named setting the app ships is listed on the experiments screen."),
-      h("div", { class: "btn-group" }, h("a", { class: "btn btn-primary", href: "#/experiments" }, "Open the experiments"), h("a", { class: "btn", href: "#/" }, "Go to the start")),
+      h("div", { class: "btn-group" }, h("a", { class: "btn btn-primary", href: "#/_experiments" }, "Open the experiments"), h("a", { class: "btn", href: "#/" }, "Go to the start")),
     ),
   );
   return { title: "No such setting", nav: "experiments", root };

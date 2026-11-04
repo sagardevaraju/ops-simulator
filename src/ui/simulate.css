@@ -1,0 +1,543 @@
+/*
+  The simulation mode at #/simulate, built to be read from the back of a room: a big Play button,
+  the 3D board, and three big numbers with small running charts. Tokens come from styles.css, and
+  the words on the floor reuse hand play's .floor-word and .floor-num from board/game.css.
+*/
+
+.sim {
+  display: grid;
+  gap: var(--s-4);
+}
+
+.sim-head {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.sim-head h1 {
+  font-size: var(--text-2xl);
+  margin: 0;
+}
+
+.sim-head .lede {
+  margin: 0;
+  max-width: 80ch;
+  font-size: var(--text-base, 1rem);
+}
+
+/* ---------- Toolbar ---------- */
+
+.sim-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3) var(--s-5);
+  padding: var(--s-2) var(--s-3);
+}
+
+.sim-run {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.sim-play {
+  min-width: 11.5rem;
+}
+
+.sim-run kbd {
+  margin-left: 0.35em;
+  font: 700 0.75rem/1 var(--font-display);
+  padding: 4px 6px 3px;
+  border-radius: 3px;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-bottom-width: 2px;
+  color: inherit;
+}
+
+.sim-icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+
+.sim-icon path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sim-icon.is-solid path {
+  fill: currentColor;
+}
+
+.sim-speed {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.sim-speed-label {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.sim-round {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.sim-round b {
+  min-width: 3ch;
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.sim-toolbar .btn-quiet {
+  margin-left: auto;
+}
+
+/* ---------- Layout ---------- */
+
+.sim-layout {
+  display: grid;
+  grid-template-columns: 20rem minmax(0, 1fr);
+  gap: var(--s-5);
+  align-items: start;
+}
+
+.sim.is-wide .sim-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sim.is-wide .sim-setup {
+  display: none;
+}
+
+.sim-main {
+  display: grid;
+  gap: var(--s-4);
+  min-width: 0;
+}
+
+/* ---------- Settings ---------- */
+
+.sim-setup {
+  display: grid;
+  gap: var(--s-6);
+  padding: var(--s-4) var(--s-4) var(--s-5);
+}
+
+.sim-line-set {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.sim-legend {
+  padding: 0;
+  margin-bottom: var(--s-2);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--text-lg);
+}
+
+.sim-setup .seg {
+  display: flex;
+  width: 100%;
+}
+
+.sim-setup .seg label {
+  padding-inline: var(--s-2);
+}
+
+.sim-how {
+  margin: 0;
+}
+
+.sim-setup .lever output {
+  font-size: var(--text-lg);
+}
+
+.sim-setup .hint {
+  margin: 0;
+}
+
+.sim-check {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.sim-check label {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sim-flag[hidden] {
+  display: none;
+}
+
+.sim-flag {
+  margin: 0;
+  color: var(--amber);
+}
+
+.sim-shared-note:empty {
+  display: none;
+}
+
+.sim-shared-note {
+  margin: 0;
+  color: var(--run);
+  font-weight: 600;
+}
+
+.sim-restart {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-2);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--amber);
+}
+
+.sim-restart[hidden] {
+  display: none;
+}
+
+.sim-restart p {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.sim-luck {
+  display: grid;
+  gap: var(--s-2);
+  justify-items: start;
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--border);
+}
+
+.sim-luck p {
+  margin: 0;
+}
+
+/* ---------- Boards ---------- */
+
+.sim-boards {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.sim-board {
+  --plate: #151c23;
+  --plate-edge: rgba(255, 255, 255, 0.09);
+  --plate-ink: #eef1ea;
+  --floor-ink: #eef1ea;
+  --floor-glow: rgba(18, 26, 33, 0.95);
+  --u: 18px;
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--r-3);
+  overflow: hidden;
+  background: radial-gradient(130% 100% at 50% 35%, color-mix(in srgb, var(--bg) 80%, #fff) 0%, var(--bg) 55%, color-mix(in srgb, var(--bg) 82%, #000) 100%);
+  font-family: var(--font-display);
+}
+
+.sim-stage {
+  position: relative;
+  height: clamp(280px, 39vh, 480px);
+}
+
+.sim-boards[data-count="2"] .sim-stage {
+  height: clamp(250px, 33vh, 380px);
+}
+
+/* The shipped count stands clear of Station 3's hold control, to the truck's right. */
+.sim-stage [data-count="shipped"] {
+  margin-left: calc(var(--u) * 2.4);
+}
+
+.sim-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.sim-board-head {
+  position: absolute;
+  top: var(--s-3);
+  left: var(--s-3);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  pointer-events: none;
+}
+
+.sim-line-name {
+  padding: 0.35em 0.7em;
+  border-radius: 4px;
+  background: var(--plate);
+  border: 1px solid var(--plate-edge);
+  color: var(--plate-ink);
+  font-weight: 800;
+  font-size: var(--text-sm);
+}
+
+.sim-board-head .chip {
+  background: color-mix(in srgb, var(--chip-fill) 92%, transparent);
+}
+
+.floor-note {
+  display: block;
+  max-width: 9em;
+  white-space: normal;
+  text-align: center;
+  font-size: clamp(11px, calc(var(--u) * 0.48), 15px) !important;
+  line-height: 1.2;
+}
+
+/* A station's hold control stands over its machine. */
+.sim-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.sim-machine {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  translate: -50% calc(-100% - 6px);
+  pointer-events: auto;
+}
+
+.sim-hold.btn {
+  min-height: 2rem;
+  padding: 0 var(--s-3);
+  font-size: var(--text-sm);
+  background: var(--plate);
+  color: var(--plate-ink);
+  border-color: #7d8b96;
+}
+
+.sim-hold.btn:hover {
+  background: #222d38;
+}
+
+.sim-machine.is-down .sim-hold.btn:not(:disabled) {
+  border-color: var(--run);
+}
+
+.sim-tag {
+  padding: 4px 9px;
+  border-radius: 4px;
+  font-weight: 800;
+  font-size: var(--text-sm);
+  line-height: 1.1;
+  white-space: nowrap;
+  background: var(--plate);
+  color: var(--plate-ink);
+  border: 1.5px solid var(--plate-edge);
+}
+
+.sim-tag[data-tone="down"] {
+  background: var(--down-fill);
+  color: var(--down);
+  border-color: var(--down);
+}
+
+.sim-tag[data-tone="amber"] {
+  background: var(--amber-fill);
+  color: var(--amber);
+  border-color: var(--amber);
+}
+
+.sim-tag[data-tone="run"] {
+  background: var(--run-fill);
+  color: var(--run);
+  border-color: var(--run);
+}
+
+/* The flat board, where WebGL is missing: the controls sit in a row under the drawing. */
+.sim-board-flat {
+  padding: var(--s-12) var(--s-4) var(--s-4);
+  display: grid;
+  gap: var(--s-3);
+}
+
+.sim-flat-controls {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.sim-flat-orders {
+  margin: 0;
+  font-weight: 600;
+}
+
+.sim-board-flat .sim-controls {
+  position: static;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+  pointer-events: auto;
+}
+
+.sim-board-flat .sim-machine {
+  position: static;
+  translate: none;
+  transform: none !important;
+  display: flex;
+  align-items: center;
+}
+
+.sim-board-flat .sim-machine::before {
+  content: attr(data-name);
+  font-weight: 700;
+}
+
+/* ---------- Numbers ---------- */
+
+.sim-numbers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-4);
+  align-items: start;
+}
+
+.sim-tile {
+  display: grid;
+  gap: var(--s-2);
+  align-content: start;
+  padding: var(--s-4);
+  min-width: 0;
+}
+
+.sim-tile-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-base, 1rem);
+}
+
+.sim-tile-title .unit {
+  font-weight: 500;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.sim-tile .live-chart .chart-title {
+  display: none;
+}
+
+.sim-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-6);
+}
+
+.sim-figure {
+  display: grid;
+  gap: var(--s-1);
+  justify-items: start;
+}
+
+.sim-figure .chip {
+  font-size: var(--text-xs);
+}
+
+.sim-big {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-stretch: 85%;
+  font-size: clamp(2.25rem, 2.6vw, 3rem);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sim.is-compare .sim-big {
+  font-size: clamp(1.75rem, 2vw, 2.25rem);
+}
+
+.sim-big small {
+  font-size: 0.42em;
+  font-weight: 700;
+  font-stretch: 100%;
+  color: var(--muted);
+}
+
+.sim-sub {
+  margin: 0;
+  min-height: 1.5em;
+}
+
+.sim-tile .chart-readout {
+  min-height: 1.4em;
+  font-size: var(--text-xs);
+}
+
+/* ---------- The sentence ---------- */
+
+.sim-sentences {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.sim-sentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-2);
+  background: var(--raised);
+  border-left: 4px solid var(--border-strong);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: var(--text-xl);
+  line-height: 1.3;
+  max-width: none;
+}
+
+.sim.is-compare .sim-sentence {
+  font-size: var(--text-lg);
+}
+
+/* A chart's table twin scrolls inside the tile, so an open table never widens it. */
+.live-chart > *,
+.live-chart .chart-table {
+  min-width: 0;
+}

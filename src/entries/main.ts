@@ -10,6 +10,7 @@ import { decisionGameScreen } from "../ui/decisionGame";
 import { handPlayScreen } from "../ui/handPlay";
 import { homeScreen } from "../ui/home";
 import type { Screen } from "../ui/screen";
+import { simulateScreen } from "../ui/simulate";
 import { testTabScreen } from "../ui/testTab";
 
 const SITE = "Push and Pull Production Control Simulator";
@@ -23,11 +24,12 @@ root.dataset.theme = "dark";
 
 // ---------- Shell ----------
 
-// Players see one way in. The experiments are for instructors, behind a quiet footer link, and the
-// correctness checks sit on a route nothing links to.
+// Players see one way in. Instructors get the simulation mode, in the header and behind the footer
+// link. The old experiment tables and the correctness checks sit on routes nothing links to.
 const NAV: { id: Screen["nav"]; href: string; label: string }[] = [
   { id: "play", href: "#/play", label: "Learn the line" },
   { id: "decide", href: "#/decide", label: "Plan a shift" },
+  { id: "simulate", href: "#/simulate", label: "Run a simulation" },
 ];
 
 const navLinks = NAV.map((item) => h("a", { href: item.href, "data-nav": item.id ?? "" }, item.label));
@@ -59,7 +61,7 @@ function shell(): void {
           "div",
           { class: "app-footer-inner" },
           h("span", {}, "Everything runs in your browser. Nothing is saved or sent anywhere."),
-          h("a", { class: "footer-link", href: "#/experiments" }, "For instructors"),
+          h("a", { class: "footer-link", href: "#/simulate" }, "For instructors"),
         ),
       ),
     ),
@@ -90,7 +92,13 @@ function screenFor(hash: string): Screen {
   const path = hash.replace(/^#/, "") || "/";
   const parts = path.split("/").filter(Boolean);
   if (parts.length === 0) return homeScreen();
-  if (parts[0] === "experiments" && parts.length <= 2) return experimentsScreen(parts[1] ? decodeURIComponent(parts[1]) : undefined);
+  if (parts[0] === "_experiments" && parts.length <= 2) return experimentsScreen(parts[1] ? decodeURIComponent(parts[1]) : undefined);
+  if (parts[0] === "simulate" && parts.length === 1) return simulateScreen();
+  // The instructors' page used to live here. An old link lands on the simulation that replaced it.
+  if (parts[0] === "experiments" && parts.length <= 2) {
+    history.replaceState(null, "", "#/simulate");
+    return simulateScreen();
+  }
   if (parts[0] === "play" && parts.length === 1) return handPlayScreen();
   if (parts[0] === "decide" && parts.length === 1) return decisionGameScreen();
   if (parts[0] === "_checks" && parts.length === 1) return testTabScreen();
