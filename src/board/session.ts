@@ -5,7 +5,7 @@
  * file never decides a rule. It only keeps the player's board at the end of each turn, so Check
  * round (src/board/checkRound.ts) can compare it with a clean copy.
  */
-import { holdPress, isDown, noEmit, summarize, transferStation } from "../core/engine";
+import { HOLD_RELEASE, holdPress, isDown, noEmit, summarize, transferStation } from "../core/engine";
 import { EngineError } from "../core/errors";
 import { PLANT_VERSION, PPM } from "../core/plant";
 import { applyAction, hashState, startHandGame, type HandGame } from "../core/replay";
@@ -30,10 +30,21 @@ export type Outcome =
   | { kind: "turnOver"; from: number; next: number; round: number }
   | { kind: "roundOver"; round: number; shippedThisRound: number }
   | { kind: "breakdownSet"; station: number; rounds: number }
+  | { kind: "holdSet"; station: number }
+  | { kind: "holdReleased"; station: number; cancelled: boolean }
   | { kind: "rewound"; toRound: number };
 
-/** A breakdown press, by the turn it was made in. */
-export type Press = { turn: number; station: number; rounds: number };
+/**
+ * A breakdown press or a hold, by the turn it was made in. Check round makes the same ones on its
+ * clean copy, since a chosen breakdown is not a mistake.
+ */
+export type Press = { turn: number; station: number; rounds: number } | { turn: number; station: number; down: boolean; by: number };
+
+/** Where a station's hold stands: up, going down next round, held, or coming back up next round. */
+export type HoldStatus = "up" | "goingDown" | "held" | "comingUp";
+
+/** The holder in a solo game. A group game uses the seat number. */
+export const SOLO_HOLDER = 1;
 
 /** The tutorial plant: three stations at capacity 1, no random breakdowns, the slide start with 7 cards. */
 export function handSettings(seed = 1, cards = 7): RunSettings {
@@ -128,6 +139,23 @@ export class HandSession {
 
   downLeft(station: number): number {
     return this.state.downLeft[station] ?? 0;
+  }
+
+  /** Who holds the station down, 0 when nobody does. */
+  heldBy(station: number): number {
+    return this.state.heldBy[station] ?? 0;
+  }
+
+  /** A hold waiting for the next round's start: 0 for none, the holder for down, HOLD_RELEASE for up. */
+  pendingHold(station: number): number {
+    return this.state.pendingHold[station] ?? 0;
+  }
+
+  holdStatus(station: number): HoldStatus {
+    const pending = this.pendingHold(station);
+    if (pending > 0) return "goingDown";
+    if (pending === HOLD_RELEASE) return "comingUp";
+    return this.heldBy(station) > 0 ? "held" : "up";
   }
 
   private apply(action: ActionBody): void {
@@ -272,6 +300,29 @@ export class HandSession {
     this.presses.push({ turn: this.turn, station, rounds });
     this.game = { ...this.game, state: holdPressThroughEngine(this.game, station, rounds, this) };
     return { kind: "breakdownSet", station, rounds };
+  }
+
+  /**
+   * Takes a station down from the next round's start until release brings it back up. Throws the
+   * engine's refusal, for example when the station is already held.
+   */
+  hold(station: number): Outcome {
+    this.setHold(station, true);
+    return { kind: "holdSet", station };
+  }
+
+  /** Brings a held station back up at the next round's start, or cancels a hold still waiting. */
+  release(station: number): Outcome {
+    const cancelled = this.pendingHold(station) > 0;
+    this.setHold(station, false);
+    return { kind: "holdReleased", station, cancelled };
+  }
+
+  private setHold(station: number, down: boolean): void {
+    this.begin(null);
+    // applyAction throws a refusal before anything is recorded.
+    this.apply({ kind: "hold", station, down, by: SOLO_HOLDER });
+    this.presses.push({ turn: this.turn, station, down, by: SOLO_HOLDER });
   }
 
   /** True when nothing has happened yet this round. */

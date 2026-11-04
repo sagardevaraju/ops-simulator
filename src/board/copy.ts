@@ -171,6 +171,12 @@ export function outcomeWords(o: Outcome): string {
       return `Round ${o.round} is done. ${o.shippedThisRound === 1 ? "1 job" : jobs(o.shippedThisRound).replace(/^no jobs/, "No jobs")} shipped this round.`;
     case "breakdownSet":
       return `Station ${o.station} will break down at the start of next round, for ${o.rounds === 1 ? "1 round" : `${o.rounds} rounds`}.`;
+    case "holdSet":
+      return `Station ${o.station} will go down at the start of next round and stay down until you bring it back up.`;
+    case "holdReleased":
+      return o.cancelled
+        ? `Station ${o.station} won't go down after all.`
+        : `Station ${o.station} will be back up at the start of next round.`;
     case "rewound":
       return `Back to the start of round ${o.toRound}.`;
   }
