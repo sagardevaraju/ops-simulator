@@ -314,9 +314,13 @@ export function experimentsScreen(id: string | undefined): Screen {
   const updateSummary = () => {
     const cells = cellsNow();
     const levers = leverOrder(cells).length;
+    // Points come from the axis itself, so a setting with no sweep axis never reads as 1.67 points.
+    const axis = layout.axis;
+    const points = axis ? new Set(cells.map((c) => axis.toX(c))).size : 1;
+    const where = axis ? `at ${points} ${points === 1 ? "point" : "points"}` : "at one point";
     summary.replaceChildren(
       h("strong", {}, `${cells.length} cells`),
-      `, ${levers} settings at ${cells.length / levers} points, ${choice.replications} replications each of ${thousands(cells[0]!.horizon)} rounds, seed ${RECORD_SEED}.`,
+      `, ${levers} ${levers === 1 ? "setting" : "settings"} ${where}, ${choice.replications} replications each of ${thousands(cells[0]!.horizon)} rounds, seed ${RECORD_SEED}.`,
       choice.replications < setting.replications ? ` The record ran ${setting.replications}, so intervals here are wider.` : " The record's own count.",
     );
   };
@@ -401,6 +405,7 @@ export function experimentsScreen(id: string | undefined): Screen {
     const run = { ...choice };
     controller = new AbortController();
     const started = performance.now();
+    moveFocus = true;
     setView({ kind: "running", progress: { doneRuns: 0, totalRuns: cells.length * run.replications, cellsDone: 0 }, started });
     try {
       const outcome = await runExperiment(
@@ -418,8 +423,12 @@ export function experimentsScreen(id: string | undefined): Screen {
       );
       const done: Done = { results: outcome.results, cells, ranIn: outcome.ranIn, ms: performance.now() - started, replications: run.replications, longRun: run.longRun, sliceWords: sliceWords(layout, run.slice) };
       finished.set(keyOf(setting.id, run), done);
-      if (keyOf(setting.id, run) === keyOf(setting.id, choice)) setView({ kind: "done", done });
+      if (keyOf(setting.id, run) === keyOf(setting.id, choice)) {
+        moveFocus = true;
+        setView({ kind: "done", done });
+      }
     } catch (error) {
+      moveFocus = true;
       if (error instanceof BatchCancelled) setView({ kind: "cancelled" });
       else setView({ kind: "failed", detail: error instanceof Error ? `${error.name}: ${error.message}` : String(error) });
     } finally {
@@ -451,6 +460,21 @@ export function experimentsScreen(id: string | undefined): Screen {
     region.setAttribute("aria-busy", view.kind === "running" ? "true" : "false");
     region.replaceChildren(...renderView());
     if (view.kind === "running") ticker = window.setInterval(paintProgress, 500);
+    if (moveFocus) placeFocus();
+  };
+
+  /** After a change the user caused, focus lands on what replaced the button they pressed. */
+  let moveFocus = false;
+  const placeFocus = () => {
+    moveFocus = false;
+    const smooth = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    if (view.kind === "running") region.querySelector<HTMLElement>("button")?.focus();
+    else if (view.kind === "done") {
+      const heading = region.querySelector<HTMLElement>("#results-h");
+      heading?.scrollIntoView({ behavior: smooth, block: "start" });
+      heading?.focus({ preventScroll: true });
+    } else if (view.kind === "failed") region.querySelector<HTMLElement>(".failure h3")?.focus();
+    else runButton.focus();
   };
 
   const renderView = (): Node[] => {
@@ -501,7 +525,7 @@ export function experimentsScreen(id: string | undefined): Screen {
           heading: "The run stopped before it finished",
           body: "No result from it is shown. Results you already ran are kept. Try again, or pick fewer replications.",
           retry: { label: "Try again", run: () => runButton.click() },
-          other: { label: "Open the correctness checks", href: "#/checks" },
+          other: { label: "Back to the start", href: "#/" },
           detail: view.detail,
         }),
       ];
@@ -548,7 +572,7 @@ export function experimentsScreen(id: string | undefined): Screen {
       h(
         "section",
         { class: "section", "aria-labelledby": "results-h" },
-        h("header", {}, h("h2", { id: "results-h" }, "Results"), h("span", { class: "row" }, h("span", { class: "muted small" }, "This run, the app's engine"), evidenceTag("measured"))),
+        h("header", {}, h("h2", { id: "results-h", tabindex: "-1" }, "Results"), h("span", { class: "row" }, h("span", { class: "muted small" }, "This run, the app's engine"), evidenceTag("measured"))),
         record,
         ...states,
         chartBlock,

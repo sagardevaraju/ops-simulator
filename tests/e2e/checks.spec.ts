@@ -4,7 +4,7 @@ import { expectHouseWords, expectNoOverflow, expectNoOverlap, open, pageErrors, 
 for (const width of WIDTHS) {
   for (const theme of THEMES) {
     test(`checks at ${width} ${theme}`, async ({ page }, info) => {
-      await open(page, "#/checks", width, theme);
+      await open(page, "#/_checks", width, theme);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Correctness checks");
       await expect(page.locator(".tier-result").first()).toHaveText("All 8 passed", { timeout: 60_000 });
       // Every trace and hand list says Sagar has not checked it.
@@ -28,7 +28,7 @@ for (const width of WIDTHS) {
 
 test("the longer checks run in the background, can be cancelled, and then all pass", async ({ page }, info) => {
   test.setTimeout(900_000);
-  await open(page, "#/checks", 1440, "light");
+  await open(page, "#/_checks", 1440, "light");
   await expect(page.locator(".tier-result").first()).toHaveText("All 8 passed", { timeout: 60_000 });
   await page.getByRole("button", { name: "Run the 3 longer checks" }).click();
   await expect(page.getByRole("button", { name: "Cancel the longer checks" })).toBeVisible();

@@ -3,7 +3,7 @@ export type Screen = {
   /** The document title, before the site name. */
   title: string;
   /** Which navigation item is current, or null for none. */
-  nav: "home" | "experiments" | "checks" | null;
+  nav: "home" | "play" | "experiments" | "checks" | null;
   root: HTMLElement;
   /** Stops anything still running, such as a worker, when the user leaves the screen. */
   destroy?(): void;

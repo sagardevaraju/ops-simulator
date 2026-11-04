@@ -6,6 +6,7 @@ import "uplot/dist/uPlot.min.css";
 import "../ui/styles.css";
 import { h } from "../ui/dom";
 import { experimentsScreen } from "../ui/experiments";
+import { decisionGameScreen } from "../ui/decisionGame";
 import { homeScreen } from "../ui/home";
 import type { Screen } from "../ui/screen";
 import { testTabScreen } from "../ui/testTab";
@@ -62,10 +63,9 @@ function themeControl(): HTMLElement {
 
 // ---------- Shell ----------
 
-const NAV: { id: Screen["nav"]; href: string; label: string }[] = [
-  { id: "experiments", href: "#/experiments", label: "Experiments" },
-  { id: "checks", href: "#/checks", label: "Correctness checks" },
-];
+// Players see one way in. The experiments are for instructors, behind a quiet footer link, and the
+// correctness checks sit on a route nothing links to.
+const NAV: { id: Screen["nav"]; href: string; label: string }[] = [{ id: "play", href: "#/play", label: "Play" }];
 
 const navLinks = NAV.map((item) => h("a", { href: item.href, "data-nav": item.id ?? "" }, item.label));
 const main = h("main", { id: "main", class: "shell" });
@@ -96,8 +96,8 @@ function shell(): void {
         h(
           "div",
           { class: "app-footer-inner" },
-          h("span", {}, "Runs entirely in this browser. Nothing is stored or sent."),
-          h("span", {}, "Fonts: Archivo and Atkinson Hyperlegible Next, SIL Open Font License 1.1. Charts: uPlot, MIT."),
+          h("span", {}, "Everything runs in your browser. Nothing is saved or sent anywhere."),
+          h("a", { class: "footer-link", href: "#/experiments" }, "For instructors"),
         ),
       ),
     ),
@@ -112,13 +112,13 @@ function notFound(path: string): Screen {
   const root = h(
     "div",
     { class: "stack-loose" },
-    h("header", { class: "stack-tight page-head" }, h("h1", { tabindex: "-1" }, "This page is not part of the site")),
+    h("header", { class: "stack-tight page-head" }, h("h1", { tabindex: "-1" }, "There's nothing here")),
     h(
       "div",
       { class: "failure", role: "alert" },
-      h("h3", {}, h("span", { class: "andon andon-down", "aria-hidden": "true" }), `Nothing lives at ${path}`),
-      h("p", {}, "The link may be from an older build, or mistyped. The screens that are ready are linked from the start."),
-      h("div", { class: "btn-group" }, h("a", { class: "btn btn-primary", href: "#/" }, "Go to the start"), h("a", { class: "btn", href: "#/experiments" }, "Open the experiments")),
+      h("h3", {}, h("span", { class: "andon andon-down", "aria-hidden": "true" }), `We couldn't find ${path}`),
+      h("p", {}, "The link may be old or mistyped. Head back to the start and you can play from there."),
+      h("div", { class: "btn-group" }, h("a", { class: "btn btn-primary", href: "#/" }, "Go to the start"), h("a", { class: "btn", href: "#/play" }, "Start playing")),
     ),
   );
   return { title: "Not found", nav: null, root };
@@ -129,7 +129,8 @@ function screenFor(hash: string): Screen {
   const parts = path.split("/").filter(Boolean);
   if (parts.length === 0) return homeScreen();
   if (parts[0] === "experiments" && parts.length <= 2) return experimentsScreen(parts[1] ? decodeURIComponent(parts[1]) : undefined);
-  if (parts[0] === "checks" && parts.length === 1) return testTabScreen();
+  if (parts[0] === "play" && parts.length === 1) return decisionGameScreen();
+  if (parts[0] === "_checks" && parts.length === 1) return testTabScreen();
   return notFound(path);
 }
 

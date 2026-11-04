@@ -65,7 +65,7 @@ export function failurePlate(opts: { heading: string; body: string; retry: { lab
   return h(
     "div",
     { class: "failure", role: "alert" },
-    h("h3", {}, h("span", { class: "andon andon-down", "aria-hidden": "true" }), opts.heading),
+    h("h3", { tabindex: "-1" }, h("span", { class: "andon andon-down", "aria-hidden": "true" }), opts.heading),
     h("p", {}, opts.body),
     h(
       "div",

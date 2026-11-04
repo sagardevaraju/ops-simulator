@@ -31,6 +31,7 @@ for (const width of WIDTHS) {
       if (width === 1440 && theme === "light") await shoot(page, "experiments-empty-1440-light", info);
 
       const seconds = await runAndWait(page);
+      await expect(page.locator("#results-h")).toBeFocused();
       console.log(`E1, hand off literal, 10 replications, 20 cells: ${seconds.toFixed(1)} s in ${info.project.name} at ${width} ${theme}`);
       await expect(page.locator(".run-record")).toContainText("in a background worker");
       await expect(page.locator(".chart canvas")).toHaveCount(3);
@@ -72,6 +73,18 @@ test("the guard rail setting states the lesson as its recorded test found it", a
   await expectHouseWords(page);
   await expectNoOverflow(page);
   await shoot(page, "experiments-guardrail-1440-dark", info);
+});
+
+test("instructors reach the experiments from the footer", async ({ page }) => {
+  await open(page, "#/", 1440, "light");
+  await page.getByRole("link", { name: "For instructors" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("When does push equal pull?");
+});
+
+test("RT5 has no sweep axis, so its summary counts one point and never a fraction", async ({ page }) => {
+  await open(page, "#/experiments/E2a.rt5", 1440, "light");
+  await expect(page.locator(".run-summary")).toContainText("5 cells, 5 settings at one point");
+  await expectHouseWords(page);
 });
 
 test("an unknown setting shows a failure plate", async ({ page }, info) => {

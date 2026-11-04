@@ -303,9 +303,11 @@ export function testTabScreen(): Screen {
   };
 
   const paintSummary = () => {
+    const hadFocus = document.activeElement === slowButton;
     const running = slowTier.kind === "running";
-    slowButton.textContent = slowTier.kind === "done" ? `Run the ${slow.length} longer checks again` : `Run the ${slow.length} longer checks`;
-    slowButton.disabled = running;
+    // One button that changes its words, so focus never falls back to the page when a run starts or ends.
+    slowButton.textContent = running ? "Cancel the longer checks" : slowTier.kind === "done" ? `Run the ${slow.length} longer checks again` : `Run the ${slow.length} longer checks`;
+    slowButton.className = running ? "btn" : "btn btn-primary";
     summaryHost.replaceChildren(
       h(
         "div",
@@ -315,7 +317,7 @@ export function testTabScreen(): Screen {
           "div",
           { class: "stack-tight" },
           tierLine("Longer checks", slow, slowTier),
-          h("div", { class: "btn-group" }, running ? null : slowButton, running ? h("button", { class: "btn", type: "button", onclick: () => slowRun?.abort() }, "Cancel the longer checks") : null),
+          h("div", { class: "btn-group" }, slowButton),
         ),
       ),
       // Every check at a glance, each a jump to its plate below.
@@ -337,6 +339,7 @@ export function testTabScreen(): Screen {
         ),
       ),
     );
+    if (hadFocus) slowButton.focus();
   };
 
   const runTier = async (list: readonly Check[], allowPage: boolean, signal: AbortSignal, onTier: (t: TierState) => void) => {
@@ -384,7 +387,7 @@ export function testTabScreen(): Screen {
       paintSummary();
     });
   };
-  slowButton.addEventListener("click", startSlow);
+  slowButton.addEventListener("click", () => (slowTier.kind === "running" ? slowRun?.abort() : startSlow()));
 
   const root = h(
     "div",

@@ -83,6 +83,9 @@ export async function expectHouseWords(page: Page): Promise<void> {
     expect(text.includes(banned), `the page says "${banned}"`).toBe(false);
   }
   expect(text, "a value printed as NaN or undefined").not.toMatch(/\b(nan|undefined|infinity)\b/);
+  // A raw float, such as 1.6666666666666667, anywhere in the page, shown or behind a disclosure.
+  const all = (await page.locator("body").textContent()) ?? "";
+  expect(all.match(/\d\.\d{5,}/g) ?? [], "a number with more than 4 decimal places").toEqual([]);
   expect(text, "an en or em dash in the page text").not.toMatch(/[\u2013\u2014]/);
 }
 
@@ -91,4 +94,13 @@ export async function shoot(page: Page, name: string, info: TestInfo): Promise<v
   if (info.project.name !== "chromium") return;
   await page.waitForTimeout(250);
   await page.screenshot({ path: `${SHOTS}${name}.png`, fullPage: true, scale: "css", animations: "disabled" });
+}
+
+/** Words players never see on the main path: the jargon the game explains in plain words instead. */
+export async function expectPlainWords(page: Page): Promise<void> {
+  const text = (await page.locator("main").innerText()).toLowerCase();
+  for (const jargon of ["floor wip", "throughput", "conwip", "replication", "measured", "arithmetic", "exploratory", "interval", "utilization", "seed"]) {
+    expect(text.includes(jargon), `the player sees "${jargon}"`).toBe(false);
+  }
+  expect(await page.locator("main .tag").count(), "evidence tags on the main path").toBe(0);
 }
