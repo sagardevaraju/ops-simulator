@@ -27,6 +27,13 @@ export type State = {
   progress: number[];
   downLeft: number[];
   pendingDown: number[];
+  /** Who holds each station down with an untimed hold: 0 when not held, else the holder's number. */
+  heldBy: number[];
+  /**
+   * A hold or a release waiting for the next round's start: 0 for nothing waiting, the holder's
+   * number for "take down", HOLD_RELEASE (-1) for "bring up".
+   */
+  pendingHold: number[];
   /**
    * Orders in so far, counting slide setup jobs as orders already in. Used only for conservation
    * with an order stream, and never hashed.
@@ -220,6 +227,13 @@ export type ValidationResult = { ok: true; warnings: string[] } | { ok: false; e
 // Actions.
 
 export type BreakdownAction = { kind: "breakdown"; station: number; rounds: number };
+/**
+ * An untimed hold: down true takes the station down, down false brings it back up. by is who made
+ * it, 1 in a solo game and the seat number in a group game. Only the holder can bring it up.
+ */
+export type HoldAction = { kind: "hold"; station: number; down: boolean; by: number };
+/** What runRound accepts: actions that wait for the next round's start. */
+export type RoundAction = BreakdownAction | HoldAction;
 export type MoveAction = {
   kind: "move";
   station: number;
@@ -234,6 +248,7 @@ export type ActionBody =
   | MoveAction
   | { kind: "release"; count: number }
   | BreakdownAction
+  | HoldAction
   | { kind: "endTurn"; station: number }
   | { kind: "rewind"; toRound: number }
   | { kind: "propose"; method: string; value: number; prediction: number[] }

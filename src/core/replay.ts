@@ -8,7 +8,9 @@ import {
   createInitialState,
   drainShipped,
   finishStation,
+  HOLD_RELEASE,
   holdPress,
+  holdStation,
   noEmit,
   stampNewJobs,
   startStation,
@@ -59,6 +61,11 @@ export function canonicalList(state: State): number[] {
     const strays = state.strayCards[id]!;
     list.push(boxIds.indexOf(id), strays.length);
     for (const card of strays) list.push(CARD_CODE[card.type], card.owner);
+  }
+  // Only a game with a hold has a nonzero entry here, so every other hash is unchanged by this part.
+  // It opens with 4,294,967,295, which no stray box index can be, and HOLD_RELEASE hashes as 4,294,967,295.
+  if (state.heldBy.some((by) => by !== 0) || state.pendingHold.some((hold) => hold !== 0)) {
+    list.push(NULL_BACKLOG, ...state.heldBy, ...state.pendingHold.map((hold) => (hold === HOLD_RELEASE ? NULL_BACKLOG : hold)));
   }
   for (const value of list) {
     if (!Number.isInteger(value) || value < 0 || value > NULL_BACKLOG) {
@@ -266,6 +273,9 @@ export function applyAction(game: HandGame, action: ActionBody, module: Module, 
       if (!Number.isInteger(action.rounds) || action.rounds < 1) throw new EngineError("bad_target", `${action.rounds} rounds`);
       return { ...game, state: holdPress(state, action.station, action.rounds) };
     }
+    case "hold":
+      // Any member may hold, on any turn, and it waits for the next round's start like a press.
+      return { ...game, state: holdStation(state, action.station, action.down, action.by) };
     case "endTurn": {
       mustBeActive(game, action.station);
       if (action.station > 1) return { ...game, active: action.station - 1 };

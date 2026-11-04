@@ -8,7 +8,7 @@
  * every box holds the same number of cards, and shipped is equal. Job ids and move order do not
  * count.
  */
-import { beginRound, createInitialState, holdPress, literalTurn, releaseStep } from "../core/engine";
+import { beginRound, createInitialState, holdPress, holdStation, literalTurn, releaseStep } from "../core/engine";
 import { plantDraws } from "../core/plant";
 import type { Module, RuleEvent, RunSettings, State } from "../core/types";
 import { turnIndex, turnOf, type Press } from "./session";
@@ -108,7 +108,10 @@ export function checkRound(module: Module, settings: RunSettings, turnEnds: read
     const emit = (event: RuleEvent) => events.push(event);
     clean = literalTurn(clean, module, draws, settings, station, emit);
     if (station === 1) clean = releaseStep(clean, module, draws, settings, emit);
-    for (const press of presses) if (press.turn === turn) clean = holdPress(clean, press.station, press.rounds);
+    for (const press of presses) {
+      if (press.turn !== turn) continue;
+      clean = "rounds" in press ? holdPress(clean, press.station, press.rounds) : holdStation(clean, press.station, press.down, press.by);
+    }
 
     const player = turn === activeTurn ? active : turnEnds[turn];
     if (!player) break;

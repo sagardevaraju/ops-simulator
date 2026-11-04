@@ -58,6 +58,8 @@ export function emptyState(params: Params, lineLength: number, zoneIds: string[]
     progress: perStation(),
     downLeft: perStation(),
     pendingDown: perStation(),
+    heldBy: perStation(),
+    pendingHold: perStation(),
     ordersIn: 0,
     jobs: {},
     zones,

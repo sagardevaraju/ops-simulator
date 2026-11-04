@@ -10,7 +10,7 @@
 import { EngineError } from "./errors";
 import { createMetrics, type MetricsSink } from "./metrics";
 import { plantDraws, PPM, type PlantDraws } from "./plant";
-import type { BreakdownAction, Emit, Job, Metrics, Module, RunSettings, State, Summary } from "./types";
+import type { Emit, Job, Metrics, Module, RoundAction, RunSettings, State, Summary } from "./types";
 
 export const ENGINE_VERSION = 1;
 
@@ -19,6 +19,12 @@ export const ENGINE_VERSION = 1;
  * as LIMITS.ordersPerRun. Inferred: about 16 MB of waiting orders.
  */
 export const ORDERS_PER_RUN = 2_000_000;
+
+/** pendingHold's value for a release waiting for the next round's start. A holder is always 1 or more. */
+export const HOLD_RELEASE = -1;
+
+/** The largest holder number, so a holder never meets HOLD_RELEASE in the hash, where it is 4,294,967,295. */
+const MOST_HOLDER = 4_294_967_294;
 
 /**
  * Refuses an order rate whose run could bring more than ORDERS_PER_RUN orders, by the validator's
@@ -87,22 +93,31 @@ function inWindow(settings: RunSettings, station: number, round: number): boolea
   );
 }
 
-/** A station is down this round if a random outage, a press or an admin window says so. */
+/** A station is down this round if a random outage, a press, a hold or an admin window says so. */
 export function isDown(state: State, settings: RunSettings, station: number): boolean {
-  return (state.downLeft[station] ?? 0) > 0 || inWindow(settings, station, state.round);
+  return (state.downLeft[station] ?? 0) > 0 || (state.heldBy[station] ?? 0) > 0 || inWindow(settings, station, state.round);
 }
 
 /**
- * Start of a round: breakdowns, then orders. A press takes effect here and never partway through a
- * round. A station in a window or a press is not up, so it draws no new outage.
+ * Start of a round: holds, breakdowns, then orders. A press, a hold or a release takes effect here
+ * and never partway through a round. A station in a window, a press or a hold is not up, so it
+ * draws no new outage. A hold leaves downLeft alone, so an outage under it still counts down.
  */
 export function beginRound(state: State, draws: PlantDraws, settings: RunSettings): State {
   if (draws.round !== state.round) throw new EngineError("invariant_broken", `plant values for round ${draws.round}, state at ${state.round}`);
   let next = state;
   const downLeft = state.downLeft.slice();
   const pendingDown = state.pendingDown.slice();
+  const heldBy = state.heldBy.slice();
+  const pendingHold = state.pendingHold.slice();
   let changed = false;
   for (let k = 1; k <= state.lineLength; k++) {
+    const hold = pendingHold[k]!;
+    if (hold !== 0) {
+      heldBy[k] = hold === HOLD_RELEASE ? 0 : hold;
+      pendingHold[k] = 0;
+      changed = true;
+    }
     let left = downLeft[k]!;
     const before = left;
     if (left > 0) left--;
@@ -112,13 +127,13 @@ export function beginRound(state: State, draws: PlantDraws, settings: RunSetting
       changed = true;
     }
     const startPpm = settings.stations[k - 1]!.breakdownStartPpm;
-    if (startPpm > 0 && left === 0 && !inWindow(settings, k, state.round) && draws.breakdown(k) < startPpm) {
+    if (startPpm > 0 && left === 0 && heldBy[k] === 0 && !inWindow(settings, k, state.round) && draws.breakdown(k) < startPpm) {
       left = settings.stations[k - 1]!.breakdownLengthRounds;
     }
     downLeft[k] = left;
     if (left !== before) changed = true;
   }
-  if (changed) next = { ...next, downLeft, pendingDown };
+  if (changed) next = { ...next, downLeft, pendingDown, heldBy, pendingHold };
 
   if (next.backlog) {
     const { pattern, ratePpm } = settings.orders;
@@ -226,6 +241,36 @@ export function holdPress(state: State, station: number, rounds: number): State 
 }
 
 /**
+ * An untimed hold (inferred, not on the slides): any player or instructor takes a station down, and
+ * it stays down until the same person brings it back up. Like a press it waits in pendingHold for
+ * the next round's start. Bringing up a hold that has not taken effect yet simply cancels it.
+ * Refused: taking down a station already held or about to be, bringing up a station that is not
+ * held, and bringing up a station someone else holds.
+ */
+export function holdStation(state: State, station: number, down: boolean, by: number): State {
+  if (!whole(station, 1, state.lineLength)) throw new EngineError("bad_target", `station ${station}`);
+  if (!whole(by, 1, MOST_HOLDER)) throw new EngineError("bad_target", `holder ${by}`);
+  const held = state.heldBy[station]!;
+  const pending = state.pendingHold[station]!;
+  const pendingHold = state.pendingHold.slice();
+  if (down) {
+    if (held > 0) throw new EngineError("bad_target", `station ${station} is already held down`);
+    if (pending > 0) throw new EngineError("bad_target", `station ${station} already goes down next round`);
+    pendingHold[station] = by;
+  } else if (pending > 0) {
+    if (by !== pending) throw new EngineError("not_your_turn", `station ${station} was taken down by ${pending}, so only ${pending} can bring it back up`);
+    pendingHold[station] = 0;
+  } else if (held > 0) {
+    if (by !== held) throw new EngineError("not_your_turn", `station ${station} is held down by ${held}, so only ${held} can bring it back up`);
+    if (pending === HOLD_RELEASE) throw new EngineError("bad_target", `station ${station} already comes back up next round`);
+    pendingHold[station] = HOLD_RELEASE;
+  } else {
+    throw new EngineError("bad_target", `station ${station} is not held down`);
+  }
+  return { ...state, pendingHold };
+}
+
+/**
  * Conservation at the end of a round. Normally the module's full check. Inside runGame the counts
  * are checked every round, and the full check, which costs time in proportion to WIP, runs at least
  * every WIP / 16 rounds and at the end of the game. So up to 31 jobs it still runs every round.
@@ -261,7 +306,7 @@ function releaseState(state: State): State {
 
 /**
  * One whole round under the rules. Hand play goes through src/core/replay.ts, so the only actions
- * here are breakdown presses, which any member may make and which take effect next round.
+ * here are breakdown presses and holds, which any member may make and which take effect next round.
  * Conservation is checked at the end of every round.
  */
 export function runRound(
@@ -269,7 +314,7 @@ export function runRound(
   module: Module,
   draws: PlantDraws,
   settings: RunSettings,
-  actions: readonly BreakdownAction[],
+  actions: readonly RoundAction[],
   emit: Emit,
   sink?: MetricsSink,
 ): State {
@@ -284,7 +329,9 @@ export function runRound(
     next = releaseStep(next, module, draws, settings, emit, sink);
     for (const k of order) next = startStation(next, module, k, emit, sink);
   }
-  for (const action of actions) next = holdPress(next, action.station, action.rounds);
+  for (const action of actions) {
+    next = action.kind === "hold" ? holdStation(next, action.station, action.down, action.by) : holdPress(next, action.station, action.rounds);
+  }
   checkRound(next, module);
   if (sink) sink.endRound(next);
   return { ...next, round: next.round + 1 };
