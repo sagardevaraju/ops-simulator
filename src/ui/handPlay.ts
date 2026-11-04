@@ -16,13 +16,14 @@ import type { Screen } from "./screen";
 const ROUNDS = 8;
 const THEME_KEY = "ops-sim-theme";
 
-type Step = { kind: StepKind; label: string; needed: boolean; done: boolean };
+type Step = { kind: StepKind; label: string; needed: boolean; done: boolean; blocked?: boolean; wrong?: boolean };
 
 function icon(d: string): SVGElement {
   return svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d }));
 }
 
 const ICONS = {
+  auto: "M4 6.5v11l7.5-5.5zm8.5 0v11l7.5-5.5z",
   check: "M9 4h6m-6 0a2 2 0 0 0-2 2H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-1a2 2 0 0 0-2-2m-6 0a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M8.5 13.5l2.5 2.5 4.5-5",
   rewind: "M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5",
   pause: "M8.5 5.5v13m7-13v13",
@@ -84,7 +85,13 @@ function gameScreen(): Screen {
   let check: ReturnType<typeof checkRound> | null = null;
   let toastTimer = 0;
   let paused = false;
+  let alive = true;
   let started = query.has("skipintro");
+  /** A move the rules do not call for waits for a second press, so a mistake is always a choice. */
+  let confirm: "release" | "end" | null = null;
+  let autoplaying = false;
+  /** Rounds the game played for the player, so the level end never claims them as the player's own. */
+  let autoRounds = 0;
 
   // ---------- Frame ----------
 
@@ -105,19 +112,22 @@ function gameScreen(): Screen {
   const coachLine = h("p", { class: "coach-line" });
   const coachRule = h("p", { class: "coach-rule", hidden: true });
   const coachSteps = h("ol", { class: "coach-steps", "aria-label": "This turn's steps" });
-  const coach = h("aside", { class: "coach", "aria-live": "polite", "data-coach": "" }, h("span", { class: "coach-eyebrow" }, coachChip, coachEyebrowText), coachSaid, coachLine, coachRule, coachSteps);
+  const coachAction = h("div", { class: "coach-action" });
+  const coach = h("aside", { class: "coach", "aria-live": "polite", "data-coach": "" }, h("span", { class: "coach-eyebrow" }, coachChip, coachEyebrowText), coachSaid, coachLine, coachRule, coachSteps, coachAction);
 
   const toast = h("div", { class: "plate-hud toast", role: "status" });
 
   const roundLabel = h("span", { class: "hud-round-label" });
   const pips = h("span", { class: "round-pips", "aria-hidden": "true" });
   const inUse = h("span", { class: "hud-num" });
+  const floorStat = h("div", { class: "plate-hud hud-stat", "data-stat": "floor" }, h("span", { class: "hud-eyebrow" }, "On the floor"), inUse);
+  const autoBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-tool": "auto", onclick: () => void autoRound() }, icon(ICONS.auto), "Play the round");
   const checkBtn = h("button", { class: "plate-hud tool", type: "button", "data-tool": "check", onclick: () => runCheck() }, icon(ICONS.check), h("span", {}, "Check round"));
   const rewindBtn = h("button", { class: "plate-hud tool", type: "button", "data-tool": "rewind", onclick: () => rewind() }, icon(ICONS.rewind), h("span", {}, "Rewind"));
   const pauseBtn = h("button", { class: "plate-hud tool tool-icon", type: "button", "aria-label": "Pause", "data-tool": "pause", onclick: () => setPaused(true) }, icon(ICONS.pause));
 
   const tokens = [1, 2, 3].map((k) => h("span", { class: "token", "data-token": String(k) }, String(k)));
-  const endTurnBtn = h("button", { class: "end-turn", type: "button", "data-action": "end", onclick: () => act(() => session.endTurn()) }, "End turn", h("kbd", {}, "Space"));
+  const endTurnBtn = h("button", { class: "end-turn", type: "button", "data-action": "end", onclick: () => endTurn() }, "End turn", h("kbd", {}, "Space"));
   const actions = h("div", { class: "action-list", role: "group", "aria-label": "Actions this turn" });
 
   // ---------- Overlays ----------
@@ -187,7 +197,7 @@ function gameScreen(): Screen {
 
   const root = h(
     "div",
-    { class: "game", "data-game": "" },
+    { class: still ? "game is-still" : "game", "data-game": "" },
     h("h1", { class: "visually-hidden", tabindex: "-1" }, "Hand play, level 1: learn the line"),
     h(
       "header",
@@ -199,7 +209,7 @@ function gameScreen(): Screen {
         h("div", { class: "hud-level-text" }, h("span", { class: "hud-title" }, "Learn the line"), h("span", { class: "hud-goal" }, "Goal: keep jobs flowing for 8 rounds")),
       ),
       h("div", { class: "plate-hud hud-round", role: "group", "aria-label": "Round" }, roundLabel, pips),
-      h("div", { class: "hud-right" }, h("div", { class: "plate-hud hud-stat" }, h("span", { class: "hud-eyebrow" }, "Cards in use"), inUse), h("div", { class: "hud-tools" }, checkBtn, rewindBtn, pauseBtn)),
+      h("div", { class: "hud-right" }, floorStat, h("div", { class: "hud-tools" }, checkBtn, rewindBtn, pauseBtn)),
     ),
     stageEl,
     h(
@@ -211,6 +221,7 @@ function gameScreen(): Screen {
         h("div", { class: "turn-order", role: "group", "aria-label": "Turn order" }, h("span", { class: "hud-eyebrow" }, "Turns run", h("br"), "right to left"), tokens[0], arrow(), tokens[1], arrow(), tokens[2]),
         h("span", { class: "dock-rule", "aria-hidden": "true" }),
         endTurnBtn,
+        autoBtn,
       ),
     ),
     actions,
@@ -228,11 +239,24 @@ function gameScreen(): Screen {
     onPick: (t) => pick(t),
     onHover: () => {},
     // The free card count follows the post, so it ticks up as each card lands back home.
-    onCardsShown: (free) => freeCount.querySelector("b")?.replaceChildren(String(free), h("em", {}, ` of ${session.totalCards}`)),
+    onCardsShown: (free, landed) => {
+      freeCount.querySelector("b")?.replaceChildren(String(free), h("em", {}, ` of ${session.totalCards}`));
+      if (landed) pulse(freeCount);
+    },
+    // The shipped count moves when the crate reaches the truck, not at the click.
+    onShippedShown: (shipped, arrived) => {
+      shippedCount.querySelector("b")!.textContent = String(shipped);
+      if (arrived) pulse(shippedCount);
+    },
   });
   stage.setMargins({ top: 108, bottom: 104, left: 28, right: 28 });
 
   // ---------- The engine's steps for the active station ----------
+
+  function floorJobs(): number {
+    const s = session.state;
+    return s.nextJobId - 1 - s.shipped;
+  }
 
   function steps(): Step[] {
     const k = session.active;
@@ -242,12 +266,22 @@ function gameScreen(): Screen {
       { kind: "start", label: "Start next", needed: session.startWouldMove(), done: p.has("start") },
     ];
     if (k === 3) list.push({ kind: "transfer", label: "Ship", needed: session.hasTransfer(), done: p.has("transfer") });
-    if (k === 1) list.push({ kind: "release", label: "Bring in", needed: session.ruleReleaseCount() > 0, done: p.has("release") && session.ruleReleaseCount() === 0 });
+    if (k === 1) {
+      const over = floorJobs() > session.totalCards;
+      const blocked = session.freeCards === 0 && !p.has("release");
+      list.push({ kind: "release", label: over ? "Over the cap" : blocked ? "No card" : "Bring in", needed: session.ruleReleaseCount() > 0, done: !over && p.has("release") && session.ruleReleaseCount() === 0, blocked: blocked || over, wrong: over });
+    }
     return list;
   }
 
   function instruction(step: Step | undefined): string {
     const k = session.active;
+    if (floorJobs() > session.totalCards) {
+      return `A job came in without a card, so the floor is over the cap of ${session.totalCards}. Rewind to undo it, or press End turn and see what Check round says.`;
+    }
+    if (!step && k === 1 && session.freeCards === 0 && !session.pressed.has("release")) {
+      return `No card is free: all ${session.totalCards} are on jobs and the floor is full, so no new job comes in. Press End turn.`;
+    }
     if (!step) return k > 1 ? `That's everything for Station ${k}. Press End turn to hand over to Station ${k - 1}.` : "That's everything for Station 1. Press End turn to finish the round.";
     if (step.kind === "finish") return `Click the ${STATION_NAMES[k]} to finish its job.`;
     if (step.kind === "start") return `Click the rack waiting for Station ${k} to start the next job.`;
@@ -277,12 +311,18 @@ function gameScreen(): Screen {
     const shownRound = Math.min(session.round, ROUNDS);
     roundLabel.replaceChildren("Round ", h("b", {}, String(shownRound)), ` of ${ROUNDS}`);
     pips.replaceChildren(...Array.from({ length: ROUNDS }, (_, i) => h("i", { class: i + 1 < session.round ? "is-done" : i + 1 === session.round ? "is-now" : "" })));
-    inUse.replaceChildren(String(session.totalCards - session.freeCards), h("small", {}, ` of ${session.totalCards}`));
+    const onFloor = s.nextJobId - 1 - s.shipped;
+    inUse.replaceChildren(String(onFloor), h("small", {}, ` of ${session.totalCards} max`));
+    floorStat.classList.toggle("is-full", onFloor === session.totalCards);
+    floorStat.classList.toggle("is-over", onFloor > session.totalCards);
+    autoBtn.hidden = session.round < 4 || over;
+    // Playing on from a board over the cap would hide the mistake, so the round waits for a rewind.
+    autoBtn.disabled = autoplaying || paused || onFloor > session.totalCards;
+    autoBtn.title = onFloor > session.totalCards ? "Rewind to fix the floor first" : "";
     for (const [i, el] of counts.entries()) {
       const n = s.zones[`inbound.${i + 1}`]?.length ?? 0;
       el.querySelector("b")!.textContent = String(n);
     }
-    shippedCount.querySelector("b")!.textContent = String(s.shipped);
     plates.forEach((el, i) => el.classList.toggle("is-active", !over && session.active === i + 1));
     tokens.forEach((el, i) => {
       el.classList.toggle("is-now", !over && session.active === i + 1);
@@ -292,7 +332,7 @@ function gameScreen(): Screen {
     const list = steps();
     const next = list.find((st) => st.needed);
     endTurnBtn.classList.toggle("is-ready", !over && !next);
-    endTurnBtn.disabled = over || paused;
+    endTurnBtn.disabled = over || paused || autoplaying;
     checkBtn.disabled = over || (session.turnEnds.length === 0 && session.pressed.size === 0);
     rewindBtn.disabled = !session.canRewind();
 
@@ -300,7 +340,15 @@ function gameScreen(): Screen {
     coach.classList.remove("is-check");
     coach.style.removeProperty("--tone");
     coachRule.hidden = true;
-    if (check) {
+    coachAction.replaceChildren();
+    if (over) {
+      coachChip.textContent = "Level 1";
+      coachEyebrowText.textContent = "Complete";
+      coachSaid.textContent = "";
+      coachLine.textContent = `The shift is over. Your line shipped ${s.shipped === 1 ? "1 job" : `${s.shipped} jobs`}.`;
+      coachSteps.hidden = true;
+      coachAction.append(h("button", { class: "game-btn is-primary", type: "button", onclick: () => (ending.hidden = false) }, "See your results"));
+    } else if (check) {
       const words = checkWords(check);
       coach.classList.add("is-check");
       coach.style.setProperty("--tone", words.tone === "good" ? "var(--lamp-run)" : words.tone === "todo" ? "var(--lamp-amber)" : "var(--lamp-down)");
@@ -313,15 +361,20 @@ function gameScreen(): Screen {
         coachRule.replaceChildren(h("b", {}, "The rule: "), words.rule);
       }
       coachSteps.hidden = words.tone !== "todo";
+      if (check.kind === "mistake") {
+        const r = check.round;
+        coachAction.append(h("button", { class: "game-btn", type: "button", "data-fix": "", onclick: () => rewindTo(r) }, `Rewind to round ${r} to fix it`));
+      }
     } else {
       coachChip.textContent = `Station ${session.active}`;
       coachEyebrowText.textContent = session.turn === 0 && session.pressed.size === 0 ? "Goes first" : "Your turn";
-      coachSaid.textContent = said;
-      coachLine.textContent = instruction(next);
+      // A refusal or a nudge is the one thing to read, so it takes the main line on its own.
+      coachSaid.textContent = "";
+      coachLine.textContent = confirm ? said : instruction(next);
       coachSteps.hidden = false;
     }
     coachSteps.replaceChildren(
-      ...list.map((st, i) => h("li", { class: st === next ? "is-now" : st.done ? "is-done" : "" }, h("i", {}, st.done && st !== next ? "✓" : String(i + 1)), st.label)),
+      ...list.map((st, i) => h("li", { class: st === next ? "is-now" : st.wrong ? "is-wrong" : st.blocked ? "is-blocked" : st.done ? "is-done" : "" }, h("i", {}, st.blocked ? "×" : st.done && st !== next ? "✓" : String(i + 1)), st.label)),
     );
 
     // Keyboard and screen reader actions mirror the clickable line.
@@ -334,7 +387,7 @@ function gameScreen(): Screen {
           ...(k === 3 ? ([["transfer", "Ship finished jobs", () => session.transfer()]] as [string, string, () => Outcome][]) : []),
           ...(k === 1 ? ([["release", "Bring in a job", () => session.releaseOne()]] as [string, string, () => Outcome][]) : []),
         ];
-    actions.replaceChildren(...buttons.map(([kind, label, run]) => h("button", { class: "game-btn", type: "button", "data-action": kind, onclick: () => act(run) }, label)));
+    actions.replaceChildren(...buttons.map(([kind, label, run]) => h("button", { class: "game-btn", type: "button", "data-action": kind, onclick: () => (kind === "release" ? bringIn() : act(run)) }, label)));
 
     root.dataset.round = String(session.round);
     root.dataset.active = String(session.active);
@@ -358,15 +411,38 @@ function gameScreen(): Screen {
     const targetAnchor = check ? `top.${k}` : next?.kind === "transfer" ? "top.ship" : next?.kind === "release" ? "top.release" : `top.${k}`;
     const target = anchors[targetAnchor];
     if (!target) return;
-    const w = coach.offsetWidth;
-    const hgt = coach.offsetHeight;
-    const box = stage.machineBox(k);
-    const safeTop = (root.querySelector(".hud-top")?.getBoundingClientRect().bottom ?? 90) + 40;
-    const maxX = innerWidth - w - 24;
-    const y = Math.max(safeTop, Math.min(box.top, target.y) - hgt - 24);
-    const overlaps = (x: number) => x < box.right + 16 && x + w > box.left - 16 && y < box.bottom && y + hgt > box.top - 8;
-    const candidates = [box.left - w - 40, box.right + 40, target.x - w - 64].map((x) => Math.max(24, Math.min(maxX, x)));
-    const x = candidates.find((c) => !overlaps(c)) ?? candidates[0]!;
+    // Keep clear of every machine and of the counts above the post and the truck, as near the target as possible.
+    const avoid = [...[1, 2, 3].map((n) => stage.machineBox(n)), stage.postBox()];
+    for (const el of [freeCount, shippedCount]) {
+      const r = el.getBoundingClientRect();
+      const host = stageEl.getBoundingClientRect();
+      avoid.push({ left: r.left - host.left, right: r.right - host.left, top: r.top - host.top, bottom: r.bottom - host.top });
+    }
+    const safeTop = (root.querySelector(".hud-top")?.getBoundingClientRect().bottom ?? 90) + 24;
+    // Overlap with anything on the line costs far more than distance, so the coach covers as little as it can.
+    const overlap = (x: number, y: number) =>
+      avoid.reduce((sum, b) => sum + Math.max(0, Math.min(x + w, b.right + 6) - Math.max(x, b.left - 6)) * Math.max(0, Math.min(y + hgt, b.bottom + 6) - Math.max(y, b.top - 6)), 0);
+    // Search the open band above the line for the least covered spot nearest the target.
+    let best: { x: number; y: number; cost: number; width: number } | null = null;
+    let w = 352;
+    let hgt = 0;
+    for (const width of [352]) {
+      coach.style.width = `${width}px`;
+      w = width;
+      hgt = coach.offsetHeight;
+      const maxX = innerWidth - w - 24;
+      for (let y = safeTop; y <= safeTop + 120; y += 20) {
+        for (let x = 24; x <= maxX; x += 12) {
+          const cost = overlap(x, y) * 40 + Math.abs(x + w / 2 - target.x) + (y - safeTop) * 2;
+          if (!best || cost < best.cost) best = { x, y, cost, width };
+        }
+      }
+    }
+    coach.style.width = `${best!.width}px`;
+    w = best!.width;
+    hgt = coach.offsetHeight;
+    const x = best!.x;
+    const y = best!.y;
     coach.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     const fromX = x + w / 2 < target.x ? x + w - 2 : x + 2;
     leaderLine.setAttribute("x1", String(Math.round(fromX)));
@@ -385,13 +461,26 @@ function gameScreen(): Screen {
     const most = Math.max(...rounds.map((r) => r.wip));
     const shipped = rounds[rounds.length - 1]?.shipped ?? 0;
     const lines: (string | Node)[] = [`Your line shipped `, h("b", {}, shipped === 1 ? "1 job" : `${shipped} jobs`), ` in ${ROUNDS} rounds.`];
-    if (steady) lines.push(` For the last four rounds it shipped ${last[0] === 1 ? "one job" : `${last[0]} jobs`} every round.`);
+    if (steady && last[0] === 1) lines.push(" From round 5 on it shipped one job every round, as fast as machines that each finish one job a round can go.");
+    else if (steady) lines.push(` For the last four rounds it shipped ${last[0]} jobs every round.`);
     const cap = most <= session.totalCards ? `The floor never held more than ${most} jobs at the end of a round. That's the cards at work: with ${session.totalCards} cards and a card on every job, it can't hold more.` : `The floor reached ${most} jobs, more than the ${session.totalCards} cards, because some jobs came in without a card. Check round shows where.`;
+    // A round where nothing shipped is explained from the player's own board, not assumed.
+    const flat = rounds.filter((r, i) => i > 0 && perRound[i] === 0).map((r) => r.round);
+    const gap = flat.length > 0 ? `No job shipped in round ${flat.join(" or ")}: the packer had nothing to finish, because a gap further up the line had just reached it.` : "";
+    const verdict = checkRound(session.module, session.settings, session.turnEnds, session.presses, session.state, session.active);
+    // After round 8 the next turn has not been played, so only a real mistake counts against the run.
+    const clean = verdict.kind !== "mistake";
     endBody.replaceChildren(
+      ...[
       h("p", {}, ...lines),
-      h("ol", { class: "end-tally", "aria-label": "Shipped by the end of each round" }, rounds.map((r) => h("li", { "aria-label": `Round ${r.round}: ${r.shipped} shipped` }, h("b", {}, String(r.shipped)), h("span", { style: `height: ${(r.shipped / top) * 78}%` })))),
-      h("ol", { class: "end-axis", "aria-hidden": "true" }, rounds.map((r) => h("li", {}, `Round ${r.round}`))),
+      h("span", { class: "hud-eyebrow" }, "Total shipped by the end of each round"),
+      h("ol", { class: "end-tally", "aria-label": "Total shipped by the end of each round" }, rounds.map((r) => h("li", { class: flat.includes(r.round) ? "is-flat" : "", "aria-label": `Round ${r.round}: ${r.shipped} shipped in all` }, h("b", {}, String(r.shipped)), h("span", { style: `height: ${(r.shipped / top) * 78}%` })))),
+      h("ol", { class: "end-axis", "aria-hidden": "true" }, rounds.map((r) => h("li", {}, String(r.round)))),
+      h("span", { class: "end-axis-title", "aria-hidden": "true" }, "Round"),
+      gap ? h("p", {}, gap) : null,
       h("p", {}, cap),
+      h("p", { class: clean ? "end-clean" : "end-off" }, clean ? (autoRounds > 0 ? `Clean run: every turn matched the rules, with ${autoRounds === 1 ? "1 round" : `${autoRounds} rounds`} played for you.` : "Clean run: every turn you played matched the rules.") : `Check round finds a turn off the rules in round ${verdict.kind === "mistake" ? verdict.round : ""}. Rewind there to see what changed.`),
+      ].filter((n): n is HTMLElement => n !== null),
     );
     ending.hidden = false;
     ending.querySelector<HTMLElement>(".game-btn")?.focus();
@@ -400,13 +489,14 @@ function gameScreen(): Screen {
   // ---------- Actions ----------
 
   function act(run: () => Outcome, animate = true): void {
-    if (paused || !started || session.round > ROUNDS) return;
+    if (paused || !started || session.round > ROUNDS || autoplaying) return;
+    confirm = null;
     const round = session.round;
     let outcome: Outcome;
     try {
       outcome = run();
     } catch (error) {
-      said = "That move didn't go through. The line is as it was.";
+      notify("That move didn't go through. The line is as it was.");
       console.warn(error);
       draw(false);
       return;
@@ -415,22 +505,105 @@ function gameScreen(): Screen {
     said = outcome.kind === "turnOver" || outcome.kind === "roundOver" ? "" : outcomeWords(outcome);
     draw(animate);
     if (outcome.kind === "roundOver" && session.round > round && session.round <= ROUNDS) showToast(round, session.state.shipped);
+    else if (said) notify(said);
+  }
+
+  function endTurn(): void {
+    if (paused || !started || session.round > ROUNDS || autoplaying) return;
+    const next = steps().find((st) => st.needed);
+    if (next && confirm !== "end") {
+      confirm = "end";
+      check = null;
+      said = `The rules still call for one more step here: ${next.label.toLowerCase()}. Press End turn again to skip it anyway.`;
+      draw(false);
+      return;
+    }
+    confirm = null;
+    act(() => session.endTurn());
+  }
+
+  function bringIn(): void {
+    if (session.freeCards === 0 && confirm !== "release") {
+      confirm = "release";
+      check = null;
+      stage.shakePost();
+      said = `No free card: all ${session.totalCards} are on jobs, so nothing comes in until a job ships. Click again to push one in without a card.`;
+      draw(false);
+      return;
+    }
+    const bare = session.freeCards === 0;
+    confirm = null;
+    act(() => session.releaseOne());
+    if (bare) notify("That job came in with no card, so the floor now holds more jobs than there are cards. That's how push works, and Check round will flag it.");
+  }
+
+  function pulse(el: HTMLElement): void {
+    el.classList.remove("is-pulse");
+    void el.offsetWidth;
+    el.classList.add("is-pulse");
+  }
+
+  const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
+  /** Plays the rest of the round by the rules, one engine step at a time, so the player can watch it. */
+  async function autoRound(): Promise<void> {
+    if (autoplaying || paused || !started || session.round > ROUNDS) return;
+    autoplaying = true;
+    check = null;
+    confirm = null;
+    const round = session.round;
+    autoRounds++;
+    draw(false);
+    try {
+      for (let guard = 0; guard < 60 && session.round === round; guard++) {
+        const outcome = session.autoStep();
+        said = "";
+        draw(true);
+        if (outcome.kind === "roundOver" && session.round <= ROUNDS) showToast(round, session.state.shipped);
+        else if (outcome.kind !== "turnOver") notify(outcomeWords(outcome));
+        while (stage.animating) await wait(60);
+        await wait(still ? 0 : 260);
+        if (!alive) return;
+      }
+    } finally {
+      autoplaying = false;
+      if (alive) draw(false);
+    }
+  }
+
+  function rewindTo(round: number): void {
+    let guard = 0;
+    while (session.round > round && guard++ < 50) session.rewind();
+    if (!session.roundUntouched()) session.rewind();
+    check = null;
+    confirm = null;
+    said = "";
+    notify(`Back to the start of round ${session.round}.`);
+    delete ending.dataset.shown;
+    ending.hidden = true;
+    draw(false);
+  }
+
+  function clearToast(): void {
+    window.clearTimeout(toastTimer);
+    toast.classList.remove("is-on");
   }
 
   function pick(target: Target): void {
-    if (paused || !started || session.round > ROUNDS) return;
+    if (paused || !started || session.round > ROUNDS || autoplaying) return;
     const k = session.active;
     const mine = actionable().includes(targetKey(target));
     if (!mine) {
       check = null;
-      said = `It's Station ${k}'s turn. Stations go 3, then 2, then 1.`;
+      confirm = null;
+      notify(`It's Station ${k}'s turn. Stations go 3, then 2, then 1.`);
       draw(false);
       return;
     }
     if (target.kind === "machine") act(() => session.finish());
     else if (target.kind === "pile") act(() => session.start());
     else if (target.kind === "ship") act(() => session.transfer());
-    else act(() => session.releaseOne());
+    else bringIn();
   }
 
   function runCheck(): void {
@@ -442,7 +615,9 @@ function gameScreen(): Screen {
     if (!session.canRewind()) return;
     const outcome = session.rewind();
     check = null;
-    said = outcomeWords(outcome);
+    said = "";
+    confirm = null;
+    notify(outcomeWords(outcome));
     delete ending.dataset.shown;
     ending.hidden = true;
     draw(false);
@@ -450,6 +625,9 @@ function gameScreen(): Screen {
 
   function restart(): void {
     session = new HandSession();
+    autoRounds = 0;
+    confirm = null;
+    clearToast();
     check = null;
     said = "";
     delete ending.dataset.shown;
@@ -477,6 +655,15 @@ function gameScreen(): Screen {
     themeButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(["light", "dark", "system"][i] === theme)));
   }
 
+  /** What a move did, said once in the toast above the dock, so the coach stays short. */
+  function notify(text: string): void {
+    toast.replaceChildren(text);
+    toast.classList.add("is-on");
+    window.clearTimeout(toastTimer);
+    // Long enough to read: about a second per eight words, at least three and a half seconds.
+    toastTimer = window.setTimeout(() => toast.classList.remove("is-on"), Math.min(9000, 3500 + text.length * 40));
+  }
+
   function showToast(round: number, shipped: number): void {
     toast.replaceChildren(`Round ${round} done. `, h("b", {}, shipped === 1 ? "1 job" : `${shipped} jobs`), " shipped so far.");
     toast.classList.add("is-on");
@@ -493,7 +680,7 @@ function gameScreen(): Screen {
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === "BUTTON" || tag === "A") return;
       event.preventDefault();
-      act(() => session.endTurn());
+      endTurn();
     }
   };
   const onTheme = () => {
@@ -514,6 +701,7 @@ function gameScreen(): Screen {
     nav: null,
     root,
     destroy() {
+      alive = false;
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("themechange", onTheme);
       media.removeEventListener("change", onTheme);

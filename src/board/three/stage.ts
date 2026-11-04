@@ -15,7 +15,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { canvas, mat, texture, PALETTES, type Palette } from "./kit";
-import { cardCabinet, cardTag, conveyor, crate, flowRack, packer, press, RACK, rackSlot, rawStock, robotArm, truck, type Machine } from "./models";
+import { cardCabinet, cardTag, conveyor, crate, flowRack, packer, press, RACK, RACK_WIDTH, rackSlot, rawStock, robotArm, truck, type Machine } from "./models";
 
 /** Where everything stands on the floor, in world units. The line runs along x, its front faces +z. */
 export const LAYOUT = {
@@ -64,7 +64,9 @@ export type StageOptions = {
   onPick?(target: Target): void;
   onHover?(target: Target | null): void;
   /** Called with the number of cards standing in the post, which lags the engine while a card rides home. */
-  onCardsShown?(free: number): void;
+  onCardsShown?(free: number, landed: boolean): void;
+  /** Called with the shipped count as crates reach the truck, so the number moves when the job arrives. */
+  onShippedShown?(shipped: number, arrived: boolean): void;
 };
 
 function themeNow(): "day" | "night" {
@@ -228,6 +230,9 @@ export class Stage {
   private tweens: Tween[] = [];
   private landing = 0;
   private needsRender = true;
+  private shownShipped = 0;
+  private truckGroup: THREE.Group | null = null;
+  private shakes: { obj: THREE.Object3D; t0: number; base: number }[] = [];
   private lastMaxId = 0;
   private reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   private raycaster = new THREE.Raycaster();
@@ -285,7 +290,7 @@ export class Stage {
 
   /** True while any crate or card is still travelling. */
   get animating(): boolean {
-    return this.tweens.length > 0;
+    return this.tweens.length > 0 || this.shakes.length > 0;
   }
 
   private get instant(): boolean {
@@ -308,6 +313,16 @@ export class Stage {
     this.landing = 0;
     this.build();
     if (this.view) this.show(this.view, false);
+  }
+
+  /** An invisible box over a target, so a click between slats or over a crate still lands. */
+  private hitBox(target: Target, size: [number, number, number], at: THREE.Vector3): void {
+    const box = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }));
+    box.position.copy(at);
+    box.userData.hit = true;
+    this.world.add(box);
+    box.userData.target = target;
+    this.pickables.push(box);
   }
 
   private tag(obj: THREE.Object3D, target: Target): void {
@@ -395,6 +410,12 @@ export class Stage {
     this.world.add(t);
     this.tag(belt, { kind: "ship", station: 3 });
     this.tag(t, { kind: "ship", station: 3 });
+    this.truckGroup = t;
+    for (const k of [1, 2, 3]) {
+      this.hitBox({ kind: "machine", station: k }, [k === 3 ? 5.0 : 4.6, k === 1 ? 7.4 : 5.2, 3.6], LAYOUT.machine[k]!.clone().add(new THREE.Vector3(0, k === 1 ? 3.7 : 2.6, 0)));
+      this.hitBox({ kind: "pile", station: k }, [RACK_WIDTH, 2.6, RACK.tierDepth * 3.2], LAYOUT.rack[k]!.clone().add(new THREE.Vector3(0, 1.3, 0)));
+    }
+    this.hitBox({ kind: "ship", station: 3 }, [9.6, 4.4, 3.6], new THREE.Vector3((LAYOUT.conveyor.x + LAYOUT.truck.x + 2) / 2, 2.2, LAYOUT.truck.z));
 
     this.cabinet = cardCabinet(p, 7);
     this.cabinet.group.position.copy(LAYOUT.cabinet);
@@ -402,6 +423,7 @@ export class Stage {
     this.world.add(this.cabinet.group);
     this.tag(this.cabinet.group, { kind: "release", station: 1 });
     this.tag(raw, { kind: "release", station: 1 });
+    this.hitBox({ kind: "release", station: 1 }, [5.2, 5.6, 6.6], new THREE.Vector3(LAYOUT.cabinet.x, 2.8, (LAYOUT.cabinet.z + LAYOUT.raw.z) / 2 + 0.4));
 
     this.jobLayer = new THREE.Group();
     this.flights = new THREE.Group();
@@ -507,9 +529,19 @@ export class Stage {
         shrink: true,
         done: () => {
           this.jobLayer.remove(entry.obj);
+          this.shownShipped++;
+          this.opts.onShippedShown?.(this.shownShipped, true);
+          if (this.truckGroup) this.shakes.push({ obj: this.truckGroup, t0: performance.now(), base: this.truckGroup.position.y });
           if (hadCard) this.flyCardHome(new THREE.Vector3(LAYOUT.truck.x - 2.4, 1.3, LAYOUT.truck.z + 0.6));
         },
       });
+    }
+    if (!move) {
+      this.shownShipped = view.shipped;
+      this.opts.onShippedShown?.(view.shipped, false);
+    } else if (view.shipped < this.shownShipped) {
+      this.shownShipped = view.shipped;
+      this.opts.onShippedShown?.(view.shipped, false);
     }
     const ids = [...this.crates.keys()];
     this.lastMaxId = move ? Math.max(this.lastMaxId, ...ids, 0) : Math.max(...ids, 0);
@@ -540,7 +572,7 @@ export class Stage {
   }
 
   /** Cards waiting in the post: those the engine counts free, less any still riding home. */
-  private drawCards(): void {
+  private drawCards(landed = false): void {
     if (!this.cabinet || !this.view) return;
     const shown = Math.max(0, this.view.freeCards - this.landing);
     this.looseCards.clear();
@@ -550,7 +582,7 @@ export class Stage {
       this.looseCards.add(c);
     }
     this.cabinet.light(shown);
-    this.opts.onCardsShown?.(shown);
+    this.opts.onCardsShown?.(shown, landed);
     this.needsRender = true;
   }
 
@@ -558,6 +590,7 @@ export class Stage {
     if (!this.cabinet || !this.view) return;
     const card = cardTag(this.palette);
     card.position.copy(from);
+    card.scale.setScalar(1.8);
     this.flights.add(card);
     const slotIndex = Math.max(0, this.view.freeCards - this.landing);
     this.cabinet.group.updateMatrixWorld();
@@ -575,9 +608,17 @@ export class Stage {
       done: () => {
         this.flights.remove(card);
         this.landing = Math.max(0, this.landing - 1);
-        this.drawCards();
+        this.drawCards(true);
       },
     });
+  }
+
+  /** A short shake of the card post: it has no card to give. */
+  shakePost(): void {
+    if (!this.cabinet || this.instant) return;
+    this.shakes.push({ obj: this.cabinet.group, t0: performance.now(), base: this.cabinet.group.position.x });
+    this.needsRender = true;
+    this.root.dataset.animating = "true";
   }
 
   /** Which targets the player may click now. Hover outlines and the pointer cursor follow it. */
@@ -670,6 +711,13 @@ export class Stage {
     return { left: Math.min(...pts.map((q) => q.x)), right: Math.max(...pts.map((q) => q.x)), top: Math.min(...pts.map((q) => q.y)), bottom: Math.max(...pts.map((q) => q.y)) };
   }
 
+  /** The screen box of the card post and the raw stock in front of it, which the coach must not cover. */
+  postBox(): { left: number; top: number; right: number; bottom: number } {
+    const c = LAYOUT.cabinet;
+    const pts = [-3, 3].flatMap((dx) => [-0.6, 3.2].flatMap((dz) => [0, 6.2].map((y) => this.project(new THREE.Vector3(c.x + dx, y, c.z + dz)))));
+    return { left: Math.min(...pts.map((q) => q.x)), right: Math.max(...pts.map((q) => q.x)), top: Math.min(...pts.map((q) => q.y)), bottom: Math.max(...pts.map((q) => q.y)) };
+  }
+
   /** CSS pixels per world unit along the line, so floor words can scale with the board. */
   unit(): number {
     const a = this.project(new THREE.Vector3(0, 0, 0));
@@ -689,7 +737,7 @@ export class Stage {
     out.raw = this.project(new THREE.Vector3(LAYOUT.raw.x, 0, LAYOUT.raw.z + 1.75));
     out["top.release"] = this.project(new THREE.Vector3(LAYOUT.cabinet.x, 5.4, LAYOUT.cabinet.z));
     out.cards = this.project(new THREE.Vector3(LAYOUT.cabinet.x, 6.1, LAYOUT.cabinet.z - 0.4));
-    out.shipped = this.project(new THREE.Vector3(LAYOUT.truck.x + 0.4, 4.3, LAYOUT.truck.z - 0.4));
+    out.shipped = this.project(new THREE.Vector3(LAYOUT.truck.x + 0.4, 5.1, LAYOUT.truck.z - 0.4));
     out["top.ship"] = this.project(new THREE.Vector3(LAYOUT.truck.x, 3.8, LAYOUT.truck.z));
     return out;
   }
@@ -740,7 +788,7 @@ export class Stage {
   private frame(): void {
     const now = performance.now();
     const idle = !this.opts.lite && !this.instant;
-    const moving = this.tweens.length > 0;
+    const moving = this.tweens.length > 0 || this.shakes.length > 0;
     if (!this.needsRender && !moving && !idle) return;
     const t = idle ? (now - this.start) / 1000 : 0;
     const status = this.view?.status ?? {};
@@ -760,6 +808,19 @@ export class Stage {
       }
       this.tweens = this.tweens.filter((tw) => !finished.includes(tw));
       for (const tw of finished) tw.done?.();
+      this.root.dataset.animating = String(this.animating);
+      // Shakes: the post wobbles side to side, the truck dips as a crate lands in it.
+      this.shakes = this.shakes.filter((sh) => {
+        const u = (now - sh.t0) / (420 * (this.opts.slow ?? 1));
+        if (u >= 1) {
+          if (sh.obj === this.truckGroup) sh.obj.position.y = sh.base;
+          else sh.obj.position.x = sh.base;
+          return false;
+        }
+        if (sh.obj === this.truckGroup) sh.obj.position.y = sh.base - Math.sin(Math.PI * u) * 0.18;
+        else sh.obj.position.x = sh.base + Math.sin(u * Math.PI * 6) * 0.45 * (1 - u);
+        return true;
+      });
       this.root.dataset.animating = String(this.animating);
     }
     if (this.composer) this.composer.render();

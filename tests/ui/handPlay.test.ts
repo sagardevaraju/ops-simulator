@@ -76,6 +76,24 @@ describe("hand play session", () => {
     expect([result.round, result.station, result.rule]).toEqual([1, 1, "CW.release"]);
   });
 
+  it("Check round cites the release rule for a job pushed in with no free card, even while the turn is open", () => {
+    const session = new HandSession();
+    for (let r = 0; r < 3; r++) playRound(session);
+    // Round 4: every card is on a job, so the rules bring in nothing at Station 1.
+    while (session.active !== 1) session.autoStep();
+    session.finish();
+    session.start();
+    expect(session.freeCards).toBe(0);
+    session.releaseOne();
+    const open = check(session);
+    expect(open.kind).toBe("mistake");
+    if (open.kind === "mistake") expect([open.round, open.station, open.rule]).toEqual([4, 1, "CW.release"]);
+    session.endTurn();
+    const closed = check(session);
+    expect(closed.kind).toBe("mistake");
+    if (closed.kind === "mistake") expect([closed.round, closed.station, closed.rule]).toEqual([4, 1, "CW.release"]);
+  });
+
   it("a breakdown press holds a job for a round, and Check round does not blame it", () => {
     const session = new HandSession();
     session.breakdown(2, 1);

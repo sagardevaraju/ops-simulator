@@ -75,12 +75,16 @@ export function differences(expected: State, actual: State): Difference[] {
   return out;
 }
 
-function ruleFor(zone: string, events: RuleEvent[], releasedDiffers: boolean): string {
+function ruleFor(zone: string, events: RuleEvent[], releasedDiffers: boolean, module: Module): string {
   // Inferred: when the turn brought in a different number of jobs than the rules allow, the release
-  // rule is the one to cite for Station 1's pile and the card box, even though start also touches the pile.
+  // rule is the one to cite for Station 1's pile and the card box, even though start also touches the
+  // pile. When the rules brought in nothing, no release event fired, so the method's own release rule
+  // is cited.
   if (releasedDiffers && (zone === "inbound.1" || zone.startsWith("box."))) {
     const release = events.find((e) => e.phase === "release");
     if (release) return release.rule;
+    const own = module.rules.find((r) => r.id.endsWith(".release"));
+    if (own) return own.id;
   }
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i]!;
@@ -113,13 +117,16 @@ export function checkRound(module: Module, settings: RunSettings, turnEnds: read
       const first = found[0]!;
       // Every earlier turn matched, so both boards had released the same number of jobs before this one.
       const releasedDiffers = station === 1 && player.nextJobId !== clean.nextJobId;
+      // Inferred: a job brought in beyond what the rules allow cannot be put right by the steps still to
+      // come, so it is a mistake at once, even on the active turn.
+      const overReleased = station === 1 && player.nextJobId > clean.nextJobId;
       return {
-        kind: turn === activeTurn ? "stillToDo" : "mistake",
+        kind: turn === activeTurn && !overReleased ? "stillToDo" : "mistake",
         round,
         station,
         first,
         all: found,
-        rule: ruleFor(first.zone, events, releasedDiffers),
+        rule: ruleFor(first.zone, events, releasedDiffers, module),
         turnRules: events.map((e) => e.rule),
       };
     }

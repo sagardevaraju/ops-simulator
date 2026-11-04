@@ -119,3 +119,26 @@ The sweeps ran under the approved hash. RT1 and RT2 fail, so the single claim is
 *   **Design system changes not yet written into `docs/design_system.md`:** the walkway paint is warm grey, not yellow, and the machine hazard stripe is muted, so yellow stays the signal. These wait for Sagar's approval of the mockup.
 *   **Test lines for this commit:** `npm run build` built. `npm run lint` "no dependency violations found (71 modules, 187 dependencies cruised)". `npm test` "Test Files 13 passed (13)" and "Tests 567 passed (567)".
 *   **Next, after approval:** wire the board to `src/board/session.ts` with clicks on the machines and piles, animate each move, add the round summary and level end, and replace the 2D board at `#/play`.
+
+## 2026-11-04, `build/hand-play`, the playable 3D game and its playtest
+
+*   **Built:** `#/play` is now the 3D game, `src/ui/handPlay.ts` over `src/board/three/`. The flat board moved to `src/ui/handPlayFlat.ts` and opens when WebGL is missing. The spike mockup is gone. The player clicks the line itself: a machine finishes, a rack starts the next job, the truck ships and the card post brings in a job. Every move goes through `src/board/session.ts`, so the engine decides every outcome.
+*   **Animation:** crates are keyed by job and travel between zones with a small hop. A new job comes off the raw stock, a shipped job rides into the truck and the truck dips, and its card flies home along the card return lane. The free card and shipped counts change when the card or crate arrives. Rewind jumps, and reduced motion jumps every move. `?slow=N` slows every move for review, `?quality=lite` drops post processing (automated tests use it), and `?quality=full&still=1` renders full quality only on change, for screenshots on a software renderer.
+*   **Labels:** every word and count is HTML over the canvas, scaled with the board through `--u`, in sentence case: a numeral over "Waiting", "Free cards" or "Shipped".
+*   **The cap moment, from the playtest:** in round 4 Station 1 has no free card. The coach says so, the step shows "No card", and the floor gauge reads 7 of 7 in amber. A first click on the empty post is refused, and a second click pushes a job in without a card. Wrong moves stay allowed, as approved for hand play. The gauge then turns red, "Play the round" waits for a rewind, and Check round cites the release rule.
+*   **Two Check round refinements, both inferred and not yet in `docs/rule_table.md`:**
+    1.  When the rules bring in no job and the player brings one in, no release event fires, so Check round cites the method's own release rule. Before this it cited start, which taught the wrong rule.
+    2.  A job brought in beyond what the rules allow counts as a mistake on the turn it happens, rather than "still to do", since no later step can undo it.
+    There is a unit test for each, in `tests/ui/handPlay.test.ts`.
+*   **Other playtest fixes:**
+    *   End turn asks once when a step is still due.
+    *   The level end shows total shipped, explains any round where nothing shipped, and gives a clean run line that says how many rounds were played for you.
+    *   Check round offers "Rewind to round N to fix it".
+    *   Hit boxes cover machines, racks, the truck and the post.
+    *   What a move did shows in a toast that stays up long enough to read.
+*   **Reviews:**
+    *   Two Opus design reviews of the mockup.
+    *   An Opus game designer playtest, which checked every move with slow motion frames and confirmed each works.
+    *   A second pass by the same playtester, whose remaining blocker was the Check round citation above, now fixed.
+    No review has run since that last fix.
+*   **Screenshots:** `docs/design_screens/game-*.png` at full quality, and `play-*.png` from the browser tests in lite mode.

@@ -583,6 +583,9 @@
 .toast {
   position: absolute;
   bottom: 112px;
+  max-width: min(640px, calc(100% - 48px));
+  text-align: center;
+  line-height: 1.35;
   left: 50%;
   z-index: 4;
   translate: -50% 0;
@@ -818,4 +821,126 @@
   .end-turn {
     transition: none;
   }
+}
+
+/* ---------- Playtest additions ---------- */
+
+/* The floor gauge: full at the card cap, red if jobs without cards push it over. */
+.hud-stat.is-full .hud-num {
+  color: var(--lamp-amber);
+}
+
+.hud-stat.is-over {
+  border-color: var(--lamp-down);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lamp-down) 45%, transparent), var(--plate-shadow);
+}
+
+.hud-stat.is-over .hud-num {
+  color: var(--lamp-down);
+}
+
+.tool[hidden] {
+  display: none;
+}
+
+.coach-steps li.is-blocked {
+  color: var(--lamp-amber);
+}
+
+.coach-steps li.is-blocked i {
+  box-shadow: inset 0 0 0 1.5px var(--lamp-amber);
+  color: var(--lamp-amber);
+}
+
+.coach-action:empty {
+  display: none;
+}
+
+.coach-action {
+  margin-top: 12px;
+}
+
+/* A count that just changed gives one small pop. */
+.floor-num.is-pulse b {
+  animation: count-pop 520ms var(--ease-settle);
+}
+
+@keyframes count-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.end-tally li.is-flat span {
+  background: var(--lamp-amber);
+}
+
+.end-axis-title {
+  justify-self: center;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--plate-muted);
+}
+
+.end-clean {
+  color: var(--lamp-run) !important;
+  font-weight: 700;
+}
+
+.end-off {
+  color: var(--lamp-amber) !important;
+  font-weight: 700;
+}
+
+.hud-eyebrow,
+.tool {
+  white-space: nowrap;
+}
+
+/* Play the round sits in the dock beside End turn, as a quieter turn action. */
+.auto-turn {
+  gap: 10px;
+  padding: 0 16px;
+  font-size: 0.9375rem;
+}
+
+.auto-turn svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.auto-turn[hidden] {
+  display: none;
+}
+
+/* Still screenshots on a software renderer: no transitions, so a capture never lands mid fade. */
+.game.is-still *,
+.game.is-still *::before,
+.game.is-still *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (max-width: 1360px) {
+  .coach-line {
+    font-size: 1rem;
+  }
+}
+
+.coach-steps li.is-wrong {
+  color: var(--lamp-down);
+}
+
+.coach-steps li.is-wrong i {
+  box-shadow: inset 0 0 0 1.5px var(--lamp-down);
+  color: var(--lamp-down);
 }
