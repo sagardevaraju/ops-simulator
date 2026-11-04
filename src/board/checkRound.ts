@@ -75,7 +75,14 @@ export function differences(expected: State, actual: State): Difference[] {
   return out;
 }
 
-function ruleFor(zone: string, events: RuleEvent[], releasedDiffers: boolean, module: Module): string {
+function ruleFor(diff: Difference, events: RuleEvent[], releasedDiffers: boolean, module: Module): string {
+  const zone = diff.zone;
+  // Inferred: a machine holding a job the rules did not start, such as a job started with a card
+  // that only came free later in the turn, cites the start rule, not the finish that emptied it.
+  if (zone.startsWith("machine.") && diff.actual > diff.expected) {
+    const start = module.rules.find((r) => r.id.endsWith(".start"));
+    if (start) return start.id;
+  }
   // Inferred: when the turn brought in a different number of jobs than the rules allow, the release
   // rule is the one to cite for Station 1's pile and the card box, even though start also touches the
   // pile. When the rules brought in nothing, no release event fired, so the method's own release rule
@@ -129,7 +136,7 @@ export function checkRound(module: Module, settings: RunSettings, turnEnds: read
         station,
         first,
         all: found,
-        rule: ruleFor(first.zone, events, releasedDiffers, module),
+        rule: ruleFor(first, events, releasedDiffers, module),
         turnRules: events.map((e) => e.rule),
       };
     }

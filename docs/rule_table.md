@@ -72,6 +72,8 @@ That is 25 pennies against capacity for 8. This is taken as deliberate, not an e
 | When Station 1 brings in a different number of jobs than the rules allow, a finding at Station 1's inbound pile or a card box cites the release rule, not start, although start also touches the pile | Inferred |
 | When the rules bring in no job and the player brings one in anyway, no release event fires, so the finding cites the method's own release rule, such as `CW.release` | Inferred, approved by Sagar on 2026-11-04 |
 | A job brought in beyond what the rules allow is a mistake on the turn it happens, even while that turn is still open, since no later step can undo it. Other differences on the open turn stay "still to do" | Inferred, approved by Sagar on 2026-11-04 |
+| When a machine holds a job the rules did not start, Check round cites the method's start rule rather than the finish that emptied the machine. Example: 1 card, Station 3 ships, which frees its card, then starts a job on the same turn | Inferred, ASSUMED under Sagar's instruction of 2026-10-31, not read by him |
+| The coach points only at steps still open in the literal order. Once a later step is taken, an earlier one has passed, even if the board now allows it, as a card freed by shipping cannot start a job that turn. A machine that is down is not asked to finish | Inferred from the numbered steps on slides 28, 31, 34 and 37. ASSUMED under Sagar's instruction of 2026-10-31, not read by him |
 
 ## The engine modules for 1 card, 2 card and MRP (added 2026-11-04)
 

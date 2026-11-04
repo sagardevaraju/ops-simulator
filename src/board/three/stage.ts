@@ -87,6 +87,8 @@ export type StageOptions = {
   /** Multiplies every move's duration, so a reviewer can capture frames mid move. */
   slow?: number;
   onPick?(target: Target): void;
+  /** A click on the board that lands on nothing the player can pick. */
+  onMiss?(): void;
   onHover?(target: Target | null): void;
   /** Called with the number of cards standing in the post, which lags the engine while a card rides home. */
   onCardsShown?(free: number, landed: boolean): void;
@@ -753,6 +755,7 @@ export class Stage {
   private onClick = (event: MouseEvent) => {
     const t = this.pick(event);
     if (t) this.opts.onPick?.(t);
+    else this.opts.onMiss?.();
   };
 
   /** Screen position of a world point, in CSS pixels within the stage. */

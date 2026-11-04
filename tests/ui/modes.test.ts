@@ -9,7 +9,7 @@ import { createInitialState, noEmit, runRound } from "../../src/core/engine";
 import { plantDraws } from "../../src/core/plant";
 import { hashState } from "../../src/core/replay";
 import { checkRound } from "../../src/board/checkRound";
-import { releaseStep } from "../../src/board/modeView";
+import { nextRuleStep, releaseStep } from "../../src/board/modeView";
 import { HandSession, handSettings, MODE_IDS, modeModule, type ModeId } from "../../src/board/session";
 import { modeLesson } from "../../src/board/summary";
 
@@ -183,10 +183,70 @@ describe("the level end lessons, read off the player's own board", () => {
   });
   it("MRP counts the pile in front of Station 1", () => {
     expect(play("mrp", 8)).toContain("The plan brought in 25 jobs");
-    expect(play("mrp", 8)).toContain("20 jobs were waiting there at the end");
+    // docs/rule_table.md: Station 1 holds 21 jobs at the end of round 8.
+    expect(play("mrp", 8)).toContain("21 jobs were there at the end, 20 waiting and 1 in its machine");
   });
   it("push says what a machine taken down did, and suggests one when none was", () => {
     expect(play("push", 8, 2)).toContain("While Station 2 was down, new jobs kept coming anyway");
     expect(play("push", 8)).toContain("take a machine down");
+  });
+});
+
+describe("a player who does exactly what the coach says", () => {
+  /** Takes the coach's next step until it says End turn, then ends the turn. */
+  function followCoach(session: HandSession): void {
+    for (let guard = 0; guard < 20; guard++) {
+      const step = nextRuleStep(session);
+      if (step === null) break;
+      if (step === "finish") session.finish();
+      else if (step === "start") session.start();
+      else if (step === "transfer") session.transfer();
+      else session.releaseOne();
+    }
+    session.endTurn();
+  }
+
+  it.each(MODE_IDS.map((mode) => [mode] as const))("%s: plays a clean game and ships the course table", (mode) => {
+    const session = new HandSession(mode);
+    for (let turn = 0; turn < 8 * 3; turn++) followCoach(session);
+    expect(session.rounds.map((r) => r.shipped)).toEqual(SHIPPED[mode]);
+    expect(check(session).kind).not.toBe("mistake");
+  });
+
+  it("is never pointed back at start after shipping freed the card (1 card, round 1, Station 3)", () => {
+    const session = new HandSession("kanban1");
+    session.finish();
+    expect(nextRuleStep(session)).toBe("transfer");
+    session.transfer();
+    // The card is free now, but start has passed for this turn.
+    expect(session.startWouldMove()).toBe(true);
+    expect(nextRuleStep(session)).toBeNull();
+  });
+
+  it("is never asked to finish a machine that is down, and the clean game agrees", () => {
+    const session = new HandSession("conwip");
+    session.hold(3);
+    for (let turn = 0; turn < 3; turn++) followCoach(session);
+    expect(session.isDown(3)).toBe(true);
+    expect(session.canFinish()).toBe(true);
+    expect(nextRuleStep(session)).not.toBe("finish");
+    for (let turn = 0; turn < 3; turn++) followCoach(session);
+    expect(check(session).kind).not.toBe("mistake");
+  });
+});
+
+describe("Check round's citation for a job started out of order", () => {
+  it("cites the start rule when a machine holds a job the rules did not start", () => {
+    const session = new HandSession("kanban1");
+    session.finish();
+    session.transfer();
+    session.start();
+    session.endTurn();
+    const result = check(session);
+    expect(result.kind).toBe("mistake");
+    if (result.kind === "mistake") {
+      expect(result.first).toMatchObject({ zone: "machine.3", expected: 0, actual: 1 });
+      expect(result.rule).toBe("K1.start");
+    }
   });
 });

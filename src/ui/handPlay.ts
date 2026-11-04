@@ -91,7 +91,7 @@ function gameScreen(): Screen {
 
   const stageEl = h("div", { class: "game-stage" });
   const labels = h("div", { class: "world-labels", "aria-hidden": "true" });
-  const controls = h("div", { class: "world-controls", role: "group", "aria-label": "Take machines down" });
+  const controls = h("div", { class: "world-controls", "aria-hidden": "true" });
   const floorWord = (anchor: string, text: string) => h("span", { class: "floor-word", "data-anchor": anchor }, text);
   const plates = [1, 2, 3].map((k) => floorWord(`plate.${k}`, `Station ${k}`));
   const counts = [1, 2, 3].map((k) => h("span", { class: "floor-num", "data-anchor": `badge.${k}`, "data-count": String(k) }, h("b", {}, "0"), h("small", {}, "Waiting")));
@@ -100,10 +100,23 @@ function gameScreen(): Screen {
   const shippedCount = h("span", { class: "floor-num floor-num-up", "data-anchor": "shipped", "data-count": "shipped" }, h("b", {}, "0"), h("small", {}, "Shipped"));
   /** Each station's own free cards under kanban, in the card's own colour and mark. */
   const boxChips = [1, 2, 3].map((k) => h("span", { class: "floor-chip", "data-box": String(k) }));
-  /** The take down switch on each machine, and its tag above the machine. */
-  const holdBtns = [1, 2, 3].map((k) => h("button", { class: "machine-ctl", type: "button", "data-hold": String(k), onclick: () => toggleHold(k) }));
-  /** One row under each station's name: its free cards, then its switch, so the two never collide. */
-  const stationRows = [1, 2, 3].map((k) => h("div", { class: "station-row", "data-anchor": `row.${k}` }, boxChips[k - 1]!, holdBtns[k - 1]!));
+  /** One row under each station's name with its own free cards under kanban. */
+  const stationRows = [1, 2, 3].map((k) => h("div", { class: "station-row", "data-anchor": `row.${k}` }, boxChips[k - 1]!));
+  /**
+   * The one place a machine is taken down or brought back up: a panel that opens when the player
+   * clicks a machine, for that machine only, and closes on a click elsewhere or Escape.
+   */
+  let selected: number | null = null;
+  const panelTitle = h("span", { class: "machine-panel-title", id: "machine-panel-h" });
+  const panelState = h("span", { class: "machine-panel-state" });
+  const panelBtn = h("button", { class: "game-btn machine-panel-btn", type: "button", "data-hold-toggle": "", onclick: () => selected !== null && toggleHold(selected) });
+  const panelClose = h("button", { class: "machine-panel-close", type: "button", "aria-label": "Close", onclick: () => select(null) }, "×");
+  const machinePanel = h(
+    "section",
+    { class: "plate-hud machine-panel", "data-machine-panel": "", "aria-labelledby": "machine-panel-h", hidden: true },
+    h("div", { class: "machine-panel-head" }, h("div", { class: "machine-panel-text" }, panelTitle, panelState), panelClose),
+    panelBtn,
+  );
   const downTags = [1, 2, 3].map((k) => h("span", { class: "down-flag", "data-anchor": `down.${k}`, "data-down": String(k), hidden: true }));
   const rawWord = floorWord("raw", "Raw stock");
   labels.append(rawWord, ...plates, ...counts, ...outCounts, freeCount, shippedCount, ...downTags);
@@ -235,6 +248,7 @@ function gameScreen(): Screen {
       ),
     ),
     controls,
+    machinePanel,
     toast,
     intro,
     pause,
@@ -248,6 +262,7 @@ function gameScreen(): Screen {
     slow,
     board: boardSetup(session),
     onPick: (t) => pickTarget(t),
+    onMiss: () => selected !== null && select(null),
     onHover: () => {},
     // The free card count follows the post, so it ticks up as each card lands back home.
     onCardsShown: (free, landed) => {
@@ -269,11 +284,11 @@ function gameScreen(): Screen {
     const k = session.active;
     const p = session.pressed;
     const list: Step[] = [
-      { kind: "finish", label: "Finish", needed: session.canFinish(), done: p.has("finish") },
-      { kind: "start", label: "Start next", needed: session.startWouldMove(), done: p.has("start") },
+      { kind: "finish", label: "Finish", needed: session.finishDue(), done: p.has("finish"), blocked: session.isDown(k) && session.canFinish() },
+      { kind: "start", label: "Start next", needed: session.startWouldMove() && session.stepOpen("start"), done: p.has("start") },
     ];
     const pass = transferLabel(mode, k);
-    if (pass) list.push({ kind: "transfer", label: pass, needed: session.hasTransfer(), done: p.has("transfer") });
+    if (pass) list.push({ kind: "transfer", label: pass, needed: session.hasTransfer() && session.stepOpen("transfer"), done: p.has("transfer") });
     if (k === 1) {
       const r = releaseStep(session);
       list.push({ kind: "release", label: r.label, needed: r.needed, done: r.done, blocked: r.blocked, wrong: r.wrong });
@@ -305,8 +320,10 @@ function gameScreen(): Screen {
       return "No blue card is free at Station 1, so no new job comes in. Press End turn.";
     }
     if (!step && k === 1 && mode === "mrp" && session.ruleReleaseTotal() === 0) return "The plan brings in no new jobs this round. Press End turn to finish the round.";
+    if (!step && session.isDown(k)) return `Station ${k} is down, so its machine can't finish anything this round. Press End turn to ${k > 1 ? `hand over to Station ${k - 1}` : "finish the round"}.`;
     if (!step) return k > 1 ? `That's everything for Station ${k}. Press End turn to hand over to Station ${k - 1}.` : "That's everything for Station 1. Press End turn to finish the round.";
     if (step.kind === "finish") return `Click the ${STATION_NAMES[k]} to finish its job.`;
+    if (step.kind === "start" && session.isDown(k)) return `Station ${k} is down, but the rules still load its empty machine. Click the rack waiting for Station ${k} to start the next job.`;
     if (step.kind === "start") {
       if (mode === "kanban1") return `Click the rack waiting for Station ${k} to start the next job with one of Station ${k}'s cards.`;
       if (mode === "kanban2") return `Click the rack waiting for Station ${k} to start the next job with a pink card.`;
@@ -341,7 +358,7 @@ function gameScreen(): Screen {
   // ---------- Drawing ----------
 
   function holdLabel(status: HoldStatus): string {
-    return status === "up" ? HOLD_WORDS.takeDown : status === "goingDown" ? HOLD_WORDS.cancel : status === "held" ? HOLD_WORDS.bringUp : HOLD_WORDS.tagComingUp;
+    return status === "up" ? HOLD_WORDS.takeDown : status === "goingDown" ? HOLD_WORDS.cancel : status === "held" ? HOLD_WORDS.bringUp : HOLD_WORDS.comingUp;
   }
 
   function drawFloorWords(): void {
@@ -376,13 +393,21 @@ function gameScreen(): Screen {
       el.replaceChildren(...(chips.length > 0 ? [h("small", {}, "Free cards"), ...chips] : []));
     }
     const over = session.round > rounds();
+    if (over) selected = null;
+    machinePanel.hidden = selected === null;
+    if (selected !== null) {
+      const k = selected;
+      const status = session.holdStatus(k);
+      panelTitle.textContent = `Station ${k}, the ${STATION_NAMES[k]}`;
+      panelState.textContent =
+        status === "held" ? "Down until you bring it back up." : status === "goingDown" ? "Goes down at the start of next round." : status === "comingUp" ? "Down now, back up at the start of next round." : session.isDown(k) ? "Broken down this round." : (session.state.zones[`machine.${k}`]?.length ?? 0) > 0 ? "Running, with a job in it." : "Running, waiting for work.";
+      panelBtn.textContent = holdLabel(status);
+      panelBtn.dataset.status = status;
+      panelBtn.disabled = paused || autoplaying || status === "comingUp";
+      machinePanel.dataset.station = String(k);
+    }
     for (const k of [1, 2, 3]) {
       const status = session.holdStatus(k);
-      const btn = holdBtns[k - 1]!;
-      btn.textContent = holdLabel(status);
-      btn.dataset.status = status;
-      btn.setAttribute("aria-label", status === "comingUp" ? `Station ${k} comes back up next round` : HOLD_WORDS.label(k, status));
-      btn.disabled = over || paused || autoplaying || status === "comingUp";
       const tag = downTags[k - 1]!;
       tag.hidden = status === "up";
       tag.dataset.status = status;
@@ -429,6 +454,7 @@ function gameScreen(): Screen {
     drawFloorWords();
     plates.forEach((el, i) => {
       el.classList.toggle("is-active", !over && session.active === i + 1);
+      el.classList.toggle("is-selected", selected === i + 1);
       el.classList.toggle("is-held", session.heldBy(i + 1) > 0);
     });
     tokens.forEach((el, i) => {
@@ -495,7 +521,11 @@ function gameScreen(): Screen {
           ...(pass ? ([["transfer", k === 3 && mode !== "kanban2" ? "Ship finished jobs" : `${pass} at Station ${k}`, () => session.transfer()]] as [string, string, () => Outcome][]) : []),
           ...(k === 1 ? ([["release", "Bring in a job", () => session.releaseOne()]] as [string, string, () => Outcome][]) : []),
         ];
-    actions.replaceChildren(...buttons.map(([kind, label, run]) => h("button", { class: "game-btn", type: "button", "data-action": kind, onclick: () => (kind === "release" ? bringIn() : act(run)) }, label)));
+    actions.replaceChildren(
+      ...buttons.map(([kind, label, run]) => h("button", { class: "game-btn", type: "button", "data-action": kind, onclick: () => (kind === "release" ? bringIn() : act(run)) }, label)),
+      // Keyboard and screen reader users open the machine panel from here, as a click on a machine does.
+      ...(over ? [] : [1, 2, 3].map((n) => h("button", { class: "game-btn", type: "button", "data-select": String(n), onclick: () => select(n, true) }, `Station ${n}'s machine: take down or bring up`))),
+    );
 
     root.dataset.mode = mode;
     root.dataset.round = String(session.round);
@@ -545,7 +575,8 @@ function gameScreen(): Screen {
       w = width;
       hgt = coach.offsetHeight;
       const maxX = innerWidth - w - 24;
-      for (let y = safeTop; y <= safeTop + 120; y += 20) {
+      // A tall plate, such as a Check round finding, may go further down to stay clear of the counts.
+      for (let y = safeTop; y <= safeTop + (hgt > 150 ? 200 : 120); y += 20) {
         for (let x = 24; x <= maxX; x += 12) {
           const cost = overlap(x, y) * 40 + Math.abs(x + w / 2 - target.x) + (y - safeTop) * 2;
           if (!best || cost < best.cost) best = { x, y, cost, width };
@@ -575,7 +606,9 @@ function gameScreen(): Screen {
     const most = Math.max(...all.map((r) => r.wip));
     const shipped = all[all.length - 1]?.shipped ?? 0;
     endEyebrow.textContent = `${copy().name} complete`;
-    endTitle.textContent = mode === "conwip" ? "The line is flowing" : "Here's how your line ran";
+    const downRounds = (r: number) => [1, 2, 3].filter((n) => (session.game.roundStarts[r - 1]?.heldBy[n] ?? 0) > 0 || (session.game.roundStarts[r - 1]?.downLeft[n] ?? 0) > 0);
+    const anyDown = all.some((r) => downRounds(r.round).length > 0);
+    endTitle.textContent = mode === "conwip" && !anyDown ? "The line is flowing" : "Here's how your line ran";
     const lines: (string | Node)[] = [`Your line shipped `, h("b", {}, shipped === 1 ? "1 job" : `${shipped} jobs`), ` in ${rounds()} rounds.`];
     const lesson = mode === "conwip" ? [] : modeLesson(session, all);
     if (mode === "conwip" || lesson.length === 0) {
@@ -590,8 +623,11 @@ function gameScreen(): Screen {
         : "";
     // A round where nothing shipped is explained from the player's own board, not assumed.
     const flat = all.filter((r, i) => i > 0 && perRound[i] === 0).map((r) => r.round);
+    const flatDown = flat.filter((r) => downRounds(r).length > 0);
     const gap =
-      mode === "conwip" && flat.length > 0
+      flatDown.length > 0
+        ? `No job shipped in round ${flat.join(", ").replace(/, (\d+)$/, " or $1")}. ${flatDown.length === flat.length ? "A machine was down then" : `A machine was down in round ${flatDown.join(", ").replace(/, (\d+)$/, " and $1")}`}, so work stopped behind it.`
+        : mode === "conwip" && flat.length > 0
         ? `No job shipped in round ${flat.join(" or ")}: the packer had nothing to finish, because a gap further up the line had just reached it.`
         : mode !== "conwip" && flat.length > 0 && lesson.length === 0
           ? `No job shipped in round ${flat.join(", ").replace(/, (\d+)$/, " or $1")}.`
@@ -690,6 +726,7 @@ function gameScreen(): Screen {
     const status = session.holdStatus(k);
     if (status === "comingUp") return;
     act(() => (status === "up" ? session.hold(k) : session.release(k)), false);
+    panelBtn.focus({ preventScroll: true });
   }
 
   function pulse(el: HTMLElement): void {
@@ -747,10 +784,26 @@ function gameScreen(): Screen {
     toast.classList.remove("is-on");
   }
 
+  /** Opens the machine panel on a station, or closes it. */
+  function select(k: number | null, focus = false): void {
+    selected = k;
+    draw(false);
+    if (focus && k !== null) panelBtn.focus({ preventScroll: true });
+  }
+
   function pickTarget(target: Target): void {
     if (paused || !started || session.round > rounds() || autoplaying) return;
     const k = session.active;
     const mine = actionable().includes(targetKey(target));
+    // A click on a machine opens its panel, unless it is the active machine's finish move, which comes first.
+    const finishing = target.kind === "machine" && mine && session.canFinish();
+    selected = target.kind === "machine" && !finishing ? target.station : null;
+    if (target.kind === "machine" && !finishing) {
+      check = null;
+      confirm = null;
+      draw(false);
+      return;
+    }
     if (!mine) {
       check = null;
       confirm = null;
@@ -813,7 +866,7 @@ function gameScreen(): Screen {
     introTitle.textContent = c.name;
     const key: [string, string][] = [["var(--crate)", "A job"]];
     if (picked === "conwip") key.push(["var(--card-stock)", "Its card"]);
-    if (picked === "kanban1") key.push(["var(--card-stock)", "A card, marked with the station that owns it"]);
+    if (picked === "kanban1") key.push(["var(--card-stock)", "A card, marked with the station that owns it, or R for a raw card"]);
     if (picked === "kanban2") key.push([PRODUCTION_PINK, "Production card, P"], ["var(--card-stock)", "Move card, M"]);
     key.push(["var(--signal)", "Whose turn it is"]);
     introBody.replaceChildren(
@@ -887,7 +940,8 @@ function gameScreen(): Screen {
       return;
     }
     if (event.key === "Escape") {
-      if (started && ending.hidden) setPaused(!paused);
+      if (selected !== null && !paused) select(null);
+      else if (started && ending.hidden) setPaused(!paused);
       return;
     }
     if (event.code === "Space" && started && !paused && ending.hidden) {

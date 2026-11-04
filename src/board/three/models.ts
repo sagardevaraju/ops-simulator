@@ -265,6 +265,8 @@ export function crate(p: Palette, look: CardLook | null): THREE.Group {
     holder.rotation.y = -0.26;
     block(holder, 0.86, 0.16, 0.14, p.char, 0, 0.05, 0, 0.03);
     const tag = cardTag(p, look);
+    // A kanban card carries a letter or number, so it stands a little larger to keep the mark readable.
+    if (look !== "C") tag.scale.setScalar(1.3);
     tag.position.y = 0.08;
     tag.rotation.x = -0.42;
     holder.add(tag);

@@ -253,6 +253,8 @@ export type FloorView = {
   plan?: string;
   /** Check round's ring on one zone. */
   focus: { zone: string; tone: "wrong" | "todo" } | null;
+  /** The machine whose take down panel is open. */
+  selected?: number | null;
   /** False after a rewind or restart, so the board jumps rather than slides. */
   animate: boolean;
 };
@@ -265,7 +267,8 @@ function reducedMotion(): boolean {
 
 const translate = (p: Point) => `translate(${p.x}px, ${p.y}px)`;
 
-export function createFloor(): Floor {
+/** onPick is called with a station when the player clicks or presses Enter on its machine. */
+export function createFloor(onPick?: (station: number) => void): Floor {
   const root = el("svg", {
     class: "floor hp-floor",
     viewBox: `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`,
@@ -380,7 +383,7 @@ export function createFloor(): Floor {
   const outLabels: Record<number, SVGElement> = {};
   const boxWords: Record<number, SVGElement> = {};
   for (const k of [1, 2]) {
-    outLabels[k] = text("label-muted hp-out-label", Q[k + 1]! + 38, 412, "");
+    outLabels[k] = text("label-muted hp-out-label", Q[k + 1]! + 70, 414, "", "start");
     root.append(outLabels[k]);
   }
   for (const k of [1, 2, 3]) {
@@ -388,6 +391,20 @@ export function createFloor(): Floor {
     root.append(boxWords[k]);
   }
   const stations: Record<number, StationParts> = { 1: station(1, stationLayer), 2: station(2, stationLayer), 3: station(3, stationLayer) };
+  // A machine is picked by a click or by Enter, to open its take down panel.
+  for (const k of [1, 2, 3]) {
+    const g = stations[k]!.group;
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("role", "button");
+    g.setAttribute("aria-label", `Station ${k}'s machine: take down or bring up`);
+    g.addEventListener("click", () => onPick?.(k));
+    g.addEventListener("keydown", (event) => {
+      if ((event as KeyboardEvent).key === "Enter" || (event as KeyboardEvent).key === " ") {
+        event.preventDefault();
+        onPick?.(k);
+      }
+    });
+  }
 
   const jobLayer = el("g", { class: "hp-jobs" });
   const flightLayer = el("g", { class: "hp-flights" });
@@ -587,6 +604,7 @@ export function createFloor(): Floor {
       const down = view.down(k);
       const hold = view.hold?.(k) ?? "up";
       parts.group.classList.toggle("is-held", hold === "held" || hold === "comingUp");
+      parts.group.classList.toggle("is-selected", view.selected === k);
       const lamp = down ? { cy: 13, color: "var(--lamp-down)", cls: "is-down" } : busy ? { cy: 49, color: "var(--lamp-run)", cls: "" } : { cy: 31, color: "var(--lamp-amber)", cls: "" };
       parts.lamps.replaceChildren(
         el("circle", { cx: 123, cy: 184 + lamp.cy, r: 12, fill: lamp.color, opacity: 0.32, class: lamp.cls ? "hp-glow is-down" : "hp-glow" }),
@@ -615,6 +633,10 @@ export function createFloor(): Floor {
 
     // Check round's ring.
     ringLayer.replaceChildren();
+    if (view.selected) {
+      const b = zoneBox(`machine.${view.selected}`)!;
+      ringLayer.append(el("rect", { class: "hp-ring hp-ring-selected", x: b.x - 4, y: b.y - 4, width: b.w + 8, height: b.h + 8, rx: 12 }));
+    }
     if (view.focus) {
       const b = zoneBox(view.focus.zone);
       if (b) ringLayer.append(el("rect", { class: `hp-ring hp-ring-${view.focus.tone}`, x: b.x, y: b.y, width: b.w, height: b.h, rx: 10 }));

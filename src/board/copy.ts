@@ -364,11 +364,12 @@ export function outcomeWords(o: Outcome, mode: ModeId = "conwip"): string {
 export const HOLD_WORDS = {
   takeDown: "Take down",
   bringUp: "Bring up",
-  cancel: "Keep it up",
+  cancel: "Cancel the take down",
   keepDown: "Keep it down",
   tagDown: "Down",
   tagGoingDown: "Goes down next round",
   tagComingUp: "Back up next round",
+  comingUp: "Coming back up",
   heading: "Take machines down",
   intro: "Real machines go down. Take one down and it stops at the start of next round. It stays down until you bring it back up.",
   label: (station: number, status: "up" | "goingDown" | "held" | "comingUp") =>

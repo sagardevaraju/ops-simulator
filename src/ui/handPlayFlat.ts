@@ -25,14 +25,15 @@ function crateIcon(card: boolean): SVGElement {
   return icon;
 }
 
-/** Left edge of each machine's centre on the flat floor, as a share of its width (floor.ts: M[k] + 55 of 1390). */
-const MACHINE_AT: Record<number, number> = { 1: 395 / 1390, 2: 747 / 1390, 3: 1099 / 1390 };
-
 export function handPlayFlatScreen(): Screen {
   const asked = new URLSearchParams(location.search).get("mode");
   let mode: ModeId = MODE_IDS.find((m) => m === asked) ?? "conwip";
   let session = new HandSession(mode);
-  const floor = createFloor();
+  let selected: number | null = null;
+  const floor = createFloor((k) => {
+    selected = selected === k ? null : k;
+    draw(false);
+  });
   let check: CheckResult | null = null;
   let message = "";
   let busy = false;
@@ -57,8 +58,11 @@ export function handPlayFlatScreen(): Screen {
   const lede = h("div", { class: "stack-tight" });
   const rules = h("ol", { class: "hp-rules muted" });
   const plan = h("div", { class: "hp-plan", "data-plan": "", hidden: true });
-  const holdButtons = [1, 2, 3].map((k) => h("button", { class: "btn btn-sm", type: "button", "data-hold": String(k), style: `left: ${(MACHINE_AT[k]! * 100).toFixed(2)}%`, onclick: () => toggleHold(k) }));
-  const holds = h("div", { class: "hp-holds", role: "group", "aria-label": HOLD_WORDS.heading }, holdButtons);
+  const key = h("div", { class: "hp-key" });
+  const more = h("div", { class: "stack-tight" });
+  // The one place a machine is taken down: this panel, for the machine picked on the floor.
+  const holdText = h("p", { class: "small muted", "data-machine-panel": "" });
+  const holdButton = h("button", { class: "btn", type: "button", "data-hold-toggle": "", hidden: true, onclick: () => selected !== null && toggleHold(selected) });
 
   function seg(name: string, label: string, options: number[], current: number, words: (n: number) => string, set: (n: number) => void): HTMLElement {
     return h(
@@ -83,8 +87,7 @@ export function handPlayFlatScreen(): Screen {
       h("h1", { tabindex: "-1" }, COPY.title),
       h("div", { class: "hp-modes hp-break-row" }, seg("hp-mode", "Pick how to run the line", MODE_IDS.map((_, i) => i), MODE_IDS.indexOf(mode), (i) => MODE_COPY[MODE_IDS[i]!].name, (i) => switchMode(MODE_IDS[i]!))),
       lede,
-      h("p", { class: "muted" }, COPY.howTurns),
-      h("details", {}, h("summary", {}, "The rules for each turn"), rules),
+      h("details", {}, h("summary", {}, "How this way works, and the rules for each turn"), more, h("p", { class: "muted" }, COPY.howTurns), rules),
     ),
     h(
       "section",
@@ -103,16 +106,8 @@ export function handPlayFlatScreen(): Screen {
         h("div", { class: "btn-group" }, checkButton, rewindButton, restartButton),
       ),
       plan,
-      h("div", { class: "floor-scroll" }, floor.root, holds),
-      h(
-        "div",
-        { class: "hp-key" },
-        h("span", {}, crateIcon(true), "a job with its card"),
-        h("span", {}, crateIcon(false), "a job with no card"),
-        h("span", { class: "andon andon-run" }, "working"),
-        h("span", { class: "andon andon-amber" }, "waiting for work"),
-        h("span", { class: "andon andon-down" }, "broken down"),
-      ),
+      h("div", { class: "floor-scroll" }, floor.root),
+      key,
     ),
     h(
       "div",
@@ -122,7 +117,7 @@ export function handPlayFlatScreen(): Screen {
         "div",
         { class: "hp-side" },
         h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-check-h" }, h("h2", { id: "hp-check-h" }, COPY.checkHeading), h("p", { class: "small muted" }, COPY.checkIntro), checkResult),
-        h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-break-h" }, h("h2", { id: "hp-break-h" }, HOLD_WORDS.heading), h("p", { class: "small muted" }, HOLD_WORDS.intro)),
+        h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-break-h", "aria-live": "polite" }, h("h2", { id: "hp-break-h" }, HOLD_WORDS.heading), holdText, holdButton),
         h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-tally-h" }, h("h2", { id: "hp-tally-h" }, COPY.tallyHeading), tally),
       ),
     ),
@@ -141,24 +136,38 @@ export function handPlayFlatScreen(): Screen {
       {
         kind: "finish",
         label: COPY.stepFinish,
-        hint: session.tried(k) ? COPY.finishTried : machineFull ? COPY.stepFinishHint : COPY.finishEmpty,
+        hint: session.tried(k) ? COPY.finishTried : !machineFull ? COPY.finishEmpty : session.isDown(k) ? `Station ${k} is down, so it can't finish anything this round.` : COPY.stepFinishHint,
         disabled: false,
         pressed: pressed.has("finish"),
-        needed: session.canFinish(),
+        needed: session.finishDue(),
       },
       {
         kind: "start",
         label: COPY.stepStart,
-        hint: session.startWouldMove() ? COPY.stepStartHint : machineFull ? (session.canFinish() ? COPY.startAfterFinish : COPY.startBusy) : COPY.startNothing,
+        hint: !session.stepOpen("start")
+          ? "That step has passed this turn. The rules don't go back to it."
+          : session.startWouldMove()
+            ? COPY.stepStartHint
+            : machineFull
+              ? session.canFinish() && !session.isDown(k)
+                ? COPY.startAfterFinish
+                : COPY.startBusy
+              : (session.state.zones[`inbound.${k}`]?.length ?? 0) > 0 && session.hasCards
+                ? mode === "kanban2"
+                  ? "A job is waiting, but no pink card is free, so it can't start."
+                  : mode === "kanban1"
+                    ? `A job is waiting, but none of Station ${k}'s own cards is free, so it can't start.`
+                    : COPY.startNothing
+                : COPY.startNothing,
         disabled: false,
         pressed: pressed.has("start"),
-        needed: session.startWouldMove(),
+        needed: session.startWouldMove() && session.stepOpen("start"),
       },
       mode === "kanban2" && k > 1
-        ? { kind: "transfer", label: k === 3 ? "Fetch and ship" : "Fetch finished work", hint: transfer ? (k === 3 ? "Fetch from Station 2 with your blue cards, and ship what's finished." : "Fetch finished jobs from Station 1 with your blue cards.") : "Nothing to fetch or ship right now.", disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer }
+        ? { kind: "transfer", label: k === 3 ? "Fetch and ship" : "Fetch finished work", hint: transfer ? (k === 3 ? "Fetch from Station 2 with your blue cards, and ship what's finished." : "Fetch finished jobs from Station 1 with your blue cards.") : "Nothing to fetch or ship right now.", disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer && session.stepOpen("transfer") }
         : k === 3
-          ? { kind: "transfer", label: COPY.stepShip, hint: transfer ? (mode === "conwip" ? COPY.stepShipHint : "Send them out the door.") : COPY.shipNothing, disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer }
-          : { kind: "transfer", label: COPY.stepPass, hint: transfer ? COPY.passSomething : mode === "kanban2" ? "Station 2 fetches your finished jobs on its own turn." : COPY.stepPassHint, disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer },
+          ? { kind: "transfer", label: COPY.stepShip, hint: transfer ? (mode === "conwip" ? COPY.stepShipHint : "Send them out the door.") : COPY.shipNothing, disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer && session.stepOpen("transfer") }
+          : { kind: "transfer", label: COPY.stepPass, hint: transfer ? COPY.passSomething : mode === "kanban2" ? "Station 2 fetches your finished jobs on its own turn." : COPY.stepPassHint, disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer && session.stepOpen("transfer") },
     ];
     if (k === 1) {
       const r = releaseStep(session);
@@ -279,16 +288,33 @@ export function handPlayFlatScreen(): Screen {
     rewindButton.textContent = session.canRewind() ? COPY.rewind : COPY.rewindNothing;
     checkButton.disabled = busy;
     restartButton.disabled = busy;
-    for (const k of [1, 2, 3]) {
+    holdButton.hidden = selected === null;
+    if (selected === null) holdText.textContent = `${HOLD_WORDS.intro} Click a machine on the floor to pick it.`;
+    else {
+      const k = selected;
       const status = session.holdStatus(k);
-      const btn = holdButtons[k - 1]!;
-      btn.textContent = status === "up" ? HOLD_WORDS.takeDown : status === "goingDown" ? HOLD_WORDS.cancel : status === "held" ? HOLD_WORDS.bringUp : HOLD_WORDS.tagComingUp;
-      btn.setAttribute("aria-label", status === "comingUp" ? `Station ${k} comes back up next round` : HOLD_WORDS.label(k, status));
-      btn.dataset.status = status;
-      btn.disabled = busy || status === "comingUp";
+      holdText.textContent = `Station ${k}: ${status === "held" ? "down until you bring it back up." : status === "goingDown" ? "goes down at the start of next round." : status === "comingUp" ? "down now, back up at the start of next round." : "running."}`;
+      holdButton.textContent = status === "up" ? HOLD_WORDS.takeDown : status === "goingDown" ? HOLD_WORDS.cancel : status === "held" ? HOLD_WORDS.bringUp : HOLD_WORDS.comingUp;
+      holdButton.dataset.status = status;
+      holdButton.disabled = busy || status === "comingUp";
     }
     nameplate.textContent = `Hand play, ${MODE_COPY[mode].name}`;
-    lede.replaceChildren(...MODE_COPY[mode].intro.slice(0, mode === "conwip" ? 1 : undefined).map((line, i) => h("p", { class: i === 0 ? "lede" : "" }, line)));
+    // One line up top, so the turn panel stays near the floor. The rest waits behind the disclosure.
+    lede.replaceChildren(h("p", { class: "lede" }, MODE_COPY[mode].intro[0]!));
+    more.replaceChildren(...MODE_COPY[mode].intro.slice(1).map((line) => h("p", {}, line)));
+    const kanban = (look: string, color: string, words: string) => {
+      const mark = svg("text", { x: 6, y: 12.5, "text-anchor": "middle", fill: "#fff", "font-size": 10, "font-weight": 900 });
+      mark.textContent = look;
+      return h("span", {}, svg("svg", { width: 12, height: 17, viewBox: "0 0 12 17", "aria-hidden": "true" }, svg("rect", { x: 0.6, y: 0.6, width: 10.8, height: 15.8, rx: 2, fill: color, stroke: "#fff" }), mark), words);
+    };
+    key.replaceChildren(
+      ...(mode === "conwip" ? [h("span", {}, crateIcon(true), "a job with its card"), h("span", {}, crateIcon(false), "a job with no card")] : [h("span", {}, crateIcon(false), "a job")]),
+      ...(mode === "kanban1" ? [kanban("2", "var(--card-stock)", "a card, with the station that owns it"), kanban("R", "var(--card-stock)", "a raw card")] : []),
+      ...(mode === "kanban2" ? [kanban("P", "#e86fb8", "a production card"), kanban("M", "var(--card-stock)", "a move card")] : []),
+      h("span", { class: "andon andon-run" }, "working"),
+      h("span", { class: "andon andon-amber" }, "waiting for work"),
+      h("span", { class: "andon andon-down" }, "down"),
+    );
     rules.replaceChildren(...MODE_COPY[mode].rules.map((line) => h("li", {}, line)));
     plan.hidden = mode !== "mrp";
     if (mode === "mrp") plan.replaceChildren(h("span", { class: "small muted" }, "Plan, jobs by round:"), ...Array.from({ length: 8 }, (_, i) => h("span", { class: i + 1 === session.round ? "is-now" : "" }, String(session.planFor(i + 1)))));
@@ -316,6 +342,7 @@ export function handPlayFlatScreen(): Screen {
         return [];
       },
       focus,
+      selected,
       animate,
     });
     root.dataset.round = String(session.round);

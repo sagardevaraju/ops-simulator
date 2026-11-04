@@ -459,19 +459,6 @@
   gap: 4px;
 }
 
-/* The take down switches sit under the floor, each lined up with its machine. */
-.hp-holds {
-  position: relative;
-  height: 44px;
-}
-
-.hp-holds .btn {
-  position: absolute;
-  top: 4px;
-  translate: -50% 0;
-  white-space: nowrap;
-}
-
 .hp-plan {
   display: flex;
   flex-wrap: wrap;
@@ -493,4 +480,27 @@
   background: var(--signal);
   color: var(--signal-ink);
   border-color: var(--signal-edge);
+}
+
+.hp-station[role="button"] {
+  cursor: pointer;
+}
+
+.hp-station:focus-visible {
+  outline: none;
+}
+
+/* The picked machine: a ring around it, matching the panel that names it. */
+.hp-station.is-selected > .label,
+.hp-station:focus-visible > .label {
+  text-decoration: underline;
+  text-decoration-color: var(--ink);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 4px;
+}
+
+.hp-ring-selected {
+  stroke: var(--ink);
+  stroke-dasharray: none;
+  opacity: 0.8;
 }

@@ -59,3 +59,15 @@ export function releaseStep(session: HandSession): ReleaseStep {
 export function jobLook(session: HandSession, id: number): CardLook | null {
   return cardLookOf(session.state.jobs[id]?.card ?? null);
 }
+
+/**
+ * The step the coach points at next, or null for End turn: the first step in the literal order
+ * that the rules still call for. Both screens mark their steps from the same session questions.
+ */
+export function nextRuleStep(session: HandSession): "finish" | "start" | "transfer" | "release" | null {
+  if (session.finishDue()) return "finish";
+  if (session.startWouldMove() && session.stepOpen("start")) return "start";
+  if (transferLabel(session.mode, session.active) !== null && session.hasTransfer() && session.stepOpen("transfer")) return "transfer";
+  if (session.active === 1 && releaseStep(session).needed) return "release";
+  return null;
+}

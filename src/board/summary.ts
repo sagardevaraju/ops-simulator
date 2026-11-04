@@ -54,7 +54,7 @@ export function modeLesson(session: HandSession, rounds: readonly Summary[]): st
           "Spread the same 7 cards as 1 raw card and 2 at each station, and this line ships a job every round.",
         );
       }
-      if (down.length > 0) lines.push(`While ${downWords} was down, the stations before it ran out of free cards and stopped. The cards kept the floor from piling up.`);
+      if (down.length > 0) lines.push(`You took ${downWords} down along the way. Even so, the floor never held more than ${jobs(Math.max(...rounds.map((r) => r.wip)))} at the end of a round, because every job needs a card.`);
       break;
     }
     case "kanban2": {
@@ -68,14 +68,15 @@ export function modeLesson(session: HandSession, rounds: readonly Summary[]): st
           "Turn one of Station 1's blue cards into a pink one, and the same 12 cards ship a job every round.",
         );
       }
-      if (down.length > 0) lines.push(`While ${downWords} was down, the stations around it ran out of cards and waited. The cards kept the floor from piling up.`);
+      if (down.length > 0) lines.push(`You took ${downWords} down along the way. Even so, the floor never held more than ${jobs(Math.max(...rounds.map((r) => r.wip)))} at the end of a round, because every job needs a card.`);
       break;
     }
     case "mrp": {
       const released = state.nextJobId - 1 - 7;
       const waiting = state.zones["inbound.1"]?.length ?? 0;
+      const there = waiting + (state.zones["machine.1"]?.length ?? 0);
       lines.push(
-        `The plan brought in ${jobs(released)}, but each machine finishes at most one job a round. So the jobs piled up in front of Station 1: ${jobs(waiting)} were waiting there at the end.`,
+        `The plan brought in ${jobs(released)}, but each machine finishes at most one job a round. So the jobs piled up at Station 1: ${jobs(there)} were there at the end, ${waiting} waiting and ${there - waiting} in its machine.`,
         "The plan was made in advance and never looked at the floor. That's the trouble with pushing work by a schedule.",
       );
       if (down.length > 0) lines.push(`While ${downWords} was down, the plan kept sending jobs anyway.`);

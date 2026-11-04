@@ -1141,7 +1141,7 @@
   color: var(--plate-muted);
 }
 
-/* Take down and bring up: a switch on the floor in front of each machine. */
+/* The rows of station card boxes sit in their own layer over the floor. */
 .world-controls {
   position: absolute;
   inset: 0;
@@ -1165,32 +1165,9 @@
   translate: none;
 }
 
-.machine-ctl {
-  pointer-events: auto;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 15px;
-  border: 1px solid var(--plate-edge);
-  background: color-mix(in srgb, var(--plate) 92%, transparent);
-  color: var(--plate-ink);
-  font: 700 0.8125rem/1 var(--font-display);
-  white-space: nowrap;
-  cursor: pointer;
-}
 
-.machine-ctl:hover:not(:disabled) {
-  border-color: var(--lamp-down);
-}
 
-/* The switch stays a neutral plate in every state. The flag over the machine carries the status colour. */
-.machine-ctl[data-status="held"] {
-  border-color: var(--plate-ink);
-}
 
-.machine-ctl:disabled {
-  cursor: not-allowed;
-  opacity: 0.7;
-}
 
 /* The flag over a machine that is down, or about to change. Red is down, amber is next round. */
 .down-flag {
@@ -1235,4 +1212,78 @@
 .mode-tile:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
+}
+
+/* ---------- The machine panel: the one place to take a machine down ---------- */
+
+.machine-panel {
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  z-index: 4;
+  width: 264px;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px 14px;
+}
+
+.machine-panel[hidden] {
+  display: none;
+}
+
+.machine-panel-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.machine-panel-text {
+  display: grid;
+  gap: 3px;
+}
+
+.machine-panel-title {
+  font-size: 1rem;
+  font-weight: 800;
+  font-stretch: 90%;
+}
+
+.machine-panel-state {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--plate-muted);
+}
+
+.machine-panel-close {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--plate-muted);
+  font: 700 1.25rem/1 var(--font-display);
+  cursor: pointer;
+}
+
+.machine-panel-close:hover {
+  background: var(--plate-sunk);
+  color: var(--plate-ink);
+}
+
+.machine-panel-btn {
+  width: 100%;
+  height: 44px;
+}
+
+.machine-panel-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* The selected machine's name gets a ring, so the panel and the floor point at the same machine. */
+.floor-word.is-selected {
+  box-shadow: 0 0 0 2px var(--plate-ink);
 }

@@ -171,6 +171,23 @@ export class HandSession {
     return out;
   }
 
+  /**
+   * Whether a step is still open this turn in the literal order finish, start, hand off, release.
+   * Once the player has taken a later step, an earlier one has passed: the rules do not go back to
+   * it, even if the board now allows it (a card freed by shipping cannot start a job this turn).
+   */
+  stepOpen(kind: StepKind): boolean {
+    const order: StepKind[] = ["finish", "start", "transfer", "release"];
+    let furthest = -1;
+    for (const k of this.pressed) furthest = Math.max(furthest, order.indexOf(k));
+    return order.indexOf(kind) >= furthest;
+  }
+
+  /** The rules ask this station to try to finish: its machine holds a job, it has not tried, and it is not down. */
+  finishDue(): boolean {
+    return this.canFinish() && !this.isDown(this.active) && this.stepOpen("finish");
+  }
+
   tried(station: number): boolean {
     return this.game.tried.includes(station);
   }

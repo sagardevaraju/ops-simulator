@@ -98,7 +98,7 @@ for (const [mode, course] of Object.entries(COURSE)) {
     await expect(ending).toContainText("Clean run: every turn you played matched the rules.");
     if (mode === "kanban1") await expect(ending).toContainText("It shipped one job every other round.");
     if (mode === "kanban2") await expect(ending).toContainText("From round 10 it shipped one job every other round.");
-    if (mode === "mrp") await expect(ending).toContainText("20 jobs were waiting there at the end");
+    if (mode === "mrp") await expect(ending).toContainText("21 jobs were there at the end, 20 waiting and 1 in its machine");
     if (mode === "push") await expect(ending).toContainText("take a machine down");
     await expectHouseWords(page);
     expect(pageErrors(page)).toEqual([]);
@@ -129,6 +129,20 @@ test("2 card shows production and move cards apart, in each station's own box", 
   await page.locator('[data-tool="check"]').click();
   await expect(coach(page)).toContainText("All good so far");
   await shoot(page, "play-kanban2-1440-dark", info);
+  expect(pageErrors(page)).toEqual([]);
+});
+
+test("1 card: the coach never sends you back to start once shipping freed the card, and End turn doesn't nag", async ({ page }) => {
+  await startMode(page, "kanban1");
+  await act(page, "finish");
+  // Station 3's one card rides on the finished job, so start can't happen. The coach moves on to ship.
+  await expect(page.locator("[data-coach] .coach-steps li.is-now")).toHaveText(/Ship/);
+  await act(page, "transfer");
+  await expect(coach(page)).toContainText("That's everything for Station 3. Press End turn");
+  await act(page, "end");
+  await expect(game(page)).toHaveAttribute("data-active", "2");
+  await page.locator('[data-tool="check"]').click();
+  await expect(coach(page)).not.toContainText("went off track");
   expect(pageErrors(page)).toEqual([]);
 });
 
@@ -166,24 +180,45 @@ test("1 card numbers each card with the station that owns it, and waits for a ca
   expect(pageErrors(page)).toEqual([]);
 });
 
-test("take a machine down and bring it back up, with Check round and rewind treating it right", async ({ page }, info) => {
+/** Opens the one machine panel on a station, as a click on its machine does. */
+async function selectMachine(page: Page, station: number): Promise<void> {
+  await page.locator(`[data-select="${station}"]`).dispatchEvent("click");
+  await expect(page.locator("[data-machine-panel]")).toBeVisible();
+  await expect(page.locator("[data-machine-panel]")).toHaveAttribute("data-station", String(station));
+}
+
+test("take a machine down and bring it back up from the one machine panel, with Check round and rewind treating it right", async ({ page }, info) => {
   await startMode(page, "push");
-  const hold = page.locator('[data-hold="2"]');
+  const panel = page.locator("[data-machine-panel]");
+  const hold = page.locator("[data-hold-toggle]");
   const flag = page.locator('[data-down="2"]');
+  // Nothing to take down shows on the floor until a machine is picked.
+  await expect(panel).toBeHidden();
+  await expect(page.getByRole("button", { name: "Take down" })).toHaveCount(0);
+  await selectMachine(page, 2);
+  await expect(panel).toContainText("Station 2, the robot arm");
   await expect(hold).toHaveText("Take down");
   await expect(flag).toBeHidden();
   await hold.click();
-  await expect(hold).toHaveText("Keep it up");
+  await expect(hold).toHaveText("Cancel the take down");
   await expect(flag).toHaveText("Goes down next round");
+  await expect(panel).toContainText("Goes down at the start of next round.");
   await expect(page.locator(".toast")).toContainText("Station 2 goes down at the start of next round");
   // A hold still waiting can be called off.
   await hold.click();
   await expect(hold).toHaveText("Take down");
   await expect(flag).toBeHidden();
   await hold.click();
+  // Escape closes the panel and the hold stays.
+  await page.locator("[data-game] h1").focus();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(page.locator('[data-overlay="pause"]')).toBeHidden();
   await playRounds(page, 1);
   await expect(flag).toHaveText("Down");
+  await selectMachine(page, 2);
   await expect(hold).toHaveText("Bring up");
+  await expect(panel).toContainText("Down until you bring it back up.");
   await expectHouseWords(page);
   await shoot(page, "play-hold-1440-dark", info);
   // Down for good: push keeps bringing jobs in, and they pile up in front of Station 2.
@@ -198,18 +233,20 @@ test("take a machine down and bring it back up, with Check round and rewind trea
   await expect(flag).toBeHidden();
   await expect(hold).toHaveText("Take down");
   // A hold made this round goes away with a rewind to the round's start.
-  await page.locator('[data-hold="3"]').click();
+  await selectMachine(page, 3);
+  await hold.click();
   await expect(page.locator('[data-down="3"]')).toBeVisible();
   await page.locator('[data-tool="rewind"]').click();
   await expect(page.locator('[data-down="3"]')).toBeHidden();
-  await expect(page.locator('[data-hold="3"]')).toHaveText("Take down");
+  await expect(hold).toHaveText("Take down");
   expect(pageErrors(page)).toEqual([]);
 });
 
 test("taking down a CONWIP machine stops new jobs at the cap, and the level end says so", async ({ page }) => {
   test.setTimeout(480_000);
   await startMode(page, "conwip");
-  await page.locator('[data-hold="2"]').click();
+  await selectMachine(page, 2);
+  await page.locator("[data-hold-toggle]").click();
   await playRounds(page, 8);
   const ending = page.locator('[data-overlay="end"]');
   await expect(ending).toBeVisible();
@@ -236,9 +273,10 @@ for (const width of WIDTHS) {
     test(`${mode} at ${width}: nothing on the floor covers anything else`, async ({ page }, info) => {
       await startMode(page, mode, width);
       await playRounds(page, 3);
-      await page.locator('[data-hold="2"]').click();
+      await selectMachine(page, 2);
+      await page.locator("[data-hold-toggle]").click();
       const problems = await page.evaluate(() => {
-        const els = [...document.querySelectorAll<HTMLElement>(".hud-top .plate-hud, .dock, .coach, .floor-word, .floor-num, .station-row > *, .down-flag")].filter((e) => e.getClientRects().length > 0 && !e.hidden);
+        const els = [...document.querySelectorAll<HTMLElement>(".hud-top .plate-hud, .dock, .coach, .floor-word, .floor-num, .station-row > *, .down-flag, .machine-panel")].filter((e) => e.getClientRects().length > 0 && !e.hidden);
         const found: string[] = [];
         const name = (e: Element) => `${e.className} "${(e.textContent ?? "").trim().slice(0, 24)}"`;
         for (const e of els) {
@@ -283,9 +321,12 @@ test.describe("without WebGL", () => {
     expect(new Set(marks)).toEqual(new Set(["P", "M"]));
     const fills = await page.locator(".hp-job-kcard:not([display='none']) rect").evaluateAll((rs) => [...new Set(rs.map((r) => r.getAttribute("fill")))]);
     expect(fills).toHaveLength(2);
-    const hold = page.locator('[data-hold="1"]');
+    // No switch shows until a machine on the floor is picked.
+    const hold = page.locator("[data-hold-toggle]");
+    await expect(hold).toBeHidden();
+    await page.locator('.hp-station[data-station="1"]').click();
     await hold.click();
-    await expect(hold).toHaveText("Keep it up");
+    await expect(hold).toHaveText("Cancel the take down");
     await expect(page.locator(".hp-floor")).toContainText("Goes down next round");
     await page.locator('[data-auto="round"]').click();
     await expect(page.locator("[data-round]").first()).toHaveAttribute("data-round", "2", { timeout: 60_000 });
