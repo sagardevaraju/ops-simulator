@@ -22,7 +22,6 @@ import {
   outcomeOf,
   per100Words,
   percent,
-  percentRange,
   planErrorPct,
   planHeadline,
   roundsOnFloor,
@@ -105,8 +104,8 @@ function planRan(plan: Plan): string {
   return e === 0 ? "Plan was right on" : e > 0 ? `Plan ran ${e}% high` : `Plan ran ${-e}% low`;
 }
 
-/** The tries you've run, one small card each, or null before the first. */
-function triesStrip(g: Game): HTMLElement | null {
+/** The rail beside every step: your goal, then the tries you've run, one small card each. */
+function triesStrip(g: Game): HTMLElement {
   const items = g.attempts
     .filter((a) => a.first && a.results.has(leverId(a.first.lever)))
     .map((a, i) => {
@@ -122,13 +121,13 @@ function triesStrip(g: Game): HTMLElement | null {
         h("span", { class: `andon ${lamp} try-goal` }, word),
       );
     });
-  if (items.length === 0) return null;
   return h(
     "aside",
-    { class: "tries", "aria-label": "Your tries" },
+    { class: "tries", "aria-label": "Your goal and your tries" },
+    h("h2", { class: "tries-head" }, "Your goal"),
+    h("p", { class: "tries-goal" }, "Ship at least 90% of what the line could really ship, and keep 12 jobs or fewer waiting on the floor."),
     h("h2", { class: "tries-head" }, "Your tries"),
-    h("p", { class: "tries-goal" }, "Your goal: ship 90% of what the line could, 12 or fewer waiting."),
-    h("ol", {}, items),
+    items.length ? h("ol", {}, items) : h("p", { class: "tries-none" }, "No tries yet."),
   );
 }
 
@@ -176,7 +175,6 @@ function leverHow(kind: "pace" | "cards"): string {
 /** One result in plain sentences. */
 function resultLines(lever: Lever, outcome: Outcome, prediction: Prediction | null): HTMLElement {
   const lines: Node[] = [];
-  const range = percentRange(outcome.shippedPct);
   lines.push(
     h(
       "div",
@@ -186,7 +184,7 @@ function resultLines(lever: Lever, outcome: Outcome, prediction: Prediction | nu
       h(
         "span",
         { class: "result-guess" },
-        `That's ${percent(outcome.ceilingShare.mean * 100)} of what the line could really ship.${range ? ` Most runs landed between ${range.replace(" to ", " and ")}.` : ""}${prediction ? ` You guessed ${percent(prediction.shippedPct)} of the plan.` : ""}`,
+        `That's ${percent(outcome.ceilingShare.mean * 100)} of what the line could really ship.${prediction ? ` You guessed ${percent(prediction.shippedPct)} of the plan.` : ""}`,
       ),
     ),
   );
@@ -394,7 +392,6 @@ export function decisionGameScreen(): Screen {
         h("p", {}, "Customers order a little more than the plan, 110% of it. So there's always more work waiting than the plan says the line can handle."),
         h("p", {}, `A round is one tick of the clock. Each run lasts ${GAME.horizon.toLocaleString("en-US")} rounds.`),
       ),
-      h("div", { class: "goal-card" }, h("strong", {}, "Your goal"), h("span", {}, "Ship at least 90% of what the line could really ship, and keep 12 jobs or fewer waiting on the floor.")),
       h("div", { class: "row" }, h("button", { class: "btn btn-primary btn-lg", type: "button", onclick: () => go("decide") }, "Make your call")),
     ),
   ];
@@ -556,7 +553,7 @@ export function decisionGameScreen(): Screen {
         { class: "step-body stack" },
         h("p", { class: "lede" }, headline.under),
         h("div", { class: "plate stack" }, resultLines(first.lever, outcome, first.prediction), goalBox(outcome), h("p", { class: "score" }, "Your guesses scored ", h("strong", { class: "num" }, String(score.score)), " out of 100.")),
-        h("p", { class: "small muted honest" }, "These are averages over 200 runs of this same line, each with different luck. The range shows where most runs landed."),
+        h("p", { class: "small muted honest" }, "These are averages over 200 runs of this same line, each with different luck."),
         h(
           "section",
           { class: "stack-tight", "aria-labelledby": "others-h" },
@@ -679,22 +676,23 @@ export function decisionGameScreen(): Screen {
         { class: "step-body stack" },
         h("p", { class: "display rail-lede" }, "A card cap is a guard rail."),
         h("p", { class: "lede" }, `Nobody knows their line exactly. So we took a sensible starting point for each way, a pace at the plan and ${cardsName(rail.cards[1])}, and made it 20% wrong, once too low and once too high. Same line, same luck.`),
+        h("p", { class: "small muted rail-key" }, "The green bar is the share of what the line could ship. Amber dashes mean the floor was still climbing when the run ended."),
         h(
           "div",
           { class: "grid-2 cards-aligned" },
           h(
             "div",
             { class: "plate stack-tight rail-card" },
-            h("h2", {}, h("i", { class: "marker marker-conwip", "aria-hidden": "true" }), " Cap the floor"),
-            h("ul", { class: "rail-list" }, row(`20% too few, ${cardsName(rail.cards[0])}`, caps[0]), row(`Starting point, ${cardsName(rail.cards[1])}`, caps[1]), row(`20% too many, ${cardsName(rail.cards[2])}`, caps[2])),
-            h("p", { class: "rail-sum" }, capSentence),
+            h("h2", {}, h("i", { class: "marker marker-push", "aria-hidden": "true" }), " Set a pace"),
+            h("ul", { class: "rail-list" }, row("20% too slow, 80% of the plan", paces[0]), row("Starting point, the plan", paces[1]), row("20% too fast, 120% of the plan", paces[2])),
+            h("p", { class: "rail-sum" }, paceParts.join(" ")),
           ),
           h(
             "div",
             { class: "plate stack-tight rail-card" },
-            h("h2", {}, h("i", { class: "marker marker-push", "aria-hidden": "true" }), " Set a pace"),
-            h("ul", { class: "rail-list" }, row("20% too slow, 80% of the plan", paces[0]), row("Starting point, the plan", paces[1]), row("20% too fast, 120% of the plan", paces[2])),
-            h("p", { class: "rail-sum" }, paceParts.join(" ")),
+            h("h2", {}, h("i", { class: "marker marker-conwip", "aria-hidden": "true" }), " Cap the floor"),
+            h("ul", { class: "rail-list" }, row(`20% too few, ${cardsName(rail.cards[0])}`, caps[0]), row(`Starting point, ${cardsName(rail.cards[1])}`, caps[1]), row(`20% too many, ${cardsName(rail.cards[2])}`, caps[2])),
+            h("p", { class: "rail-sum" }, capSentence),
           ),
         ),
         h(
@@ -738,11 +736,7 @@ export function decisionGameScreen(): Screen {
     const body = step === "brief" ? brief() : step === "decide" ? decide() : step === "reveal" ? reveal() : step === "other" ? other() : step === "compare" ? compare() : railStep();
     host.replaceChildren(...body);
     stepHost.replaceChildren(stepper(step, backTo));
-    // Your tries show up once there is one, and until then the step has the page to itself.
-    const tries = triesStrip(g);
-    triesHost.replaceChildren(...(tries ? [tries] : []));
-    triesHost.hidden = tries === null;
-    root.classList.toggle("has-tries", tries !== null);
+    triesHost.replaceChildren(triesStrip(g));
   };
 
   const stepHost = h("div", { class: "stepper-host" });

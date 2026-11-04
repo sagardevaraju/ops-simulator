@@ -11,23 +11,27 @@ import { Stage, webglAvailable } from "../board/three/stage";
 import { h } from "./dom";
 import type { Screen } from "./screen";
 import { setupOf, viewOf } from "./simBoard";
-import { HERO, heroLine, methodName, type SimLine } from "./simModel";
+import { HERO, heroLine, type SimLine } from "./simModel";
 
 type Method = "push" | "conwip";
 const METHODS: readonly Method[] = ["push", "conwip"];
 /** The fade between the loop's last round and its first, the same as --dur-2. */
 const FADE_MS = 200;
 
+/** The home page calls the two ways Push and Pull, as its words and its learn list do. The other screens keep their own names. */
+const NAMES: Record<Method, string> = { push: "Push", conwip: "Pull" };
+const nameOf = (line: SimLine) => NAMES[line.choice.method as Method];
+
 /** A board's chip, from the line itself, so the card count it names is the engine's own. */
 function chipWords(line: SimLine): string {
-  return line.totalCards === null ? methodName(line.choice.method) : `${methodName(line.choice.method)}, ${line.totalCards} cards`;
+  return line.totalCards === null ? nameOf(line) : `${nameOf(line)}, ${line.totalCards} cards`;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** What a board shows, in words, for a screen reader. */
 function boardWords(line: SimLine): string {
-  return `${methodName(line.choice.method)} line after round ${line.rounds}: ${plural(line.floor, "job", "jobs")} on the floor and ${line.state.shipped} shipped.`;
+  return `${nameOf(line)} line after round ${line.rounds}: ${plural(line.floor, "job", "jobs")} on the floor and ${line.state.shipped} shipped.`;
 }
 
 type Board = { root: HTMLElement; draw(line: SimLine, animate: boolean): void; destroy(): void };
@@ -139,7 +143,7 @@ export function homeScreen(): Screen {
   const boards = lines.map((line) => (mode === "flat" ? flatBoard(line) : stageBoard(line, { lite, still })));
   boards.forEach((b, i) => b.draw(lines[i]!, false));
 
-  const stageEl = h("div", { class: "home-stage", role: "group", "aria-label": "Two copies of the same line on the same luck, push on top and CONWIP below" }, boards.map((b) => b.root));
+  const stageEl = h("div", { class: "home-stage", role: "group", "aria-label": "Two copies of the same line on the same luck, push on top and pull below" }, boards.map((b) => b.root));
 
   const root = h(
     "div",
@@ -150,7 +154,6 @@ export function homeScreen(): Screen {
       h(
         "div",
         { class: "home-hero-text" },
-        h("span", { class: "nameplate" }, "Push and Pull Production Control Simulator"),
         h("h1", { tabindex: "-1" }, "Push work in, or pull it through."),
         h("p", { class: "lede" }, "Same line, same luck, fed two ways. Push keeps starting jobs, so the floor fills up and every job waits longer. Pull caps the floor with cards and ships about as much. Run it yourself and see why."),
         h("div", { class: "home-cta" }, h("a", { class: "btn btn-primary btn-lg", href: "#/play", "data-cta": "play" }, "Play"), h("span", { class: "muted" }, "Run the line by hand. About five minutes.")),

@@ -3012,14 +3012,16 @@ table.cases tr.is-failing td {
   gap: 12px;
 }
 
+/* The chips share one column, so the three sentences share one left edge */
 .home-learn li {
-  display: flex;
-  gap: var(--s-3);
+  display: grid;
+  grid-template-columns: 7rem 1fr;
   align-items: baseline;
+  gap: var(--s-3);
 }
 
 .home-learn .chip {
-  flex: none;
+  justify-self: start;
 }
 
 /* On a shorter window the boards shrink, so Play and both boards stay above the fold. */
@@ -3168,17 +3170,12 @@ table.cases tr.is-failing td {
   border-radius: var(--r-1);
 }
 
-/* The step has the page to itself, centred, until there is a try to show beside it */
+/* One layout on every step: the step's column and the rail with your goal and your tries, so nothing moves sideways between steps */
 .decide-layout {
   display: grid;
-  grid-template-columns: minmax(0, 60rem);
-  justify-content: center;
+  grid-template-columns: minmax(0, 60rem) 17rem;
   gap: var(--s-8);
   align-items: start;
-}
-
-.decide.has-tries .decide-layout {
-  grid-template-columns: minmax(0, 60rem) 17rem;
 }
 
 .decide-main {
@@ -3277,20 +3274,6 @@ table.cases tr.is-failing td {
   display: grid;
   gap: var(--s-3);
   font-size: var(--text-lg);
-}
-
-.goal-card {
-  display: grid;
-  gap: var(--s-1);
-  padding: var(--s-4) var(--s-5);
-  border-left: 6px solid var(--ink);
-  background: var(--surface);
-  border-radius: var(--r-2);
-  font-size: var(--text-lg);
-}
-
-.goal-card strong {
-  font-family: var(--font-display);
 }
 
 .lever-cards {
@@ -3560,9 +3543,14 @@ table.compare tr.is-you {
   font-size: var(--text-md);
 }
 
-.tries-goal {
+.tries-goal,
+.tries-none {
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+.tries-goal + .tries-head {
+  margin-top: var(--s-2);
 }
 
 .tries ol {

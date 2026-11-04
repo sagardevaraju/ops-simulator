@@ -12,7 +12,7 @@ async function checkStep(page: Page, info: TestInfo, name: string): Promise<void
 
 /**
  * Step 1 shows the same 3D line as Play, still, with nothing the player hasn't learned yet: no cards,
- * no Down flag and no shipped count. Your tries wait until there is one.
+ * no Down flag and no shipped count. The rail already holds the goal, and no tries yet.
  */
 async function expectFirstStep(page: Page): Promise<void> {
   await expect(page.locator(".decide-still canvas")).toHaveCount(1);
@@ -20,14 +20,17 @@ async function expectFirstStep(page: Page): Promise<void> {
   expect((await page.locator(".decide-still").innerText()).trim()).toBe("");
   const text = await page.locator("main").innerText();
   expect(text).not.toMatch(/\bDown\b|Shipped|Free cards/);
-  await expect(page.locator(".tries")).toHaveCount(0);
   await expect(page.locator(".stepper-btn")).toHaveCount(0);
-  // The step is centred at about 60rem while it has the page to itself.
-  const box = (await page.locator(".decide-main").boundingBox())!;
-  const width = page.viewportSize()!.width;
-  expect(box.width).toBeLessThanOrEqual(961);
-  expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(10);
+  await expect(page.locator(".tries .tries-head")).toHaveText(["Your goal", "Your tries"]);
+  await expect(page.locator(".tries-goal")).toHaveText("Ship at least 90% of what the line could really ship, and keep 12 jobs or fewer waiting on the floor.");
+  await expect(page.locator(".tries-none")).toHaveText("No tries yet.");
+  // The goal lives in the rail only, not again in the step.
+  await expect(page.locator(".decide-main").getByText("Your goal")).toHaveCount(0);
+  expect((await page.locator(".decide-main").boundingBox())!.width).toBeLessThanOrEqual(961);
 }
+
+/** Where the step's column starts, which must be the same on every step. */
+const columnLeft = async (page: Page) => Math.round((await page.locator(".decide-main").boundingBox())!.x);
 
 /**
  * Little's Law, read off the table: rounds on the floor are jobs on the floor over jobs shipped a
@@ -75,6 +78,7 @@ for (const theme of THEMES) {
     await expect(page.locator("main h1")).toHaveText("Here's your line");
     await expect(page.getByText("Your goal", { exact: true })).toBeVisible();
     await expectFirstStep(page);
+    const left = await columnLeft(page);
     await checkStep(page, info, `decide-1-your-line-1440-${theme}`);
 
     await page.getByRole("button", { name: "Make your call" }).click();
@@ -124,7 +128,11 @@ for (const theme of THEMES) {
     } else await expect(waitLine).not.toContainText("Orders piled up outside");
     // Your tries show up now, one small card for this try, with the goal pinned above it.
     await expect(page.locator(".tries")).toBeVisible();
-    await expect(page.locator(".tries-goal")).toHaveText("Your goal: ship 90% of what the line could, 12 or fewer waiting.");
+    await expect(page.locator(".tries-none")).toHaveCount(0);
+    // Nothing moved sideways when the first try showed up.
+    expect(await columnLeft(page)).toBe(left);
+    // The runner's band is on the average, not the spread of runs, so no range of runs is promised.
+    await expect(page.getByText(/range|most runs landed/i)).toHaveCount(0);
     await expect(page.locator(".tries li .try-head")).toHaveText(["Try 1: 10 cards"]);
     await expect(page.locator(".tries li .try-plan")).toHaveText(/^Plan (ran \d+% (high|low)|was right on)$/);
     await expect(page.locator(".tries li .andon")).toHaveCount(1);
@@ -153,6 +161,9 @@ for (const theme of THEMES) {
     await page.getByRole("button", { name: "See what a wrong guess costs" }).click();
     await expect(page.locator("main h1")).toHaveText("What a wrong guess costs", { timeout: 300_000 });
     console.log(`The wrong guess runs: ${((Date.now() - started) / 1000).toFixed(1)} s (${theme})`);
+    // The two ways stand in step 2's order, pace first, and the bars are explained right under the lede.
+    await expect(page.locator(".rail-card h2")).toHaveText(["Set a pace", "Cap the floor"]);
+    await expect(page.locator(".rail-key")).toHaveText("The green bar is the share of what the line could ship. Amber dashes mean the floor was still climbing when the run ended.");
     // The guard rail is the lede, above the two cards.
     await expect(page.locator(".rail-lede")).toHaveText("A card cap is a guard rail.");
     const ledeBottom = (await page.locator(".rail-lede").boundingBox())!.y;

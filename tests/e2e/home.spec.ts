@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectHouseWords, expectNoOverflow, expectNoOverlap, open, pageErrors, shoot, twoFrames } from "./helpers";
+import { expectHouseWords, expectNoOverflow, expectNoOverlap, expectPlainWords, open, pageErrors, shoot, twoFrames } from "./helpers";
 
 /** docs/design_home.md section 7: the home page's acceptance checks. */
 
@@ -39,7 +39,13 @@ for (const size of SIZES) {
     await expect(page.getByRole("link", { name: "For instructors" })).toHaveCount(0);
     await expect(page.locator('a[href*="checks"]')).toHaveCount(0);
     await expect(page.locator(".home-stage")).toHaveAttribute("role", "group");
-    // The home page names CONWIP on its board chip, as the design says, so it is not held to the plain words list.
+    // The headline leads, with no nameplate repeating the header's brand, and the board calls the capped line Pull.
+    await expect(page.locator(".home .nameplate")).toHaveCount(0);
+    await expect(page.locator(".home-board .chip")).toHaveText(["Push", "Pull, 12 cards"]);
+    // The three learn sentences share one left edge.
+    const edges = await page.locator(".home-learn li > span:last-child").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)));
+    expect(new Set(edges).size).toBe(1);
+    await expectPlainWords(page);
     await expectHouseWords(page);
     await expectNoOverlap(page);
     await expectNoOverflow(page);
@@ -96,7 +102,7 @@ test("flat: without WebGL the boards are the flat floor, with chips and figures"
   await expect(page.locator("canvas")).toHaveCount(0);
   await expect(page.locator(".home-board")).toHaveCount(2);
   await expect(page.locator(".home-board svg.floor")).toHaveCount(2);
-  await expect(page.locator(".home-board .chip")).toHaveText(["Push", "CONWIP, 12 cards"]);
+  await expect(page.locator(".home-board .chip")).toHaveText(["Push", "Pull, 12 cards"]);
   await expect(page.locator(".home-board-nums")).toHaveCount(2);
   expect(await num(page, "push", "floor")).toBeGreaterThan(await num(page, "conwip", "floor"));
   await expectNoOverflow(page);
