@@ -6,7 +6,7 @@ for (const width of WIDTHS) {
     test(`checks at ${width} ${theme}`, async ({ page }, info) => {
       await open(page, "#/_checks", width, theme);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Correctness checks");
-      await expect(page.locator(".tier-result").first()).toHaveText("All 8 passed", { timeout: 60_000 });
+      await expect(page.locator(".tier-result").first()).toHaveText("All 9 passed", { timeout: 60_000 });
       // Every trace and hand list says Sagar has not checked it.
       for (const id of ["hand-traces", "long-traces", "hashes", "live-gate", "cross-check"]) {
         await expect(page.locator(`[data-check="${id}"]`).getByText("not yet checked by Sagar").first()).toBeVisible();
@@ -29,7 +29,7 @@ for (const width of WIDTHS) {
 test("the longer checks run in the background, can be cancelled, and then all pass", async ({ page }, info) => {
   test.setTimeout(900_000);
   await open(page, "#/_checks", 1440, "dark");
-  await expect(page.locator(".tier-result").first()).toHaveText("All 8 passed", { timeout: 60_000 });
+  await expect(page.locator(".tier-result").first()).toHaveText("All 9 passed", { timeout: 60_000 });
   await page.getByRole("button", { name: "Run the 3 longer checks" }).click();
   await expect(page.getByRole("button", { name: "Cancel the longer checks" })).toBeVisible();
   await expect(page.locator('[data-check="best-case"] .status')).toHaveText("Running");

@@ -5,6 +5,7 @@ import { courseEquations, courseSimulation } from "./course";
 import { crossCheck } from "./crossCheck";
 import { hashChecks } from "./hashes";
 import { seedChecks } from "./seeds";
+import { modeTraces } from "./modeTraces";
 import { handTraces, liveGate, longTraces } from "./traces";
 import { runCheck, type Check, type CheckResult } from "./types";
 
@@ -14,6 +15,7 @@ export const CHECKS: readonly Check[] = [
   littlesLaw,
   handTraces,
   longTraces,
+  modeTraces,
   courseEquations,
   courseSimulation,
   seedChecks,
