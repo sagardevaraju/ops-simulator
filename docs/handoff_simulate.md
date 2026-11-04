@@ -59,11 +59,33 @@ These are in `docs/rule_table.md` under "The simulation mode" where they touch t
 
 ## Commits
 
-To be filled in with the final list.
+On `build/simulate`, oldest first, after `be384a8`:
+
+| Commit | What |
+| --- | --- |
+| `16a0822` | The simulation model, one line run round by round through `runRound`, with unit tests and the rule table rows |
+| `0bdaa4e` | A live running chart, `liveChart` in `src/ui/charts.ts` |
+| `5f7b4df` | Run a simulation at `#/simulate`, and the experiments moved to `#/_experiments` |
+| `9faec9c` | Browser tests for the simulation mode |
+| `d6b73ba` | The experiments and home tests pointed at the moved routes |
+| `0a15b03` | This handoff, started |
+| `b3e4a65` | The sentence made true and steady, and CONWIP started at 12 cards, from the instructor review |
+| `528a143` | The screen's review findings fixed, from both reviews |
+| `67a9a20`, `67b64e1`, `9996372` | Screenshots retaken |
+| `55efbfc` | Filling said only when jobs go on as fast as the line finishes, and order to ship at full size |
+| `6ed5a31` | The reviews recorded here |
+| `4eb6cf0` | Filling no longer said once orders drop, and the cards at cap sentence held 10 rounds |
+
+The last commit adds this file's final text and the screenshots from the final run.
 
 ## Test lines
 
-To be filled in with the final run.
+From the final run on `4eb6cf0`:
+
+* `npm run build`: "built in 871ms".
+* `npm run lint`: "no dependency violations found (80 modules, 225 dependencies cruised)".
+* `npm test`, Vitest with the repository as root: "Test Files 16 passed (16)", "Tests 619 passed (619)".
+* `npx playwright test`: "45 passed (6.2m)". Chromium only, since WebKit is not installed here. The Playwright project wants browser build 1248, and this machine has 1243, so `/opt/pw-browsers` got a link from the 1248 folders to 1243, as on earlier branches. Nothing in the repository changed for it.
 
 ## What the reviews found and what was fixed
 
