@@ -9,9 +9,9 @@ for (const width of WIDTHS) {
       await expect(page.locator("h1")).toHaveCount(1);
       await expect(page.getByRole("link", { name: "Start playing" })).toHaveAttribute("href", "#/play");
       await expect(page.locator(".home-floor svg")).toBeVisible();
-      // Players see one way in. The instructors' screen is a quiet footer link, and the checks are not linked at all.
-      await expect(page.getByRole("navigation", { name: "Screens" }).getByRole("link")).toHaveText(["Learn the line", "Plan a shift"]);
-      await expect(page.getByRole("link", { name: "For instructors" })).toHaveAttribute("href", "#/experiments");
+      // Players see one way in. Instructors get the simulation, in the header and the footer, and the checks are not linked at all.
+      await expect(page.getByRole("navigation", { name: "Screens" }).getByRole("link")).toHaveText(["Learn the line", "Plan a shift", "Run a simulation"]);
+      await expect(page.getByRole("link", { name: "For instructors" })).toHaveAttribute("href", "#/simulate");
       await expect(page.locator('a[href*="checks"]')).toHaveCount(0);
       await expectPlainWords(page);
       await expectHouseWords(page);
