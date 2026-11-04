@@ -34,6 +34,12 @@
   transform-box: view-box;
 }
 
+/* Crates and flying cards only show the board. A click on a crate in a machine reaches the station under it. */
+.hp-jobs,
+.hp-flights {
+  pointer-events: none;
+}
+
 /* Under reduced motion a crate appears in its new place with a brief ring instead of sliding */
 .hp-job.is-moved use:first-child {
   outline: none;
