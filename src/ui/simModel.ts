@@ -334,11 +334,11 @@ function list(stations: number[]): string {
 
 const jobsWord = (n: number) => (n === 1 ? "1 job" : `${n} jobs`);
 
-export type ReadingKind = "start" | "down" | "early" | "capped" | "filling" | "piling" | "steady";
+export type ReadingKind = "start" | "down" | "early" | "warming" | "capped" | "filling" | "piling" | "steady";
 export type Reading = { kind: ReadingKind; text: string };
 
 /** Readings that follow a trend, so a little luck can flip them. The others follow an event. */
-const TREND_KINDS: readonly ReadingKind[] = ["filling", "piling", "steady"];
+const TREND_KINDS: readonly ReadingKind[] = ["capped", "filling", "piling", "steady", "warming"];
 
 /** What the slowest machine can finish in a round over the long run, by the engine's own formula. */
 export function capacityOf(line: SimLine): number {
@@ -394,14 +394,16 @@ export function readLine(line: SimLine): Reading {
   const waitingBefore = first?.waiting ?? 0;
   const released = recent.reduce((s, r) => s + r.released, 0);
   const rise = (by: number) => by >= Math.max(5, 0.05 * recent.length);
-  if (!capped && recent.length >= 30 && released / recent.length >= capacityOf(line)) {
+  // Both must hold: jobs went on as fast as the line finishes them, and the floor really rose. After
+  // orders are lowered the window still holds the old pace, and the floor drains instead.
+  if (!capped && recent.length >= 30 && released / recent.length >= capacityOf(line) && rise(line.floor - floorBefore)) {
     return { kind: "filling", text: "Jobs go onto the floor at least as fast as the line can finish them, so the floor keeps filling up." };
   }
   if (capped && (line.freeCards ?? 0) > 0 && rise(line.floor - floorBefore)) {
     return { kind: "filling", text: `The line is taking on jobs until all ${line.totalCards} cards are in use.` };
   }
   // A line starting empty always fills a little at first, so a trend waits for a full window.
-  if (first === undefined) return { kind: "early", text: "The first jobs are making their way down the line." };
+  if (first === undefined) return { kind: "warming", text: "The line is still warming up. Give it a few more rounds before reading a trend." };
   if (line.waiting >= 10 && line.waiting - waitingBefore >= Math.max(10, 0.1 * recent.length)) {
     return { kind: "piling", text: "Orders are piling up outside the line, because jobs are let in slower than orders arrive." };
   }

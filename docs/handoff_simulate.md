@@ -18,7 +18,7 @@ Branch `build/simulate`, made from `origin/build/ui` at `be384a8`. No pull reque
   * Jobs on the floor right now.
   * How long a job takes. Time on the floor and order to shipping, which includes the wait outside the line, sit side by side at one size. A cap moves the queue outside, so it never looks faster for customers than it is.
 
-  One plain sentence sits under each board. It reads what the engine did, and holds a trend for 10 rounds before it changes, so it never flickers. It says the floor keeps filling only when jobs went on over the last 100 rounds at least as fast as the line can finish them, by the engine's `stationCapacity`. No trend shows before 100 rounds of history. A line with cards is never said to fill past them.
+  One plain sentence sits under each board. It reads what the engine did, and holds a trend for 10 rounds before it changes, so it never flickers. It says the floor keeps filling only when jobs went on over the last 100 rounds at least as fast as the line can finish them, by the engine's `stationCapacity`, and the floor really rose. No trend shows before 100 rounds of history. A line with cards is never said to fill past them.
 * **Take down and Bring up.** Each machine has a button over it.
   * The tag reads "Goes down next round", then "Down", then "Back up next round".
   * A random breakdown reads "Broken down, N more rounds".
@@ -105,7 +105,15 @@ Its first recheck found M1, M2, T1 and C1 fixed, and C2 accepted as answered by 
 
 * **N1:** at a push pace below the orders, the sentence said the floor fills while orders piled up outside.
 
-Both are now fixed: the sentence compares the rate jobs went onto the floor with capacity, and order to ship sits at full size. Its recheck of these two is pending.
+Both are now fixed: the sentence compares the rate jobs went onto the floor with capacity, and order to ship sits at full size. Its second recheck, at `55efbfc`, confirmed both fixed.
+
+That recheck raised one more major. After orders were lowered partway through, the sentence kept saying the floor fills for about 57 rounds while the floor drained, because the 100 round window still held the old pace. Now "filling" also needs the floor to have risen over the window, and a unit test drops orders mid run to check it. This last fix had no independent recheck.
+
+The same recheck raised minors:
+
+* The cards at cap sentence flipped with "keeping up". It now holds for 10 rounds like the trend sentences.
+* "First jobs" came back after round 15. It now reads "still warming up" until 100 rounds of history exist.
+* Push at 0.70 orders, just under its capacity of 0.73, still shows "keeps filling up" in some stretches, when jobs went on that fast and the floor rose.
 
 Minors also taken:
 

@@ -166,6 +166,18 @@ describe("the sentence", () => {
     expect(describeLine(line)).toBe("Orders are piling up outside the line, because jobs are let in slower than orders arrive.");
   });
 
+  it("stops saying the floor fills once orders drop and the floor drains", () => {
+    const line = new SimLine(defaultChoice("push"), { ordersPpm: 900_000, breakdownPpm: 20_000, breakdownRounds: 5 }, 1);
+    for (let i = 0; i < 300; i++) line.step();
+    expect(describeLine(line)).toMatch(/floor keeps filling up/);
+    line.setShared({ ordersPpm: 500_000, breakdownPpm: 20_000, breakdownRounds: 5 });
+    const peak = line.floor;
+    for (let i = 0; i < 300; i++) {
+      line.step();
+      if (line.floor < peak - 5) expect(describeLine(line)).not.toMatch(/floor keeps filling up/);
+    }
+  });
+
   it("never says a line with cards is filling its floor, even as it fills to its cap", () => {
     for (const seed of [1, 2, 3]) {
       const line = new SimLine(defaultChoice("conwip"), { ...DEFAULT_SHARED, ordersPpm: 700_000 }, seed);
