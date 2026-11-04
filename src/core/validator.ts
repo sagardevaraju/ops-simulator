@@ -271,7 +271,12 @@ function methodProblems(raw: Bag, methods: readonly CatalogEntry[]): string[] {
       continue;
     }
     const list: unknown[] = Array.isArray(value) ? value : [value];
-    if (Array.isArray(value) !== (spec.shape === "byLoop")) out.push(`params.${spec.id} has the wrong shape`);
+    if (Array.isArray(value) !== (spec.shape !== "one")) out.push(`params.${spec.id} has the wrong shape`);
+    else if (Array.isArray(value) && spec.length) {
+      const want = "stationsPlus" in spec.length ? (isWhole(raw.lineLength, 1, LIMITS.lineLength) ? raw.lineLength + spec.length.stationsPlus : null) : null;
+      if (want !== null && value.length !== want) out.push(`params.${spec.id} needs ${want} values`);
+      if ("most" in spec.length && (value.length < 1 || value.length > spec.length.most)) out.push(`params.${spec.id} needs 1 to ${spec.length.most} values`);
+    }
     if (!list.every((item) => isWhole(item, spec.min, spec.max))) out.push(`params.${spec.id} must be ${spec.min} to ${spec.max}`);
     if (raw.mode === "slide" && !sameValue(value, spec.slide)) out.push(`hand play uses the slide's value for params.${spec.id}`);
   }

@@ -72,3 +72,20 @@ That is 25 pennies against capacity for 8. This is taken as deliberate, not an e
 | When Station 1 brings in a different number of jobs than the rules allow, a finding at Station 1's inbound pile or a card box cites the release rule, not start, although start also touches the pile | Inferred |
 | When the rules bring in no job and the player brings one in anyway, no release event fires, so the finding cites the method's own release rule, such as `CW.release` | Inferred, approved by Sagar on 2026-11-04 |
 | A job brought in beyond what the rules allow is a mistake on the turn it happens, even while that turn is still open, since no later step can undo it. Other differences on the open turn stay "still to do" | Inferred, approved by Sagar on 2026-11-04 |
+
+## The engine modules for 1 card, 2 card and MRP (added 2026-11-04)
+
+`src/methods/kanban1.ts`, `src/methods/kanban2.ts` and `src/methods/mrp.ts` follow the rows above and "The four methods" in `docs/module_contract.md`. `tests/methods/modes.test.ts` compares them round by round with traces recorded from `probe/slide_rules.py` and `probe/round_contract.py` by `src/checks/fixtures/generate_mode_traces.py`, and checks the throughput table above on the TypeScript engine. Nobody has checked the traces by hand, so each says `checkedBySagar: false`. These readings are not on any slide. Each is ASSUMED under Sagar's instruction of 2026-10-31, not read by him.
+
+| Reading | Source |
+| --- | --- |
+| A card taken off a job, at start or when shipped, goes to its own owner's box, so a card from a wrong board goes home rather than to the station acting | Inferred. On a board played by the rules it is the box the slides name |
+| A station starts or moves work only with its own cards. A stray card from another loop in its box does not count | Inferred, from slide 22: each card belongs to one loop |
+| 1 card with fewer than 3 raw cards starts with one job in Station 1's pile per raw card | Inferred, as `probe/slide_rules.py` |
+| 2 card with fewer than 4 Station 1 move cards starts with one job in Station 1's pile per move card | Inferred, as `probe/round_contract.py` `two_card_extra_production` |
+| 2 card's production card count is its one decision value, and the move cards are a second setting | Inferred, the module contract allows one decision value |
+| With an order stream, 1 card, 2 card and MRP release at most the orders waiting | Inferred, as for CONWIP. The engine never releases more |
+| MRP's schedule is a list of 1 to 200 amounts, one per round, and none after it ends | Slide 37 for the 8 slide amounts. The length limit is inferred |
+| Batch start for every card method: an empty line with every card free in its owner's box | `docs/module_contract.md`, "Batch start" |
+
+**Push in hand play (inferred):** no slide gives push a hand start, so it uses MRP's, the slide 33 places with no cards, and the slide rate of one job a round (Week 04, slide 52: control release rate). Batch runs and every recorded result are unchanged.

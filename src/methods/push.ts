@@ -1,7 +1,11 @@
 /**
- * Fixed rate push, with release on arrival as a setting. Batch only, no cards and no hand play.
- * Rows are under "Batch only methods" in docs/module_contract.md, and probe/gate_model.py is the
- * reference. params.onArrival is 1 for release on arrival, which ignores the release rate.
+ * Fixed rate push, with release on arrival as a setting. No cards. Rows are under "Batch only
+ * methods" in docs/module_contract.md, and probe/gate_model.py is the reference. params.onArrival
+ * is 1 for release on arrival, which ignores the release rate.
+ *
+ * Hand play (added 2026-11-04, inferred, no slide gives push a hand start): the slide start is MRP's,
+ * the slide 33 places with no cards, and the slide rate releases one job a round. Batch runs are
+ * unchanged.
  */
 import type { Emit, Mode, Module, Params, ReleaseDraw, State } from "../core/types";
 import {
@@ -12,6 +16,7 @@ import {
   floorPpm,
   inbound,
   jobsCopy,
+  machine,
   moduleError,
   outbound,
   pileZones,
@@ -38,7 +43,7 @@ function allowed(rate: number, round: number, value: number | null): number {
 export const push: Module = {
   id: "push",
   version: 1,
-  supports: { batch: true, handPlay: false, guided: false },
+  supports: { batch: true, handPlay: true, guided: false },
   params: [
     { id: "releaseRatePpm", label: "Release rate", unit: "ppm", shape: "one", min: 0, max: 2_000_000, slide: 1_000_000, decision: true },
     { id: "onArrival", label: "Release on arrival, 1 for yes", unit: "jobs", shape: "one", min: 0, max: 1, slide: 0, decision: false },
@@ -48,12 +53,16 @@ export const push: Module = {
   releaseBox: null,
 
   initialState(params: Params, lineLength: number, mode: Mode): State {
-    if (mode !== "batch") throw moduleError("invalid_settings", "push is batch only");
     if (params.onArrival !== undefined && params.onArrival !== 0 && params.onArrival !== 1) {
       throw moduleError("invalid_settings", "onArrival must be 0 or 1");
     }
     if (params.onArrival !== 1) ratePpm(params);
-    return emptyState(params, lineLength, pileZoneIds(lineLength), {});
+    if (mode === "batch") return emptyState(params, lineLength, pileZoneIds(lineLength), {});
+    if (lineLength !== 3) throw moduleError("invalid_settings", "the slide start has three stations");
+    // The same places as slide 33, with no cards, job ids in line order.
+    let state = emptyState(params, 3, pileZoneIds(3), {});
+    for (const zone of [machine(3), inbound(3), machine(2), machine(1), inbound(1), inbound(1), inbound(1)]) state = addJob(state, zone, null);
+    return state;
   },
 
   finish(state, station, draw, emit) {

@@ -237,3 +237,35 @@ export function assertConserved(state: State, totalCards: number): void {
   }
   if (cards !== totalCards) throw broken(`${cards} cards found, ${totalCards} expected`);
 }
+
+/**
+ * Cards in a box that belong to it. A stray card from another loop sits in the box too, a wrong
+ * state only hand play can reach, and a station cannot use it to start or move work.
+ */
+export function ownCards(state: State, box: string): number {
+  return boxCount(state, box) - (state.strayCards[box]?.length ?? 0);
+}
+
+/** A card taken off a job goes home to its owner's box, so no card is ever lost. */
+export function cardHome(card: CardRef): string {
+  return `box.${card.type}.${card.owner}`;
+}
+
+/** The job loses its card, which goes back to its owner's box. Nothing happens to a job with no card. */
+export function returnCard(state: State, id: number): State {
+  const card = state.jobs[id]?.card;
+  if (!card) return state;
+  return changeBox(setCard(state, id, null), cardHome(card), 1);
+}
+
+/** A list of whole numbers, each at least min, of the given length. */
+export function wholeList(value: unknown, length: number, min: number): value is number[] {
+  return Array.isArray(value) && value.length === length && value.every((n) => Number.isInteger(n) && n >= min);
+}
+
+/** The zones of a line where every station has its own outbound pile, as 2 card kanban needs. */
+export function outboundZoneIds(lineLength: number): string[] {
+  const ids: string[] = [];
+  for (let k = 1; k <= lineLength; k++) ids.push(inbound(k), machine(k), outbound(k));
+  return ids;
+}

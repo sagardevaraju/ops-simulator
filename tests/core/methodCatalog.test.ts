@@ -21,10 +21,11 @@ const runs = (module: Module, params: Params, lineLength = 3, mode: "batch" | "s
 
 /** Every param at a value the catalog allows: its slide value, its min and its max. */
 function examples(entry: CatalogEntry): Params[] {
-  const base: Record<string, number> = {};
-  for (const p of entry.params) base[p.id] = p.slide as number;
+  const base: Record<string, number | number[]> = {};
+  for (const p of entry.params) base[p.id] = p.slide;
   const out: Params[] = [base];
-  for (const p of entry.params) for (const value of [p.min, p.max]) out.push({ ...base, [p.id]: value });
+  // A list param takes the limit in every place, at the slide's length.
+  for (const p of entry.params) for (const value of [p.min, p.max]) out.push({ ...base, [p.id]: Array.isArray(p.slide) ? p.slide.map(() => value) : value });
   return out;
 }
 

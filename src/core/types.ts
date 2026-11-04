@@ -80,8 +80,11 @@ export type ParamSpec = {
   id: string;
   label: string;
   unit: "cards" | "jobs" | "ppm";
-  /** byLoop has one value per loop at any line length. */
-  shape: "one" | "byLoop";
+  /**
+   * byLoop has one value per loop at any line length. byRound is a list with one value per round,
+   * such as MRP's release schedule, and its length does not depend on the line.
+   */
+  shape: "one" | "byLoop" | "byRound";
   min: number;
   max: number;
   slide: number | number[];

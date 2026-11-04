@@ -80,7 +80,29 @@ describe("the shared part refuses", () => {
     expect(errorsOf(cap({ mode: "slide", params: { cards: 7 } }))).toEqual([]);
     expect(errorsOf(cap({ mode: "slide", params: { cards: 8 } }))).toContain("hand play uses the slide's value for params.cards");
     expect(errorsOf(cap({ mode: "slide", params: { cards: 7 }, handOff: "none" }))).toContain("hand play is always literal");
-    expect(errorsOf(rate({ mode: "slide" }))).toContain("push has no hand play");
+    // Push plays by hand since 2026-11-04, at the slide's rate of one job a round.
+    expect(errorsOf(rate({ mode: "slide" }))).toEqual(["hand play uses the slide's value for params.releaseRatePpm"]);
+    expect(errorsOf(rate({ mode: "slide", params: { onArrival: 0, releaseRatePpm: 1_000_000 } }))).toEqual([]);
+    const batchOnly = [{ id: "push", supports: { batch: true, handPlay: false, guided: false }, slideLineLength: null, params: [] }];
+    const result = validateScenario(rate({ mode: "slide", params: {} }), { methods: batchOnly });
+    expect(result.ok ? [] : result.errors).toContain("push has no hand play");
+  });
+  it("list params: kanban cards by loop and the MRP schedule, at the right length", () => {
+    const k1 = (cards: number[], over: Partial<Scenario> = {}) => baseScenario({ method: "kanban1", params: { cards }, ...over });
+    expect(errorsOf(k1([3, 1, 2, 1]))).toEqual([]);
+    expect(errorsOf(k1([3, 1, 2]))).toContain("params.cards needs 4 values");
+    expect(errorsOf(k1([3, 1, 0, 1]))).toContain("params.cards must be 1 to 50");
+    expect(errorsOf(k1([3, 1, 2, 1], { mode: "slide" }))).toEqual([]);
+    expect(errorsOf(k1([1, 2, 2, 2], { mode: "slide" }))).toContain("hand play uses the slide's value for params.cards");
+    expect(errorsOf(baseScenario({ method: "kanban1", params: { cards: 7 } }))).toContain("params.cards has the wrong shape");
+    const k2 = baseScenario({ method: "kanban2", params: { production: [1, 2, 2], move: [4, 1, 2] }, mode: "slide" });
+    expect(errorsOf(k2)).toEqual([]);
+    expect(errorsOf({ ...k2, params: { production: [1, 2, 2] } })).toContain("params.move is required");
+    const plan = (schedule: unknown) => baseScenario({ method: "mrp", params: { schedule } as Scenario["params"] });
+    expect(errorsOf(plan([4, 2, 2, 1, 4, 4, 4, 4]))).toEqual([]);
+    expect(errorsOf(plan([]))).toContain("params.schedule needs 1 to 200 values");
+    expect(errorsOf(plan(new Array(201).fill(1)))).toContain("params.schedule needs 1 to 200 values");
+    expect(errorsOf(plan(4))).toContain("params.schedule has the wrong shape");
   });
   it.each([null, 7, "x", [], {}])("non scenarios do not throw: %j", (raw) => {
     expect(validateScenario(raw).ok).toBe(false);

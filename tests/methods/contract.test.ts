@@ -32,6 +32,26 @@ function variants(module: Module): { name: string; params: Params; over: Partial
       { name: "orders", params: { cards: 2 }, over: { stations: line, orders } },
     ];
   }
+  if (module.id === "kanban1") {
+    return [
+      { name: "no orders", params: { cards: [2, 2, 3, 2] }, over: { stations: line } },
+      { name: "orders", params: { cards: [1, 2, 1, 2] }, over: { stations: line, orders } },
+    ];
+  }
+  if (module.id === "kanban2") {
+    return [
+      { name: "no orders", params: { production: [2, 3, 2], move: [3, 2, 2] }, over: { stations: line } },
+      { name: "orders", params: { production: [1, 2, 1], move: [2, 1, 2] }, over: { stations: line, orders } },
+    ];
+  }
+  if (module.id === "mrp") {
+    // A schedule long enough that jobs keep flowing for a whole test run, with gaps of no release.
+    const schedule = Array.from({ length: 200 }, (_, i) => [1, 0, 2, 1, 0][i % 5]!);
+    return [
+      { name: "no orders", params: { schedule }, over: { stations: line } },
+      { name: "orders", params: { schedule }, over: { stations: line, orders } },
+    ];
+  }
   return [
     { name: "even, no orders", params: { releaseRatePpm: 300000, onArrival: 0 }, over: { stations: line } },
     { name: "random pacing, orders", params: { releaseRatePpm: 400000, onArrival: 0 }, over: { stations: line, orders, releasePacing: "random" } },
@@ -82,9 +102,10 @@ describe.each(METHODS.map((module) => [module.id, module] as const))("module %s"
           expect(inZones).toBe(onFloor);
           expect(state.nextJobId - 1).toBe(onFloor + state.shipped);
           for (const count of Object.values(state.boxes)) expect(count).toBeGreaterThanOrEqual(0);
-          if (typeof params.cards === "number") {
+          const cardTotal = [params.cards, params.production, params.move].flat().reduce<number>((sum, n) => sum + (typeof n === "number" ? n : 0), 0);
+          if (cardTotal > 0) {
             const onJobs = Object.values(state.jobs).filter((job) => job.card !== null).length;
-            expect(onJobs + Object.values(state.boxes).reduce((sum, n) => sum + n, 0)).toBe(params.cards);
+            expect(onJobs + Object.values(state.boxes).reduce((sum, n) => sum + n, 0)).toBe(cardTotal);
           }
           if (state.backlog) {
             // Arrivals come straight from the plant function, so orders are conserved too.
@@ -272,8 +293,17 @@ describe.each(METHODS.map((module) => [module.id, module] as const))("module %s"
 
   it("batch start is an empty line at any line length", () => {
     const { params } = variants(module)[0]!;
+    // A byLoop param has one value per loop, so it grows with the line. The variants are for 3 stations.
+    const at = (lineLength: number): Params => {
+      const out: Record<string, number | number[]> = { ...params };
+      for (const spec of module.params) {
+        const value = params[spec.id];
+        if (spec.shape === "byLoop" && Array.isArray(value)) out[spec.id] = Array.from({ length: lineLength + value.length - 3 }, (_, i) => value[i % value.length]!);
+      }
+      return out;
+    };
     for (const lineLength of [1, 2, 3, 5, 10]) {
-      const state = module.initialState(params, lineLength, "batch");
+      const state = module.initialState(at(lineLength), lineLength, "batch");
       expect(state.round).toBe(1);
       expect(Object.keys(state.jobs)).toEqual([]);
       expect(state.progress).toHaveLength(lineLength + 1);
@@ -495,9 +525,13 @@ describe("push release", () => {
     expect(state.jobs[1]!.card).toBeNull();
     expect(() => push.invariant(drainShipped(state))).not.toThrow();
   });
-  it("is batch only", () => {
-    expect(() => push.initialState({ releaseRatePpm: 1 }, 3, "slide")).toThrow(errorCode("invalid_settings"));
-    expect(push.supports).toEqual({ batch: true, handPlay: false, guided: false });
+  it("plays by hand from MRP's slide start with no cards, and its batch start is unchanged", () => {
+    // Hand play was added on 2026-11-04 for the mode picker. Batch results are untouched.
+    const slide = push.initialState({ releaseRatePpm: 1000000, onArrival: 0 }, 3, "slide");
+    expect(slide.zones["inbound.1"]).toEqual([5, 6, 7]);
+    expect(Object.values(slide.jobs).every((job) => job.card === null)).toBe(true);
+    expect(() => push.initialState({ releaseRatePpm: 1 }, 4, "slide")).toThrow(errorCode("invalid_settings"));
+    expect(push.supports).toEqual({ batch: true, handPlay: true, guided: false });
     expect(() => push.invariant({ ...empty(0), boxes: { "box.C.0": 1 } })).toThrow(errorCode("invariant_broken"));
   });
   it("a missing or bad rate throws, at the start and in the hook", () => {
