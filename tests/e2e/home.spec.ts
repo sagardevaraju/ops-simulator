@@ -1,27 +1,142 @@
-import { expect, test } from "@playwright/test";
-import { expectHouseWords, expectNoOverflow, expectNoOverlap, expectPlainWords, open, pageErrors, shoot, THEMES, WIDTHS } from "./helpers";
+import { expect, test, type Page } from "@playwright/test";
+import { expectHouseWords, expectNoOverflow, expectNoOverlap, open, pageErrors, shoot, twoFrames } from "./helpers";
 
-for (const width of WIDTHS) {
-  for (const theme of THEMES) {
-    test(`home at ${width} ${theme}`, async ({ page }, info) => {
-      await open(page, "#/", width, theme);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a small factory line and see how many jobs you can ship.");
-      await expect(page.locator("h1")).toHaveCount(1);
-      await expect(page.getByRole("link", { name: "Start playing" })).toHaveAttribute("href", "#/play");
-      await expect(page.locator(".home-floor svg")).toBeVisible();
-      // Players see one way in. Instructors get the simulation, in the header and the footer, and the checks are not linked at all.
-      await expect(page.getByRole("navigation", { name: "Screens" }).getByRole("link")).toHaveText(["Learn the line", "Plan a shift", "Run a simulation"]);
-      await expect(page.getByRole("link", { name: "For instructors" })).toHaveAttribute("href", "#/simulate");
-      await expect(page.locator('a[href*="checks"]')).toHaveCount(0);
-      await expectPlainWords(page);
-      await expectHouseWords(page);
-      await expectNoOverlap(page);
-      await expectNoOverflow(page);
-      expect(pageErrors(page)).toEqual([]);
-      await shoot(page, `home-${width}-${theme}`, info);
-    });
-  }
+/** docs/design_home.md section 7: the home page's acceptance checks. */
+
+const SIZES = [
+  { width: 1440, height: 900 },
+  { width: 1280, height: 800 },
+] as const;
+
+const board = (page: Page, method: "push" | "conwip") => page.locator(`.home-board[data-method="${method}"]`);
+const num = async (page: Page, method: "push" | "conwip", key: "round" | "floor" | "shipped") => Number(await board(page, method).getAttribute(`data-${key}`));
+
+for (const size of SIZES) {
+  test(`home at ${size.width}x${size.height}`, async ({ page }, info) => {
+    await open(page, "?still#/", size.width, "dark");
+    await page.setViewportSize(size);
+    await twoFrames(page);
+    await expect(page.locator("h1")).toHaveText("Push work in, or pull it through.");
+    await expect(page.locator("h1")).toHaveCount(1);
+    // Check 1: Play and both boards sit inside the window at the top of the page.
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.locator("[data-cta=play]")).toBeInViewport({ ratio: 1 });
+    for (const b of await page.locator(".home-board").all()) await expect(b).toBeInViewport({ ratio: 1 });
+    // Check 2: Play is the one yellow button, and it goes to hand play.
+    const play = page.locator("[data-cta=play]");
+    await expect(play).toHaveText("Play");
+    expect(await play.getAttribute("href")).toMatch(/#\/play$/);
+    await expect(page.locator("main .btn-primary")).toHaveCount(1);
+    // Check 3: one link per secondary route.
+    await expect(page.locator("[data-route=decide]")).toHaveCount(1);
+    await expect(page.locator("[data-route=simulate]")).toHaveCount(1);
+    expect(await page.locator("[data-route=decide]").getAttribute("href")).toMatch(/#\/decide$/);
+    expect(await page.locator("[data-route=simulate]").getAttribute("href")).toMatch(/#\/simulate$/);
+    // Check 4: no dashes and no semicolons in the hero's prose.
+    for (const text of await page.locator("h1, .lede, .home-cta, .home-route, .home-learn").allInnerTexts()) expect(text).not.toMatch(/[-–—;]/);
+    // The header links the other two screens only, and nothing links the checks or an instructors' page.
+    await expect(page.getByRole("navigation", { name: "Screens" }).getByRole("link")).toHaveText(["Plan a shift", "Run a simulation"]);
+    await expect(page.getByRole("link", { name: "For instructors" })).toHaveCount(0);
+    await expect(page.locator('a[href*="checks"]')).toHaveCount(0);
+    await expect(page.locator(".home-stage")).toHaveAttribute("role", "group");
+    // The home page names CONWIP on its board chip, as the design says, so it is not held to the plain words list.
+    await expectHouseWords(page);
+    await expectNoOverlap(page);
+    await expectNoOverflow(page);
+    expect(pageErrors(page)).toEqual([]);
+    await shoot(page, `home-${size.width}-dark`, info);
+  });
 }
+
+test("live: both lines run from the engine, push fills and CONWIP stays at or under its cards", async ({ page }) => {
+  await open(page, "#/", 1440, "dark");
+  await expect(page.locator(".home")).toHaveAttribute("data-hero", "live");
+  expect(await num(page, "push", "round")).toBeGreaterThanOrEqual(120);
+  expect(await num(page, "conwip", "round")).toBeGreaterThanOrEqual(120);
+  const before = await num(page, "push", "round");
+  let conwipMost = await num(page, "conwip", "floor");
+  for (let i = 0; i < 6; i++) {
+    await page.waitForTimeout(500);
+    conwipMost = Math.max(conwipMost, await num(page, "conwip", "floor"));
+  }
+  expect(await num(page, "push", "round")).toBeGreaterThan(before);
+  expect(await num(page, "push", "floor")).toBeGreaterThan(await num(page, "conwip", "floor"));
+  expect(conwipMost).toBeLessThanOrEqual(12);
+  // The figure says the engine's count, and the screen reader hears the same.
+  await expect(board(page, "push").locator(".home-board-nums b").first()).toHaveText(String(await num(page, "push", "floor")));
+  await expect(page.locator(".home-board canvas")).toHaveCount(2);
+  await twoFrames(page);
+});
+
+test("still: the boards show round 240 and do not move", async ({ page }) => {
+  await open(page, "?still#/", 1440, "dark");
+  await expect(page.locator(".home")).toHaveAttribute("data-hero", "still");
+  expect(await num(page, "push", "round")).toBe(240);
+  expect(await num(page, "conwip", "round")).toBe(240);
+  await twoFrames(page);
+  const stage = page.locator(".home-stage");
+  const first = await stage.screenshot();
+  await page.waitForTimeout(1000);
+  expect(await stage.screenshot()).toEqual(first);
+  expect(await num(page, "push", "round")).toBe(240);
+});
+
+test("reduced motion: the boards are still too", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, "#/", 1440, "dark");
+  await expect(page.locator(".home")).toHaveAttribute("data-hero", "still");
+  await page.waitForTimeout(1200);
+  expect(await num(page, "push", "round")).toBe(240);
+  await twoFrames(page);
+});
+
+test("flat: without WebGL the boards are the flat floor, with chips and figures", async ({ page }) => {
+  await open(page, "?flat#/", 1440, "dark");
+  await expect(page.locator(".home")).toHaveAttribute("data-hero", "flat");
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(page.locator(".home-board")).toHaveCount(2);
+  await expect(page.locator(".home-board svg.floor")).toHaveCount(2);
+  await expect(page.locator(".home-board .chip")).toHaveText(["Push", "CONWIP, 12 cards"]);
+  await expect(page.locator(".home-board-nums")).toHaveCount(2);
+  expect(await num(page, "push", "floor")).toBeGreaterThan(await num(page, "conwip", "floor"));
+  await expectNoOverflow(page);
+  expect(pageErrors(page)).toEqual([]);
+});
+
+test("leaving and coming back twice leaves no stray board or timer", async ({ page }) => {
+  // Counts the timers set for the boards' next round that are still waiting to fire.
+  await page.addInitScript(() => {
+    const live = new Set<number>();
+    const set = window.setTimeout.bind(window);
+    const clear = window.clearTimeout.bind(window);
+    (window as unknown as { liveRounds: () => number }).liveRounds = () => live.size;
+    window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
+      const id = set(() => {
+        live.delete(id);
+        fn();
+      }, ms, ...rest) as unknown as number;
+      if (ms === 850) live.add(id);
+      return id;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = ((id?: number) => {
+      if (id !== undefined) live.delete(id);
+      clear(id);
+    }) as typeof window.clearTimeout;
+  });
+  await open(page, "#/", 1440, "dark");
+  for (let i = 0; i < 2; i++) {
+    await page.evaluate(() => (location.hash = "#/simulate"));
+    await expect(page.locator("[data-sim]")).toBeVisible();
+    await twoFrames(page);
+    expect(await page.evaluate(() => (window as unknown as { liveRounds: () => number }).liveRounds())).toBe(0);
+    await page.evaluate(() => (location.hash = "#/"));
+    await expect(page.locator(".home")).toHaveAttribute("data-hero", "live");
+  }
+  await expect(page.locator(".home-board canvas")).toHaveCount(2);
+  await expect(page.locator("canvas")).toHaveCount(2);
+  expect(await page.evaluate(() => (window as unknown as { liveRounds: () => number }).liveRounds())).toBe(1);
+  await twoFrames(page);
+});
 
 test("the site is always dark, with no theme switch", async ({ page }) => {
   await open(page, "#/", 1440, "dark");
@@ -30,6 +145,7 @@ test("the site is always dark, with no theme switch", async ({ page }) => {
   const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(background).toBe("rgb(17, 24, 32)");
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toHaveCount(0);
+  await twoFrames(page);
 });
 
 test("keyboard: the skip link comes first and moves focus to the heading", async ({ page }) => {
@@ -40,6 +156,7 @@ test("keyboard: the skip link comes first and moves focus to the heading", async
   await expect(skip).toBeInViewport();
   await page.keyboard.press("Enter");
   await expect(page.locator("h1")).toBeFocused();
+  await twoFrames(page);
 });
 
 test("an unknown route shows a failure plate with a way on", async ({ page }, info) => {

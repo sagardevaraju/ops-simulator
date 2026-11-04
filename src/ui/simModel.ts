@@ -47,6 +47,21 @@ export type LineChoice = { method: string; params: Params };
 /** A normal day: orders at about 83% of what the line can finish, so both methods can keep up. */
 export const DEFAULT_SHARED: Shared = { ordersPpm: 600_000, breakdownPpm: 20_000, breakdownRounds: 5 };
 
+/**
+ * The home page's two boards, docs/design_home.md section 5: orders at 0.85 a round, faster than the
+ * line can finish with these breakdowns, so push keeps filling its floor while CONWIP holds at its 12
+ * cards. Both start warmed up, loop back at the loop round, and a still page shows the still round.
+ */
+export const HERO_SHARED: Shared = { ordersPpm: 850_000, breakdownPpm: 20_000, breakdownRounds: 5 };
+export const HERO = { warmRounds: 120, stillRound: 240, loopRound: 360, tickMs: 850 } as const;
+
+/** One of the home page's lines, on the class's luck, played to a round. */
+export function heroLine(method: "push" | "conwip", rounds: number): SimLine {
+  const line = new SimLine(defaultChoice(method), HERO_SHARED, SIM.seed);
+  while (line.rounds < rounds) line.step();
+  return line;
+}
+
 /** Methods that can run a whole line by themselves, in METHODS order. */
 export function simMethods(): readonly Module[] {
   return METHODS.filter((m) => m.supports.batch);

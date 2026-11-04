@@ -14,6 +14,9 @@ import {
   choiceSummary,
   DEFAULT_SHARED,
   defaultChoice,
+  HERO,
+  HERO_SHARED,
+  heroLine,
   defaultParams,
   describeLine,
   engineParams,
@@ -354,5 +357,34 @@ describe("kanban and MRP lines", () => {
       expect(describeLine(line)).not.toContain("until one ships");
       expect(describeLine(line)).not.toContain("cards are in use");
     }
+  });
+});
+
+describe("the home page's two lines", () => {
+  it("get more orders than the line can finish, so push has work to pile up", () => {
+    expect(lineCapacity(HERO_SHARED)).toBeLessThan(0.85);
+    expect(lineCapacity(HERO_SHARED)).toBeLessThan(HERO_SHARED.ordersPpm / PPM);
+  });
+
+  it("show push's floor above CONWIP's from the first frame to the loop's end, with CONWIP never past its 12 cards", () => {
+    const push = heroLine("push", HERO.warmRounds);
+    const capped = heroLine("conwip", HERO.warmRounds);
+    expect(capped.totalCards).toBe(12);
+    while (push.rounds < HERO.loopRound) {
+      expect(push.floor, `round ${push.rounds}`).toBeGreaterThan(capped.floor);
+      expect(capped.floor).toBeLessThanOrEqual(12);
+      push.step();
+      capped.step();
+    }
+    // Both ship about the same: within a tenth of each other over the whole loop.
+    expect(Math.abs(push.state.shipped - capped.state.shipped) / capped.state.shipped).toBeLessThan(0.1);
+  });
+
+  it("play the same rounds every time, so the loop and the still frame are the engine's own", () => {
+    const a = heroLine("push", HERO.stillRound);
+    const b = new SimLine(defaultChoice("push"), HERO_SHARED, SIM.seed);
+    for (let i = 0; i < HERO.stillRound; i++) b.step();
+    expect(hashState(a.state)).toBe(hashState(b.state));
+    expect(a.rounds).toBe(240);
   });
 });

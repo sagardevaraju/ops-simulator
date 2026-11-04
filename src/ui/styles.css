@@ -2336,16 +2336,6 @@ details[open] > summary::before {
   outline: 3px solid var(--focus);
 }
 
-/* Home */
-
-.home-head {
-  padding: var(--s-6) 0 var(--s-2);
-}
-
-.home-head .lede {
-  max-width: 60ch;
-}
-
 .lesson-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -2856,41 +2846,194 @@ table.cases tr.is-failing td {
 
 /* ---------- The start screen and the decision game ---------- */
 
+/* Home, docs/design_home.md: the hero's words on the left and two live boards on the right */
+
 .home {
   display: grid;
-  gap: var(--s-8);
-  padding-top: var(--s-6);
+  gap: 48px;
+  /* The shell's own top padding is folded in, so the hero sits 28px under the header. */
+  margin-top: calc(var(--s-6) * -1);
+  padding-top: 28px;
 }
 
+/* The words run a little taller than the spec's 470, so the boards stretch to meet them and both columns end on one line. */
 .home-hero {
   display: grid;
-  gap: var(--s-4);
+  grid-template-columns: 400px minmax(0, 1fr);
+  column-gap: 40px;
+  align-items: stretch;
+}
+
+.home-hero-text {
+  display: grid;
+  gap: 16px;
   justify-items: start;
-  max-width: 46rem;
 }
 
 .home-hero h1 {
-  font-size: clamp(2.25rem, 2.5vw + 1.2rem, 3.25rem);
+  font-size: clamp(2.25rem, 1.6vw + 1.2rem, 2.75rem);
   line-height: 1.05;
 }
 
 .home-hero .lede {
-  max-width: 40rem;
+  max-width: 36ch;
+  font-size: var(--text-md);
 }
 
-.home-start {
+.home-cta {
   display: flex;
   align-items: center;
+  gap: 16px;
+}
+
+.home-routes {
+  display: grid;
+  gap: 12px;
+  justify-self: stretch;
+}
+
+.home-route {
+  display: grid;
+  gap: var(--s-1);
+  padding: 14px 16px;
+}
+
+.home-route p + p {
+  margin-top: 0;
+}
+
+.home-route-title {
+  justify-self: start;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-md);
+  color: var(--ink);
+}
+
+.home-route-line {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.home-route-meta {
+  color: var(--faint);
+  font-size: var(--text-xs);
+}
+
+.home-stage {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 12px;
+  min-height: 520px;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+
+.home-stage.is-fading {
+  opacity: 0;
+}
+
+.home-board {
+  position: relative;
+  min-height: 0;
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--r-3);
+  overflow: hidden;
+}
+
+.home-board canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.home-board > .chip {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+}
+
+.home-board-nums {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  display: flex;
+  gap: 20px;
+  text-align: right;
+}
+
+.home-board-nums div {
+  display: grid;
+}
+
+.home-board-nums b {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-board-nums small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+/* Without WebGL each board is the flat floor, below the chip and the figures. */
+.home-board-art {
+  position: absolute;
+  inset: 48px 8px 8px;
+  display: grid;
+  place-items: center;
+}
+
+.home-board-art .floor {
+  width: 100%;
+  height: 100%;
+}
+
+.home-learn {
+  display: grid;
   gap: var(--s-4);
-  margin-top: var(--s-2);
 }
 
-.btn-start {
-  min-height: 3.25rem;
-  padding: 0 var(--s-8);
-  font-size: var(--text-lg);
+.home-learn h2 {
+  font-size: var(--text-xl);
 }
 
+.home-learn ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+
+.home-learn li {
+  display: flex;
+  gap: var(--s-3);
+  align-items: baseline;
+}
+
+.home-learn .chip {
+  flex: none;
+}
+
+/* On a shorter window the boards shrink, so Play and both boards stay above the fold. */
+@media (max-height: 820px) {
+  .home {
+    gap: 32px;
+  }
+
+  .home-stage {
+    min-height: 440px;
+  }
+}
+
+/* The decision game's flat drawing, for a browser without WebGL */
 .floor-frame {
   background: var(--floor-paint);
   border: 1px solid var(--border);

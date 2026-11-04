@@ -1,24 +1,245 @@
 /**
- * The start screen: an invitation to play. One line on what you'll do, a big start button and the
- * floor drawing. The words come from docs/game_copy.md.
+ * The start screen, docs/design_home.md: the lesson, running. Two copies of the same line on the same
+ * luck, push on top and CONWIP below, with orders coming in faster than the line can finish. The top
+ * floor fills while the bottom holds at its cards, and both ship about the same. Every number on the
+ * boards comes from the engine through SimLine, never from this file. Beside them, one big way in,
+ * Play, and the other two routes under it.
  */
+import "../board/board.css";
+import { createFloor, type Floor } from "../board/floor";
+import { Stage, webglAvailable } from "../board/three/stage";
 import { h } from "./dom";
-import { floorArt } from "./floor";
 import type { Screen } from "./screen";
+import { setupOf, viewOf } from "./simBoard";
+import { HERO, heroLine, methodName, type SimLine } from "./simModel";
+
+type Method = "push" | "conwip";
+const METHODS: readonly Method[] = ["push", "conwip"];
+/** The fade between the loop's last round and its first, the same as --dur-2. */
+const FADE_MS = 200;
+
+/** A board's chip, from the line itself, so the card count it names is the engine's own. */
+function chipWords(line: SimLine): string {
+  return line.totalCards === null ? methodName(line.choice.method) : `${methodName(line.choice.method)}, ${line.totalCards} cards`;
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What a board shows, in words, for a screen reader. */
+function boardWords(line: SimLine): string {
+  return `${methodName(line.choice.method)} line after round ${line.rounds}: ${plural(line.floor, "job", "jobs")} on the floor and ${line.state.shipped} shipped.`;
+}
+
+type Board = { root: HTMLElement; draw(line: SimLine, animate: boolean): void; destroy(): void };
+
+/** The chip, the two figures and the hidden sentence every board carries, in 3D or flat. */
+function boardParts(line: SimLine): { chip: HTMLElement; nums: HTMLElement; described: HTMLElement; set(line: SimLine): void } {
+  const hue = line.choice.method === "push" ? "push" : "conwip";
+  const chip = h("span", { class: `chip chip-${hue}` }, h("i", { class: `marker marker-${hue}`, "aria-hidden": "true" }), chipWords(line));
+  const floor = h("b", {}, "0");
+  const shipped = h("b", {}, "0");
+  const nums = h("div", { class: "home-board-nums", "aria-hidden": "true" }, h("div", {}, floor, h("small", {}, "on the floor")), h("div", {}, shipped, h("small", {}, "shipped")));
+  const described = h("p", { class: "visually-hidden" });
+  return {
+    chip,
+    nums,
+    described,
+    set(l) {
+      floor.textContent = String(l.floor);
+      shipped.textContent = String(l.state.shipped);
+      described.textContent = boardWords(l);
+    },
+  };
+}
+
+function mark(root: HTMLElement, line: SimLine): void {
+  root.dataset.round = String(line.rounds);
+  root.dataset.floor = String(line.floor);
+  root.dataset.shipped = String(line.state.shipped);
+}
+
+/** A live 3D board in the simulation's side view. Crates past a rack's slots are not drawn, and the figure says the real count. */
+function stageBoard(first: SimLine, opts: { lite: boolean; still: boolean }): Board {
+  const parts = boardParts(first);
+  const root = h("div", { class: "home-board", "data-method": first.choice.method }, parts.chip, parts.nums, parts.described);
+  const stage = new Stage(root, { lite: opts.lite, still: opts.still, view: "side", board: setupOf(first) });
+  stage.setMargins({ top: 48, bottom: 8, left: 8, right: 8 });
+  // A still board draws one frame and stops. The board only gets a size once the page shows it, so it draws again then.
+  if (opts.still) root.addEventListener("stagefit", () => stage.freeze());
+  return {
+    root,
+    draw(line, animate) {
+      stage.configure(setupOf(line));
+      stage.show(viewOf(line), animate);
+      if (opts.still) stage.freeze();
+      parts.set(line);
+      mark(root, line);
+    },
+    destroy() {
+      stage.destroy();
+    },
+  };
+}
+
+/** The flat board without WebGL: the floor hand play draws, rendered once. */
+function flatBoard(first: SimLine): Board {
+  const parts = boardParts(first);
+  const floor: Floor = createFloor();
+  // The hidden sentence says what the drawing shows, so the drawing itself stays quiet.
+  floor.root.setAttribute("aria-hidden", "true");
+  const root = h("div", { class: "home-board home-board-flat", "data-method": first.choice.method }, h("div", { class: "home-board-art" }, floor.root), parts.chip, parts.nums, parts.described);
+  return {
+    root,
+    draw(line) {
+      floor.render({
+        state: line.state,
+        active: 0,
+        down: (k) => line.wasDown(k),
+        downLeft: (k) => line.breakdownLeft(k),
+        pending: () => 0,
+        hold: (k) => line.holdStatus(k),
+        totalCards: line.totalCards ?? 0,
+        releaseBox: line.module.releaseBox,
+        releaseCards: line.releaseCards ?? 0,
+        cardLane: line.choice.method === "conwip",
+        plan: line.module.releaseBox === null ? "New jobs come in at the set pace" : undefined,
+        focus: null,
+        animate: false,
+      });
+      parts.set(line);
+      mark(root, line);
+    },
+    destroy() {
+      floor.destroy();
+    },
+  };
+}
+
+function route(name: string, href: string, id: string, line: string, meta: string): HTMLElement {
+  return h(
+    "div",
+    { class: "plate home-route" },
+    h("a", { class: "home-route-title", href, "data-route": id }, name),
+    h("p", { class: "home-route-line" }, line),
+    h("p", { class: "home-route-meta" }, meta),
+  );
+}
 
 export function homeScreen(): Screen {
+  const query = new URLSearchParams(location.search);
+  const flat = query.has("flat") || !webglAvailable();
+  const still = query.has("still");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const mode: "live" | "still" | "flat" = flat ? "flat" : still || reduced ? "still" : "live";
+  const lite = query.get("quality") === "full" ? false : navigator.webdriver || query.get("quality") === "lite";
+
+  // A live page starts warmed up, so the gap shows at once. A still or flat page shows one later frame.
+  const start = mode === "live" ? HERO.warmRounds : HERO.stillRound;
+  let lines = METHODS.map((m) => heroLine(m, start));
+  const boards = lines.map((line) => (mode === "flat" ? flatBoard(line) : stageBoard(line, { lite, still })));
+  boards.forEach((b, i) => b.draw(lines[i]!, false));
+
+  const stageEl = h("div", { class: "home-stage", role: "group", "aria-label": "Two copies of the same line on the same luck, push on top and CONWIP below" }, boards.map((b) => b.root));
+
   const root = h(
     "div",
-    { class: "home" },
+    { class: "home", "data-hero": mode },
     h(
-      "header",
+      "section",
       { class: "home-hero page-head" },
-      h("span", { class: "nameplate" }, "Push and Pull Production Control Simulator"),
-      h("h1", { tabindex: "-1" }, "Run a small factory line and see how many jobs you can ship."),
-      h("p", { class: "lede" }, "Your planner tells you how much the line can make. The planner might be wrong. You choose how to feed the line, then you see what happens."),
-      h("div", { class: "home-start" }, h("a", { class: "btn btn-primary btn-lg btn-start", href: "#/play" }, "Start playing"), h("span", { class: "muted" }, "About five minutes.")),
+      h(
+        "div",
+        { class: "home-hero-text" },
+        h("span", { class: "nameplate" }, "Push and Pull Production Control Simulator"),
+        h("h1", { tabindex: "-1" }, "Push work in, or pull it through."),
+        h("p", { class: "lede" }, "Same line, same luck, fed two ways. Push keeps starting jobs, so the floor fills up and every job waits longer. Pull caps the floor with cards and ships about as much. Run it yourself and see why."),
+        h("div", { class: "home-cta" }, h("a", { class: "btn btn-primary btn-lg", href: "#/play", "data-cta": "play" }, "Play"), h("span", { class: "muted" }, "Run the line by hand. About five minutes.")),
+        h(
+          "div",
+          { class: "home-routes" },
+          route("Plan a shift", "#/decide", "decide", "Your planner's capacity guess may be off by 20%. Pick a card count or a release pace and see what a wrong guess costs.", "Five steps. About ten minutes."),
+          route("Run a simulation", "#/simulate", "simulate", "The line runs by itself. Compare two methods on the same luck, take machines down and watch the live numbers.", "Built for instructors to project."),
+        ),
+      ),
+      stageEl,
     ),
-    h("div", { class: "floor-frame home-floor" }, floorArt()),
+    h(
+      "section",
+      { class: "home-learn", "aria-labelledby": "home-learn-h" },
+      h("h2", { id: "home-learn-h" }, "What you'll learn"),
+      h(
+        "ul",
+        {},
+        h("li", {}, h("span", { class: "chip chip-push" }, h("i", { class: "marker marker-push", "aria-hidden": "true" }), "Push"), h("span", {}, "Keep releasing work and the floor fills. Jobs wait longer and you ship no more.")),
+        h("li", {}, h("span", { class: "chip chip-conwip" }, h("i", { class: "marker marker-conwip", "aria-hidden": "true" }), "Pull"), h("span", {}, "Cap the floor with cards. You ship about the same with far less waiting.")),
+        h("li", {}, h("span", { class: "chip chip-neutral" }, "Little's Law"), h("span", {}, "Jobs on the floor equal what you ship a round times how long a job takes. Cap the floor and the wait falls with it.")),
+      ),
+    ),
   );
-  return { title: "Start", nav: "home", root };
+
+  // ---------- The live loop ----------
+
+  // One timer at a time, for the next round or the fade, so leaving the page clears everything.
+  let timer = 0;
+  let inView = true;
+  const running = () => mode === "live" && inView && !document.hidden;
+
+  const schedule = () => {
+    if (timer || !running()) return;
+    timer = window.setTimeout(tick, HERO.tickMs);
+  };
+  const pause = () => {
+    window.clearTimeout(timer);
+    timer = 0;
+  };
+
+  function tick(): void {
+    timer = 0;
+    if (!running()) return;
+    if (lines[0]!.rounds >= HERO.loopRound) {
+      // Fade out, start both lines again from the warm round on the same luck, and fade back in.
+      stageEl.classList.add("is-fading");
+      timer = window.setTimeout(() => {
+        timer = 0;
+        lines = METHODS.map((m) => heroLine(m, HERO.warmRounds));
+        boards.forEach((b, i) => b.draw(lines[i]!, false));
+        stageEl.classList.remove("is-fading");
+        schedule();
+      }, FADE_MS);
+      return;
+    }
+    lines.forEach((line, i) => {
+      line.step();
+      boards[i]!.draw(line, true);
+    });
+    schedule();
+  }
+
+  const onVisibility = () => (document.hidden ? pause() : schedule());
+  // The boards rest while the hero is mostly scrolled away.
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) inView = entry.intersectionRatio >= 0.25;
+      if (inView) schedule();
+      else pause();
+    },
+    { threshold: [0, 0.25, 0.5, 1] },
+  );
+  if (mode === "live") {
+    document.addEventListener("visibilitychange", onVisibility);
+    observer.observe(stageEl);
+    schedule();
+  }
+
+  return {
+    title: "Start",
+    nav: "home",
+    root,
+    destroy() {
+      pause();
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+      for (const b of boards) b.destroy();
+    },
+  };
 }

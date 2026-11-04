@@ -14,14 +14,14 @@ import "../board/game.css";
 import "./simulate.css";
 import { STATION_NAMES } from "../board/copy";
 import { createFloor, type Floor } from "../board/floor";
-import { cardLookOf } from "../board/three/models";
-import { CONWIP_BOARD, Stage, webglAvailable, type BoardSetup, type BoardView, type StageView } from "../board/three/stage";
+import { Stage, webglAvailable, type StageView } from "../board/three/stage";
 import { PPM } from "../core/plant";
 import { planned } from "../methods/mrp";
 import type { ParamSpec } from "../core/types";
 import { liveChart, type LiveHandle, type LiveSeries } from "./charts";
 import { h, svg } from "./dom";
 import type { Screen } from "./screen";
+import { setupOf, viewOf } from "./simBoard";
 import {
   BREAKDOWN_OPTIONS,
   cellLook,
@@ -59,8 +59,6 @@ type Speed = (typeof SPEEDS)[number];
 
 /** A run stops here, so a forgotten tab never runs the floor up without end. */
 const MAX_ROUNDS = 10_000;
-/** The card post on the 3D board has seven slots. Past that the count says the real number. */
-const POST_SLOTS = 7;
 const STATIONS = [1, 2, 3];
 const LINE_NAMES = ["Line A", "Line B"];
 
@@ -108,34 +106,6 @@ type BoardHost = {
   /** A click on the floor that lands on no machine closes it. */
   miss(): void;
 };
-
-/** The floor for a line's method, as hand play sets it up: CONWIP's post and lane, a kanban post of the release loop's cards, or none. */
-function setupOf(line: SimLine): BoardSetup {
-  const slots = Math.min(line.releaseCards ?? 0, POST_SLOTS);
-  switch (line.choice.method) {
-    case "conwip":
-      return { ...CONWIP_BOARD, releaseSlots: slots };
-    case "kanban1":
-      return { releaseSlots: slots, releaseLook: "K0", cardLane: false, outboundPiles: false };
-    case "kanban2":
-      return { releaseSlots: slots, releaseLook: "M", cardLane: false, outboundPiles: true };
-    default:
-      return { releaseSlots: 0, releaseLook: "C", cardLane: false, outboundPiles: false };
-  }
-}
-
-/** The engine's board in the shape the 3D stage draws. The post shows up to seven cards, and the words say the real count. */
-function viewOf(line: SimLine): BoardView {
-  const s = line.state;
-  const zones: BoardView["zones"] = {};
-  for (const [zone, ids] of Object.entries(s.zones)) zones[zone] = ids.map((id) => ({ id, card: cardLookOf(s.jobs[id]?.card ?? null) }));
-  const status: BoardView["status"] = {};
-  for (const k of STATIONS) status[k] = line.wasDown(k) ? "down" : (s.zones[`machine.${k}`]?.length ?? 0) > 0 ? "working" : "idle";
-  const held: NonNullable<BoardView["held"]> = {};
-  for (const k of STATIONS) held[k] = line.holdStatus(k) === "held";
-  const free = line.freeCards ?? 0;
-  return { zones, freeCards: Math.min(free, POST_SLOTS), totalCards: Math.min(line.releaseCards ?? 0, POST_SLOTS), shipped: s.shipped, active: null, status, held };
-}
 
 /** What the post's count is called: the release loop's own cards. */
 function freeWords(line: SimLine): string {
