@@ -419,3 +419,78 @@
     opacity: 0.45;
   }
 }
+
+/* ---------- Modes and take down ---------- */
+
+/* A machine taken down goes dark, so it reads as switched off from across the room. */
+.hp-station {
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+
+.hp-station.is-held > :not(.down-tag):not(.lamps) {
+  opacity: 0.35;
+}
+
+.hp-job-kcard text {
+  fill: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  font-family: var(--font-display);
+}
+
+.hp-floor .hp-box-words,
+.hp-floor .hp-plan-text {
+  font-size: 14px;
+}
+
+.hp-floor .hp-out-label {
+  font-size: 13px;
+}
+
+.hp-modes {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.hp-rules {
+  margin: 0;
+  padding-left: 1.3em;
+  display: grid;
+  gap: 4px;
+}
+
+/* The take down switches sit under the floor, each lined up with its machine. */
+.hp-holds {
+  position: relative;
+  height: 44px;
+}
+
+.hp-holds .btn {
+  position: absolute;
+  top: 4px;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.hp-plan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.hp-plan span {
+  min-width: 24px;
+  text-align: center;
+  padding: 2px 4px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+}
+
+.hp-plan span.is-now {
+  background: var(--signal);
+  color: var(--signal-ink);
+  border-color: var(--signal-edge);
+}

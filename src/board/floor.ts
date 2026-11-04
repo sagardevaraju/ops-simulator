@@ -7,6 +7,8 @@
  */
 import type { State } from "../core/types";
 import { STATION_NAMES } from "./copy";
+import type { HoldStatus } from "./session";
+import { cardLookOf, PRODUCTION_PINK } from "./three/models";
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -56,8 +58,9 @@ function place(zone: string, i: number): Point | null {
     return { x: OUT + 10 * row + 27 * (2 - (i % 3)), y: 238 - 24 * row };
   }
   if (kind === "outbound") {
-    // CONWIP never uses these piles, and this screen has no free moves, so they stay empty in practice.
-    return { x: M[k]! + 126 + 4 * i, y: 266 - 6 * i };
+    // 2 card kanban's finished piles, below the floor line under the next station's pile, two wide.
+    if (i >= 6) return null;
+    return { x: Q[k + 1]! + 4 + 32 * (i % 2), y: 362 - 22 * Math.floor(i / 2) };
   }
   return null;
 }
@@ -71,8 +74,13 @@ function zoneBox(zone: string): { x: number; y: number; w: number; h: number } |
   const k = Number(kText);
   if (kind === "inbound") return { x: Q[k]! - 8, y: 182, w: 204, h: 126 };
   if (kind === "machine") return { x: M[k]! - 8, y: 138, w: 152, h: 170 };
-  if (kind === "outbound") return k === 3 ? { x: OUT - 8, y: 182, w: 116, h: 126 } : { x: M[k]! + 116, y: 250, w: 48, h: 56 };
-  if (kind === "box") return { x: TRAY.x - 6, y: TRAY.y - 6, w: TRAY.w + 12, h: TRAY.h + 12 };
+  if (kind === "outbound") return k === 3 ? { x: OUT - 8, y: 182, w: 116, h: 126 } : { x: Q[k + 1]! - 4, y: 312, w: 88, h: 106 };
+  if (kind === "box") {
+    // The tray holds the cards that bring jobs in. A station's own box is its line of words under the machine.
+    const own = Number(zone.split(".")[2]);
+    if (own === 0 || zone === "box.M.1" || zone === "box.C.0") return { x: TRAY.x - 6, y: TRAY.y - 6, w: TRAY.w + 12, h: TRAY.h + 12 };
+    return { x: M[own]! - 40, y: 378, w: 190, h: 22 };
+  }
   if (zone === "shipped") return { x: DOCK - 8, y: 120, w: 82, h: 188 };
   return null;
 }
@@ -187,7 +195,7 @@ function machineBody(k: number): SVGElement[] {
   ];
 }
 
-type StationParts = { status: SVGElement; lamps: SVGElement; tag: SVGElement; tagRect: SVGElement; tagText: SVGElement; turn: SVGElement; name: SVGElement };
+type StationParts = { group: SVGElement; status: SVGElement; lamps: SVGElement; tag: SVGElement; tagRect: SVGElement; tagText: SVGElement; turn: SVGElement; name: SVGElement };
 
 function station(k: number, layer: SVGElement): StationParts {
   const g = el("g", { transform: `translate(${M[k]} 0)`, class: "hp-station", "data-station": k });
@@ -195,7 +203,7 @@ function station(k: number, layer: SVGElement): StationParts {
   const lamps = el("g", { class: "lamps" });
   const name = text("label", 55, 326, `Station ${k}`);
   const status = text("label-muted", 55, 342, STATION_NAMES[k]!);
-  const tagRect = el("rect", { x: -4, y: 352, width: 118, height: 22, rx: 4 });
+  const tagRect = el("rect", { x: -24, y: 352, width: 158, height: 22, rx: 4 });
   const tagText = el("text", { x: 55, y: 367, "text-anchor": "middle" });
   const tag = el("g", { class: "down-tag", display: "none" }, tagRect, tagText);
   const turn = el(
@@ -206,7 +214,7 @@ function station(k: number, layer: SVGElement): StationParts {
   );
   g.append(lamps, name, status, tag, turn);
   layer.append(g);
-  return { status, lamps, tag, tagRect, tagText, turn, name };
+  return { group: g, status, lamps, tag, tagRect, tagText, turn, name };
 }
 
 function badge(layer: SVGElement, cx: number, y: number): { set(n: number): void } {
@@ -231,7 +239,18 @@ export type FloorView = {
   down: (station: number) => boolean;
   downLeft: (station: number) => number;
   pending: (station: number) => number;
+  /** Where each station's take down stands. */
+  hold?: (station: number) => HoldStatus;
   totalCards: number;
+  /** The box new jobs take their cards from, and how many cards its loop has. Null for no cards. */
+  releaseBox?: string | null;
+  releaseCards?: number;
+  /** The card return lane and a shipped card's flight home, for CONWIP only. */
+  cardLane?: boolean;
+  /** Each station's own free cards under kanban, as words under its machine. */
+  stationBoxes?: (station: number) => { look: "K" | "P" | "M"; free: number; of: number }[];
+  /** The words in place of the tray when the mode has no cards, such as MRP's plan. */
+  plan?: string;
   /** Check round's ring on one zone. */
   focus: { zone: string; tone: "wrong" | "todo" } | null;
   /** False after a rewind or restart, so the board jumps rather than slides. */
@@ -267,7 +286,9 @@ export function createFloor(): Floor {
 
   // The card return path: a card rides from the dock back to the tray at the front of the line.
   const laneLabelX = 1010;
-  root.append(
+  const lane = el("g", { class: "hp-lane" });
+  root.append(lane);
+  lane.append(
     el("path", {
       class: "hp-return",
       d: `M${DOCK + 33} 336 V${LANE_Y} H${TRAY.x + TRAY.w + 12}`,
@@ -334,10 +355,20 @@ export function createFloor(): Floor {
   // The card tray at the front of the line.
   const traySlots = el("g", {});
   const trayText = text("label hp-tray-text", TRAY.x + 186, TRAY.y + 23, "", "start");
+  const trayGroup = el("g", { class: "card-tray" });
+  const planText = text("label hp-plan-text", TRAY.x + 4, TRAY.y + 23, "", "start");
+  root.append(planText);
   root.append(
     el(
       "g",
-      { class: "card-tray" },
+      { class: "card-tray-wrap" },
+      trayGroup,
+    ),
+  );
+  trayGroup.append(
+    el(
+      "g",
+      {},
       el("rect", { x: TRAY.x, y: TRAY.y, width: TRAY.w, height: TRAY.h, rx: 4, fill: "var(--sunken)", stroke: "var(--border-strong)" }),
       traySlots,
       trayText,
@@ -346,6 +377,16 @@ export function createFloor(): Floor {
 
   const stationLayer = el("g", {});
   root.append(stationLayer);
+  const outLabels: Record<number, SVGElement> = {};
+  const boxWords: Record<number, SVGElement> = {};
+  for (const k of [1, 2]) {
+    outLabels[k] = text("label-muted hp-out-label", Q[k + 1]! + 38, 412, "");
+    root.append(outLabels[k]);
+  }
+  for (const k of [1, 2, 3]) {
+    boxWords[k] = el("text", { class: "label hp-box-words", x: M[k]! + 55, y: 394, "text-anchor": "middle" });
+    root.append(boxWords[k]);
+  }
   const stations: Record<number, StationParts> = { 1: station(1, stationLayer), 2: station(2, stationLayer), 3: station(3, stationLayer) };
 
   const jobLayer = el("g", { class: "hp-jobs" });
@@ -385,7 +426,14 @@ export function createFloor(): Floor {
   }
 
   function newCrate(id: number): SVGGElement {
-    const g = el("g", { class: "hp-job", "data-job": id }, el("use", { href: "#hp-crate", width: 36, height: 32 }), el("use", { class: "hp-job-card", href: "#hp-tag", x: 16, y: 13, width: 9, height: 15 })) as SVGGElement;
+    const g = el(
+      "g",
+      { class: "hp-job", "data-job": id },
+      el("use", { href: "#hp-crate", width: 36, height: 32 }),
+      el("use", { class: "hp-job-card", href: "#hp-tag", x: 16, y: 13, width: 9, height: 15 }),
+      // A kanban card: its colour, with its letter or station number, so the kinds read apart without colour too.
+      el("g", { class: "hp-job-kcard", display: "none" }, el("rect", { x: 14, y: 9, width: 12, height: 17, rx: 2, stroke: "#fff", "stroke-width": 1.2 }), el("text", { x: 20, y: 21.5, "text-anchor": "middle" })),
+    ) as SVGGElement;
     return g;
   }
 
@@ -447,7 +495,7 @@ export function createFloor(): Floor {
       crates.delete(id);
       const shipped = animate && before && !state.jobs[id] && state.shipped > before.shipped;
       if (shipped && !reducedMotion()) {
-        if (before.jobs[id]?.card) shippedCards++;
+        if (before.jobs[id]?.card && view.cardLane !== false) shippedCards++;
         const from = node.style.transform;
         node.style.transform = translate(DOCK_SPOT);
         const a = node.animate([{ transform: from }, { transform: translate(DOCK_SPOT), opacity: 1 }, { transform: translate({ x: DOCK_SPOT.x + 8, y: DOCK_SPOT.y - 4 }), opacity: 0 }], { duration: DUR + 240, easing: EASE, fill: "forwards" });
@@ -481,7 +529,15 @@ export function createFloor(): Floor {
         }
       }
       node.classList.toggle("is-bare", !job.card);
-      node.querySelector(".hp-job-card")!.setAttribute("display", job.card ? "inline" : "none");
+      const look = cardLookOf(job.card);
+      const plain = look === "C";
+      node.querySelector(".hp-job-card")!.setAttribute("display", plain ? "inline" : "none");
+      const kcard = node.querySelector(".hp-job-kcard")!;
+      kcard.setAttribute("display", look && !plain ? "inline" : "none");
+      if (look && !plain) {
+        kcard.querySelector("rect")!.setAttribute("fill", look === "P" ? PRODUCTION_PINK : "var(--card-stock)");
+        kcard.querySelector("text")!.textContent = look === "P" || look === "M" ? look : look === "K0" ? "R" : look.slice(1);
+      }
     }
     // Keep paint order: rows behind first.
     for (const { id } of targets) jobLayer.append(crates.get(id)!);
@@ -491,35 +547,60 @@ export function createFloor(): Floor {
     dockCrates.setAttribute("display", state.shipped > 0 ? "inline" : "none");
 
     // Tray. When a card is riding back, its slot fills as it lands.
-    const box = Object.keys(state.boxes)[0];
-    const free = box ? state.boxes[box]! : 0;
+    const box = view.releaseBox === undefined ? Object.keys(state.boxes)[0] : view.releaseBox;
+    const free = box ? state.boxes[box] ?? 0 : 0;
+    const total = view.releaseCards ?? view.totalCards;
     if (shippedCards > 0 && before) {
-      const box0 = Object.keys(before.boxes)[0];
-      drawTray(box0 ? before.boxes[box0]! : 0, view.totalCards);
-      const total = view.totalCards;
+      drawTray(box ? before.boxes[box] ?? 0 : 0, total);
       trayTimer = window.setTimeout(() => {
         trayTimer = null;
         drawTray(free, total);
       }, DUR + FLIGHT + (shippedCards - 1) * 180);
       timers.add(trayTimer);
-    } else drawTray(free, view.totalCards);
+    } else drawTray(free, total);
     }
 
-    // Stations: lamp, status, breakdown tag, turn flag.
+    // The mode's own furniture: the card lane, the tray or the plan, finished piles and station boxes.
+    lane.setAttribute("display", view.cardLane === false ? "none" : "inline");
+    trayGroup.setAttribute("display", view.releaseBox === null ? "none" : "inline");
+    planText.textContent = view.releaseBox === null ? (view.plan ?? "") : "";
+    for (const k of [1, 2]) {
+      const n = state.zones[`outbound.${k}`]?.length;
+      outLabels[k]!.textContent = n === undefined ? "" : `Station ${k} finished: ${n}`;
+    }
+    for (const k of [1, 2, 3]) {
+      const list = view.stationBoxes?.(k) ?? [];
+      const words = boxWords[k]!;
+      words.replaceChildren();
+      if (list.length === 0) continue;
+      words.append(el("tspan", {}, "Free cards: "));
+      list.forEach((b, i) => {
+        if (i > 0) words.append(el("tspan", {}, ", "));
+        words.append(el("tspan", { fill: b.look === "P" ? PRODUCTION_PINK : "var(--card-stock)", "font-weight": 800 }, b.look === "K" ? `${b.free} of ${b.of}` : `${b.look} ${b.free} of ${b.of}`));
+      });
+    }
+
+    // Stations: lamp, status, breakdown or hold tag, turn flag. A machine taken down goes dark.
     for (const k of [1, 2, 3]) {
       const parts = stations[k]!;
       const busy = (state.zones[`machine.${k}`]?.length ?? 0) > 0;
       const down = view.down(k);
+      const hold = view.hold?.(k) ?? "up";
+      parts.group.classList.toggle("is-held", hold === "held" || hold === "comingUp");
       const lamp = down ? { cy: 13, color: "var(--lamp-down)", cls: "is-down" } : busy ? { cy: 49, color: "var(--lamp-run)", cls: "" } : { cy: 31, color: "var(--lamp-amber)", cls: "" };
       parts.lamps.replaceChildren(
         el("circle", { cx: 123, cy: 184 + lamp.cy, r: 12, fill: lamp.color, opacity: 0.32, class: lamp.cls ? "hp-glow is-down" : "hp-glow" }),
         el("use", { href: "#hp-lamps", x: 112, y: 184, width: 22, height: 62 }),
         el("circle", { cx: 123, cy: 184 + lamp.cy, r: 7, fill: lamp.color }),
       );
-      parts.status.textContent = `${STATION_NAMES[k]}, ${down ? "broken down" : busy ? "working" : "waiting for work"}`;
+      parts.status.textContent = `${STATION_NAMES[k]}, ${hold === "held" || hold === "comingUp" ? "taken down" : down ? "broken down" : busy ? "working" : "waiting for work"}`;
       const left = view.downLeft(k);
       const pending = view.pending(k);
-      if (down) {
+      if (hold !== "up") {
+        parts.tag.removeAttribute("display");
+        parts.tag.setAttribute("class", hold === "goingDown" ? "down-tag hp-tag-pending" : "down-tag hp-tag-down");
+        parts.tagText.textContent = hold === "held" ? "Down" : hold === "goingDown" ? "Goes down next round" : "Down, back up next round";
+      } else if (down) {
         parts.tag.removeAttribute("display");
         parts.tag.setAttribute("class", "down-tag hp-tag-down");
         parts.tagText.textContent = left > 1 ? `Down, ${left} rounds left` : left === 1 ? "Down this round" : "Down this round";
@@ -562,11 +643,14 @@ export function describe(view: FloorView): string {
     const waiting = state.zones[`inbound.${k}`]?.length ?? 0;
     parts.push(`${waiting === 1 ? "1 job waits" : `${waiting} jobs wait`} for Station ${k}`);
     const busy = (state.zones[`machine.${k}`]?.length ?? 0) > 0;
-    parts.push(`Station ${k}'s machine ${busy ? "holds a job" : "is empty"}${view.down(k) ? " and is broken down" : ""}`);
+    const hold = view.hold?.(k) ?? "up";
+    const downWords = hold === "held" || hold === "comingUp" ? " and is taken down" : view.down(k) ? " and is broken down" : hold === "goingDown" ? " and goes down next round" : "";
+    parts.push(`Station ${k}'s machine ${busy ? "holds a job" : "is empty"}${downWords}`);
   }
   const out = state.zones["outbound.3"]?.length ?? 0;
   parts.push(`${out === 1 ? "1 job is" : `${out} jobs are`} ready to ship`, `${state.shipped} shipped`);
-  const box = Object.keys(state.boxes)[0];
-  parts.push(`${box ? state.boxes[box] : 0} of ${view.totalCards} cards free`);
+  const box = view.releaseBox === undefined ? Object.keys(state.boxes)[0] : view.releaseBox;
+  if (box) parts.push(`${state.boxes[box] ?? 0} of ${view.releaseCards ?? view.totalCards} cards free to bring in new jobs`);
+  else if (view.plan) parts.push(view.plan);
   return `${parts.join(". ")}.`;
 }

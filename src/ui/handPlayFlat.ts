@@ -1,14 +1,16 @@
 /**
- * Hand play, item 30: the player runs CONWIP on three stations, round by round, in the literal
- * order. Every outcome comes from the engine through src/board/session.ts, and Check round compares
+ * Hand play, item 30: the player picks one of five ways to run the line and runs it on three
+ * stations, round by round, in the literal order. Every outcome comes from the engine through src/board/session.ts, and Check round compares
  * the board with a clean copy played by the rules (src/board/checkRound.ts). This screen only shows
  * what the engine decided.
  */
 import "../board/board.css";
 import { checkRound, type CheckResult } from "../board/checkRound";
-import { checkWords, COPY, outcomeWords } from "../board/copy";
+import { checkWords, COPY, HOLD_WORDS, MODE_COPY, outcomeWords } from "../board/copy";
 import { createFloor } from "../board/floor";
-import { HandSession, type Outcome, type StepKind } from "../board/session";
+import { releaseStep } from "../board/modeView";
+import { HandSession, MODE_IDS, type ModeId, type Outcome, type StepKind } from "../board/session";
+import { modeLesson } from "../board/summary";
 import { h, svg } from "./dom";
 import type { Screen } from "./screen";
 
@@ -23,15 +25,18 @@ function crateIcon(card: boolean): SVGElement {
   return icon;
 }
 
+/** Left edge of each machine's centre on the flat floor, as a share of its width (floor.ts: M[k] + 55 of 1390). */
+const MACHINE_AT: Record<number, number> = { 1: 395 / 1390, 2: 747 / 1390, 3: 1099 / 1390 };
+
 export function handPlayFlatScreen(): Screen {
-  let session = new HandSession();
+  const asked = new URLSearchParams(location.search).get("mode");
+  let mode: ModeId = MODE_IDS.find((m) => m === asked) ?? "conwip";
+  let session = new HandSession(mode);
   const floor = createFloor();
   let check: CheckResult | null = null;
   let message = "";
   let busy = false;
   let alive = true;
-  let breakStation = 2;
-  let breakRounds = 1;
 
   // ---------- Static frame ----------
 
@@ -39,6 +44,7 @@ export function handPlayFlatScreen(): Screen {
   const statShipped = h("dd", { "data-stat": "shipped" });
   const statFloor = h("dd", { "data-stat": "floor" });
   const statCards = h("dd", { "data-stat": "cards" });
+  const statCardsLabel = h("dt", {}, COPY.statCards);
   const checkButton = h("button", { class: "btn", type: "button", onclick: () => runCheck() }, COPY.check);
   const rewindButton = h("button", { class: "btn", type: "button", onclick: () => doRewind() }, COPY.rewind);
   const restartButton = h("button", { class: "btn btn-quiet", type: "button", onclick: () => restart() }, COPY.restart);
@@ -47,7 +53,12 @@ export function handPlayFlatScreen(): Screen {
   const messageLine = h("p", { class: "hp-message", role: "status", "aria-live": "polite" });
   const checkResult = h("div", { "aria-live": "polite" });
   const tally = h("div", { class: "stack-tight" });
-  const breakButton = h("button", { class: "btn", type: "button", onclick: () => doBreak() }, COPY.breakButton);
+  const nameplate = h("span", { class: "nameplate" });
+  const lede = h("div", { class: "stack-tight" });
+  const rules = h("ol", { class: "hp-rules muted" });
+  const plan = h("div", { class: "hp-plan", "data-plan": "", hidden: true });
+  const holdButtons = [1, 2, 3].map((k) => h("button", { class: "btn btn-sm", type: "button", "data-hold": String(k), style: `left: ${(MACHINE_AT[k]! * 100).toFixed(2)}%`, onclick: () => toggleHold(k) }));
+  const holds = h("div", { class: "hp-holds", role: "group", "aria-label": HOLD_WORDS.heading }, holdButtons);
 
   function seg(name: string, label: string, options: number[], current: number, words: (n: number) => string, set: (n: number) => void): HTMLElement {
     return h(
@@ -68,10 +79,12 @@ export function handPlayFlatScreen(): Screen {
     h(
       "header",
       { class: "stack-tight page-head" },
-      h("span", { class: "nameplate" }, COPY.nameplate),
+      nameplate,
       h("h1", { tabindex: "-1" }, COPY.title),
-      h("p", { class: "lede" }, COPY.lede),
+      h("div", { class: "hp-modes hp-break-row" }, seg("hp-mode", "Pick how to run the line", MODE_IDS.map((_, i) => i), MODE_IDS.indexOf(mode), (i) => MODE_COPY[MODE_IDS[i]!].name, (i) => switchMode(MODE_IDS[i]!))),
+      lede,
       h("p", { class: "muted" }, COPY.howTurns),
+      h("details", {}, h("summary", {}, "The rules for each turn"), rules),
     ),
     h(
       "section",
@@ -85,11 +98,12 @@ export function handPlayFlatScreen(): Screen {
           h("div", {}, h("dt", {}, COPY.statRound), statRound),
           h("div", {}, h("dt", {}, COPY.statShipped), statShipped),
           h("div", {}, h("dt", {}, COPY.statFloor), statFloor),
-          h("div", {}, h("dt", {}, COPY.statCards), statCards),
+          h("div", {}, statCardsLabel, statCards),
         ),
         h("div", { class: "btn-group" }, checkButton, rewindButton, restartButton),
       ),
-      h("div", { class: "floor-scroll" }, floor.root),
+      plan,
+      h("div", { class: "floor-scroll" }, floor.root, holds),
       h(
         "div",
         { class: "hp-key" },
@@ -108,19 +122,7 @@ export function handPlayFlatScreen(): Screen {
         "div",
         { class: "hp-side" },
         h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-check-h" }, h("h2", { id: "hp-check-h" }, COPY.checkHeading), h("p", { class: "small muted" }, COPY.checkIntro), checkResult),
-        h(
-          "section",
-          { class: "plate-sunken stack-tight", "aria-labelledby": "hp-break-h" },
-          h("h2", { id: "hp-break-h" }, COPY.breakHeading),
-          h("p", { class: "small muted" }, COPY.breakIntro),
-          h(
-            "div",
-            { class: "hp-break-row" },
-            seg("hp-break-station", COPY.breakStation, [1, 2, 3], breakStation, (n) => `Station ${n}`, (n) => (breakStation = n)),
-            seg("hp-break-rounds", COPY.breakRounds, [1, 2], breakRounds, (n) => (n === 1 ? "1 round" : `${n} rounds`), (n) => (breakRounds = n)),
-            breakButton,
-          ),
-        ),
+        h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-break-h" }, h("h2", { id: "hp-break-h" }, HOLD_WORDS.heading), h("p", { class: "small muted" }, HOLD_WORDS.intro)),
         h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-tally-h" }, h("h2", { id: "hp-tally-h" }, COPY.tallyHeading), tally),
       ),
     ),
@@ -152,11 +154,26 @@ export function handPlayFlatScreen(): Screen {
         pressed: pressed.has("start"),
         needed: session.startWouldMove(),
       },
-      k === 3
-        ? { kind: "transfer", label: COPY.stepShip, hint: transfer ? COPY.stepShipHint : COPY.shipNothing, disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer }
-        : { kind: "transfer", label: COPY.stepPass, hint: transfer ? COPY.passSomething : COPY.stepPassHint, disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer },
+      mode === "kanban2" && k > 1
+        ? { kind: "transfer", label: k === 3 ? "Fetch and ship" : "Fetch finished work", hint: transfer ? (k === 3 ? "Fetch from Station 2 with your blue cards, and ship what's finished." : "Fetch finished jobs from Station 1 with your blue cards.") : "Nothing to fetch or ship right now.", disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer }
+        : k === 3
+          ? { kind: "transfer", label: COPY.stepShip, hint: transfer ? (mode === "conwip" ? COPY.stepShipHint : "Send them out the door.") : COPY.shipNothing, disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer }
+          : { kind: "transfer", label: COPY.stepPass, hint: transfer ? COPY.passSomething : mode === "kanban2" ? "Station 2 fetches your finished jobs on its own turn." : COPY.stepPassHint, disabled: !transfer, pressed: pressed.has("transfer"), needed: transfer },
     ];
-    if (k === 1) list.push({ kind: "release", label: COPY.stepRelease, hint: releases > 0 ? COPY.stepReleaseHint(session.freeCards) : COPY.releaseNone, disabled: false, pressed: pressed.has("release"), needed: releases > 0 });
+    if (k === 1) {
+      const r = releaseStep(session);
+      const hint =
+        r.wrong
+          ? "More came in than the rules allow. Check round will say where."
+          : releases > 0
+            ? session.hasCards
+              ? COPY.stepReleaseHint(session.freeCards)
+              : `The plan says ${releases === 1 ? "1 more job" : `${releases} more jobs`} this round.`
+            : session.hasCards
+              ? COPY.releaseNone
+              : "The plan brings in nothing more this round.";
+      list.push({ kind: "release", label: COPY.stepRelease, hint, disabled: false, pressed: pressed.has("release"), needed: releases > 0 });
+    }
     return list;
   }
 
@@ -245,7 +262,9 @@ export function handPlayFlatScreen(): Screen {
     const lines: string[] = [];
     if (steady) lines.push(`For the last 4 rounds your line shipped ${last[0] === 1 ? "1 job" : `${last[0]} jobs`} every round.`);
     lines.push(`The floor has never held more than ${most} jobs at the end of a round.`);
-    if (most <= session.totalCards) lines.push(`That's the cards at work. With ${session.totalCards} cards and a card on every job, the floor can't hold more.`);
+    if (mode === "conwip" && most <= session.totalCards) lines.push(`That's the cards at work. With ${session.totalCards} cards and a card on every job, the floor can't hold more.`);
+    // The mode's own lesson once the level's rounds are played, read off this game's board.
+    if (rounds.length >= MODE_COPY[mode].rounds) lines.push(...modeLesson(session, rounds.slice(0, MODE_COPY[mode].rounds)));
     return h("p", { class: "hp-observe" }, lines.join(" "));
   }
 
@@ -254,12 +273,26 @@ export function handPlayFlatScreen(): Screen {
     statRound.textContent = String(session.round);
     statShipped.replaceChildren(String(s.shipped), h("span", { class: "unit" }, s.shipped === 1 ? " job" : " jobs"));
     statFloor.replaceChildren(String(s.nextJobId - 1 - s.shipped), h("span", { class: "unit" }, " jobs"));
-    statCards.replaceChildren(String(session.freeCards), h("span", { class: "unit" }, ` of ${session.totalCards}`));
+    statCards.replaceChildren(...(session.hasCards ? [String(session.freeCards), h("span", { class: "unit" }, ` of ${session.releaseCards}`)] : [mode === "mrp" ? String(session.planFor(session.round)) : "1", h("span", { class: "unit" }, " planned")]));
+    statCardsLabel.textContent = mode === "kanban1" ? "Free raw cards" : mode === "kanban2" ? "Free blue cards" : session.hasCards ? COPY.statCards : "New jobs this round";
     rewindButton.disabled = busy || !session.canRewind();
     rewindButton.textContent = session.canRewind() ? COPY.rewind : COPY.rewindNothing;
     checkButton.disabled = busy;
     restartButton.disabled = busy;
-    breakButton.disabled = busy;
+    for (const k of [1, 2, 3]) {
+      const status = session.holdStatus(k);
+      const btn = holdButtons[k - 1]!;
+      btn.textContent = status === "up" ? HOLD_WORDS.takeDown : status === "goingDown" ? HOLD_WORDS.cancel : status === "held" ? HOLD_WORDS.bringUp : HOLD_WORDS.tagComingUp;
+      btn.setAttribute("aria-label", status === "comingUp" ? `Station ${k} comes back up next round` : HOLD_WORDS.label(k, status));
+      btn.dataset.status = status;
+      btn.disabled = busy || status === "comingUp";
+    }
+    nameplate.textContent = `Hand play, ${MODE_COPY[mode].name}`;
+    lede.replaceChildren(...MODE_COPY[mode].intro.slice(0, mode === "conwip" ? 1 : undefined).map((line, i) => h("p", { class: i === 0 ? "lede" : "" }, line)));
+    rules.replaceChildren(...MODE_COPY[mode].rules.map((line) => h("li", {}, line)));
+    plan.hidden = mode !== "mrp";
+    if (mode === "mrp") plan.replaceChildren(h("span", { class: "small muted" }, "Plan, jobs by round:"), ...Array.from({ length: 8 }, (_, i) => h("span", { class: i + 1 === session.round ? "is-now" : "" }, String(session.planFor(i + 1)))));
+    const params = session.settings.params;
     const focus = check && (check.kind === "mistake" || check.kind === "stillToDo") ? { zone: check.first.zone, tone: check.kind === "mistake" ? ("wrong" as const) : ("todo" as const) } : null;
     floor.render({
       state: s,
@@ -267,12 +300,27 @@ export function handPlayFlatScreen(): Screen {
       down: (k) => session.isDown(k),
       downLeft: (k) => session.downLeft(k),
       pending: (k) => session.pendingDown(k),
+      hold: (k) => session.holdStatus(k),
       totalCards: session.totalCards,
+      releaseBox: session.module.releaseBox,
+      releaseCards: session.releaseCards,
+      cardLane: mode === "conwip",
+      plan: mode === "mrp" ? `The plan brings in ${session.planFor(session.round)} this round` : mode === "push" ? "One new job comes in every round" : undefined,
+      stationBoxes: (k) => {
+        if (mode === "kanban1" && Array.isArray(params.cards)) return [{ look: "K", free: session.boxCards(`box.K.${k}`), of: params.cards[k]! }];
+        if (mode === "kanban2" && Array.isArray(params.production) && Array.isArray(params.move)) {
+          const out: { look: "K" | "P" | "M"; free: number; of: number }[] = [{ look: "P", free: session.boxCards(`box.P.${k}`), of: params.production[k - 1]! }];
+          if (k > 1) out.push({ look: "M", free: session.boxCards(`box.M.${k}`), of: params.move[k - 1]! });
+          return out;
+        }
+        return [];
+      },
       focus,
       animate,
     });
     root.dataset.round = String(session.round);
     root.dataset.active = String(session.active);
+    root.dataset.mode = mode;
     messageLine.textContent = message;
     drawTurn();
     drawCheck();
@@ -295,7 +343,7 @@ export function handPlayFlatScreen(): Screen {
 
   function perform(run: () => Outcome, animate = true): void {
     try {
-      message = outcomeWords(run());
+      message = outcomeWords(run(), mode);
     } catch (error) {
       message = "That move didn't go through. The board is as it was before you pressed it.";
       console.warn(error);
@@ -316,14 +364,25 @@ export function handPlayFlatScreen(): Screen {
 
   function restart(): void {
     if (busy) return;
-    session = new HandSession();
+    session = new HandSession(mode);
     message = "Fresh start. Round 1, Station 3 goes first.";
     check = null;
     draw(false);
   }
 
-  function doBreak(): void {
-    act(() => session.breakdown(breakStation, breakRounds), false);
+  function switchMode(next: ModeId): void {
+    if (busy || next === mode) return;
+    mode = next;
+    session = new HandSession(mode);
+    message = `${MODE_COPY[mode].name}. ${MODE_COPY[mode].start} Round 1, Station 3 goes first.`;
+    check = null;
+    draw(false);
+  }
+
+  function toggleHold(k: number): void {
+    const status = session.holdStatus(k);
+    if (status === "comingUp") return;
+    act(() => (status === "up" ? session.hold(k) : session.release(k)), false);
   }
 
   async function autoPlay(scope: "turn" | "round"): Promise<void> {
@@ -337,7 +396,7 @@ export function handPlayFlatScreen(): Screen {
     try {
       for (let guard = 0; guard < 60 && alive; guard++) {
         const outcome = session.autoStep();
-        message = outcomeWords(outcome);
+        message = outcomeWords(outcome, mode);
         draw(true);
         const over = scope === "turn" ? session.active !== station || session.round !== round : session.round !== round;
         if (over) break;

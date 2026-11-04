@@ -588,19 +588,19 @@
   line-height: 1.35;
   left: 50%;
   z-index: 4;
-  translate: -50% 0;
   padding: 10px 18px;
   font-size: 1rem;
   font-weight: 700;
   opacity: 0;
-  transform: translateY(6px);
+  /* Centred through transform alone, so the centring and the lift can never fight. */
+  transform: translate(-50%, 6px);
   transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
   pointer-events: none;
 }
 
 .toast.is-on {
   opacity: 1;
-  transform: none;
+  transform: translate(-50%, 0);
 }
 
 .toast b {
@@ -943,4 +943,296 @@
 .coach-steps li.is-wrong i {
   box-shadow: inset 0 0 0 1.5px var(--lamp-down);
   color: var(--lamp-down);
+}
+
+/* ---------- Modes: the picker, card boxes, take down switches and MRP's plan ---------- */
+
+.game {
+  --card-production: #e86fb8;
+}
+
+.world-labels > [hidden],
+.world-controls > [hidden] {
+  display: none;
+}
+
+/* The picker sits beside the chosen mode's rules, so the whole choice reads on one card. */
+.overlay-card.overlay-wide {
+  width: min(980px, 100%);
+  grid-template-columns: 320px 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.mode-pick {
+  display: grid;
+  gap: 10px;
+}
+
+.mode-tiles {
+  display: grid;
+  gap: 6px;
+}
+
+.mode-tile {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 10px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--plate-edge);
+  background: transparent;
+  color: var(--plate-ink);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.mode-tile:hover {
+  background: var(--plate-sunk);
+}
+
+.mode-tile.is-on {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--signal);
+}
+
+.mode-num {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--plate-sunk);
+  font-weight: 800;
+  font-stretch: 80%;
+  color: var(--plate-muted);
+}
+
+.mode-tile.is-on .mode-num {
+  background: var(--signal);
+  color: var(--signal-ink);
+}
+
+.mode-text {
+  display: grid;
+  gap: 3px;
+}
+
+.mode-text b {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  font-stretch: 90%;
+}
+
+.mode-text small {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--plate-muted);
+}
+
+.mode-about {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.mode-detail {
+  display: grid;
+  gap: 12px;
+}
+
+.mode-rules {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1.4em;
+  font-family: var(--font-body);
+  font-size: 0.9875rem;
+  line-height: 1.45;
+  color: var(--plate-muted);
+}
+
+.mode-rules li::marker {
+  color: var(--plate-ink);
+  font-weight: 800;
+}
+
+/* MRP's plan: one number under each round pip, this round's in ink. */
+.plan-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--plate-muted);
+}
+
+.plan-row[hidden] {
+  display: none;
+}
+
+.plan-row .plan-label {
+  margin-right: 4px;
+  font-weight: 700;
+}
+
+.plan-row i {
+  width: 18px;
+  font-style: normal;
+  text-align: center;
+}
+
+.plan-row i.is-now {
+  color: var(--signal);
+}
+
+/* A station's own free cards under kanban: a small plate on the floor in front of its machine. */
+.floor-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  translate: -50% 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--plate) 88%, transparent);
+  border: 1px solid var(--plate-edge);
+  font-size: clamp(11px, calc(var(--u) * 0.46), 15px);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--plate-muted);
+}
+
+.card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--plate-ink);
+}
+
+.card-chip i {
+  width: 1.15em;
+  height: 1.55em;
+  display: grid;
+  place-items: center;
+  border-radius: 2px;
+  border: 1.5px solid #fff;
+  font-style: normal;
+  font-size: 0.85em;
+  font-weight: 900;
+  color: #fff;
+  background: var(--card-stock);
+}
+
+.card-chip.card-P i {
+  background: var(--card-production);
+}
+
+.card-chip b {
+  font-variant-numeric: tabular-nums;
+}
+
+.card-chip em {
+  font-style: normal;
+  color: var(--plate-muted);
+}
+
+/* Take down and bring up: a switch on the floor in front of each machine. */
+.world-controls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.station-row {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  will-change: transform;
+}
+
+.station-row .floor-chip {
+  translate: none;
+}
+
+.machine-ctl {
+  pointer-events: auto;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  border: 1px solid var(--plate-edge);
+  background: color-mix(in srgb, var(--plate) 92%, transparent);
+  color: var(--plate-ink);
+  font: 700 0.8125rem/1 var(--font-display);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.machine-ctl:hover:not(:disabled) {
+  border-color: var(--lamp-down);
+}
+
+/* The switch stays a neutral plate in every state. The flag over the machine carries the status colour. */
+.machine-ctl[data-status="held"] {
+  border-color: var(--plate-ink);
+}
+
+.machine-ctl:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+/* The flag over a machine that is down, or about to change. Red is down, amber is next round. */
+.down-flag {
+  translate: -50% -100%;
+  padding: 5px 10px 4px;
+  border-radius: 4px;
+  font-size: clamp(12px, calc(var(--u) * 0.56), 18px);
+  font-weight: 800;
+  white-space: nowrap;
+  background: var(--lamp-down);
+  color: #1a0705;
+}
+
+/* About to go down: an outlined plate in the down colour, solid only once it is down. */
+.down-flag[data-status="goingDown"] {
+  background: var(--plate);
+  color: var(--lamp-down);
+  box-shadow: inset 0 0 0 2px var(--lamp-down);
+}
+
+.down-flag[data-status="comingUp"] {
+  background: var(--lamp-down);
+  color: #1a0705;
+  box-shadow: inset 0 -3px 0 var(--lamp-run);
+}
+
+.floor-chip[hidden] {
+  display: none;
+}
+
+.hud-num {
+  white-space: nowrap;
+}
+
+/* A station taken down: its name greys out too, so the state reads from the floor and not only the flag. */
+.floor-word.is-held {
+  color: color-mix(in srgb, var(--floor-ink) 45%, transparent);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+
+.mode-tile:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
 }

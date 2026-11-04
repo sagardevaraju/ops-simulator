@@ -15,7 +15,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { canvas, mat, texture, PALETTES, type Palette } from "./kit";
-import { cardCabinet, cardTag, conveyor, crate, flowRack, packer, press, RACK, RACK_WIDTH, rackSlot, rawStock, robotArm, truck, type Machine } from "./models";
+import { cardCabinet, cardTag, conveyor, crate, flowRack, outboundTable, packer, press, RACK, RACK_WIDTH, rackSlot, rawStock, robotArm, truck, type CardLook, type Machine } from "./models";
 
 /** Where everything stands on the floor, in world units. The line runs along x, its front faces +z. */
 export const LAYOUT = {
@@ -32,12 +32,19 @@ export const LAYOUT = {
 };
 
 const RACK_FRONT = RACK.tierDepth * 1.5;
+const OUT_TABLE_WIDTH = 2.9;
+
+/** Where Station k's finished pile stands under 2 card kanban: behind the left end of the next station's rack. */
+function outboundSpot(k: number): THREE.Vector3 {
+  const rack = LAYOUT.rack[k + 1]!;
+  return new THREE.Vector3(rack.x - RACK_WIDTH / 2 + OUT_TABLE_WIDTH / 2 - 0.2, 0, -3.05);
+}
 /** A job moving to a new zone, in milliseconds. One move at a time, then it settles. */
 const MOVE_MS = 560;
 const SHIFT_MS = 320;
 const FLIGHT_MS = 1700;
 
-export type JobView = { id: number; card: boolean };
+export type JobView = { id: number; card: CardLook | null };
 export type BoardView = {
   /** Jobs in each zone, in queue order. */
   zones: Record<string, JobView[]>;
@@ -46,10 +53,28 @@ export type BoardView = {
   shipped: number;
   active: number | null;
   status: Record<number, "working" | "idle" | "down">;
+  /** Stations a player has taken down, drawn darker than a breakdown so a hold reads as switched off. */
+  held?: Record<number, boolean>;
 };
 
+/**
+ * What the floor needs for a mode, fixed for a game. CONWIP's post and card lane are the default.
+ * A mode with no cards has no post, and its jobs come straight off the raw stock.
+ */
+export type BoardSetup = {
+  /** Slots in the card post at the head of the line, the release loop's cards. 0 for no post. */
+  releaseSlots: number;
+  releaseLook: CardLook;
+  /** The painted card return lane and a shipped job's card flying home along it, for CONWIP. */
+  cardLane: boolean;
+  /** A finished pile after Stations 1 and 2, for 2 card kanban. */
+  outboundPiles: boolean;
+};
+
+export const CONWIP_BOARD: BoardSetup = { releaseSlots: 7, releaseLook: "C", cardLane: true, outboundPiles: false };
+
 /** Something on the floor the player can click. */
-export type TargetKind = "machine" | "pile" | "ship" | "release";
+export type TargetKind = "machine" | "pile" | "ship" | "release" | "fetch";
 export type Target = { kind: TargetKind; station: number };
 export const targetKey = (t: Target) => `${t.kind}.${t.station}`;
 
@@ -67,6 +92,7 @@ export type StageOptions = {
   onCardsShown?(free: number, landed: boolean): void;
   /** Called with the shipped count as crates reach the truck, so the number moves when the job arrives. */
   onShippedShown?(shipped: number, arrived: boolean): void;
+  board?: BoardSetup;
 };
 
 /** The site is dark only, so the stage always uses the night palette. */
@@ -84,7 +110,7 @@ export function webglAvailable(): boolean {
   }
 }
 
-function floorTexture(p: Palette, size: { w: number; d: number; x0: number; z0: number }): THREE.CanvasTexture {
+function floorTexture(p: Palette, size: { w: number; d: number; x0: number; z0: number }, cardLane: boolean): THREE.CanvasTexture {
   const ppu = 48;
   const W = size.w * ppu;
   const H = size.d * ppu;
@@ -139,6 +165,7 @@ function floorTexture(p: Palette, size: { w: number; d: number; x0: number; z0: 
       const wz = pz(LAYOUT.walkZ);
       g.fillStyle = p.name === "night" ? p.lane : "rgba(27,34,40,0.35)";
       for (let x = LAYOUT.raw.x + 2; x < LAYOUT.truck.x; x += 1.6) chevron(px(x), wz, 1, 13);
+      if (!cardLane) return;
       // The card lane: from the truck back to the card post, chevrons pointing left, a stencil mid way.
       const lz = pz(LAYOUT.cardLaneZ);
       const half = 0.44 * ppu;
@@ -224,7 +251,8 @@ export class Stage {
   private actionable = new Set<string>();
   private hovered: Target | null = null;
   private focus: { zone: string; tone: "wrong" | "todo" } | null = null;
-  private crates = new Map<number, { obj: THREE.Group; zone: string; card: boolean }>();
+  private crates = new Map<number, { obj: THREE.Group; zone: string; card: CardLook | null }>();
+  private setup: BoardSetup;
   private tweens: Tween[] = [];
   private landing = 0;
   private needsRender = true;
@@ -240,6 +268,7 @@ export class Stage {
   constructor(root: HTMLElement, opts: StageOptions = {}) {
     this.root = root;
     this.opts = opts;
+    this.setup = opts.board ?? CONWIP_BOARD;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -300,11 +329,23 @@ export class Stage {
     this.fit();
   }
 
+  /** Rebuilds the floor for another mode: the card post, the card lane and the finished piles. */
+  configure(setup: BoardSetup): void {
+    const same = JSON.stringify(setup) === JSON.stringify(this.setup);
+    this.setup = setup;
+    if (same) return;
+    this.rebuild();
+  }
+
   /** Rebuilds the scene in the other palette when the theme changes. */
   retheme(): void {
     const next = PALETTES[themeNow()];
     if (next === this.palette) return;
     this.palette = next;
+    this.rebuild();
+  }
+
+  private rebuild(): void {
     this.world.clear();
     this.crates.clear();
     this.tweens = [];
@@ -358,7 +399,7 @@ export class Stage {
     // The floor is a raised slab, like a board game piece, with its shadow on the page behind it.
     const { x0, x1, z0, z1 } = LAYOUT.slab;
     const size = { w: x1 - x0, d: z1 - z0, x0, z0 };
-    const top = new THREE.MeshStandardMaterial({ map: floorTexture(p, size), roughness: 0.78, metalness: 0.02 });
+    const top = new THREE.MeshStandardMaterial({ map: floorTexture(p, size, this.setup.cardLane), roughness: 0.78, metalness: 0.02 });
     const side = mat(p.name === "night" ? 0x121a21 : 0x9e9a8f, { roughness: 0.9, metalness: 0 });
     const slab = new THREE.Mesh(new THREE.BoxGeometry(size.w, 1.2, size.d), [side, side, top, side, side, side]);
     slab.position.set(size.x0 + size.w / 2, -0.6, size.z0 + size.d / 2);
@@ -415,19 +456,30 @@ export class Stage {
     }
     this.hitBox({ kind: "ship", station: 3 }, [9.6, 4.4, 3.6], new THREE.Vector3((LAYOUT.conveyor.x + LAYOUT.truck.x + 2) / 2, 2.2, LAYOUT.truck.z));
 
-    this.cabinet = cardCabinet(p, 7);
-    this.cabinet.group.position.copy(LAYOUT.cabinet);
-    this.cabinet.group.rotation.x = -0.12;
-    this.world.add(this.cabinet.group);
-    this.tag(this.cabinet.group, { kind: "release", station: 1 });
+    if (this.setup.releaseSlots > 0) {
+      this.cabinet = cardCabinet(p, this.setup.releaseSlots);
+      this.cabinet.group.position.copy(LAYOUT.cabinet);
+      this.cabinet.group.rotation.x = -0.12;
+      this.world.add(this.cabinet.group);
+      this.tag(this.cabinet.group, { kind: "release", station: 1 });
+    } else this.cabinet = null;
     this.tag(raw, { kind: "release", station: 1 });
+    if (this.setup.outboundPiles) {
+      for (const k of [1, 2]) {
+        const table = outboundTable(p, OUT_TABLE_WIDTH);
+        table.position.copy(outboundSpot(k));
+        this.world.add(table);
+        this.tag(table, { kind: "fetch", station: k + 1 });
+        this.hitBox({ kind: "fetch", station: k + 1 }, [OUT_TABLE_WIDTH + 0.4, 3.0, 2.2], outboundSpot(k).add(new THREE.Vector3(0, 1.3, 0)));
+      }
+    }
     this.hitBox({ kind: "release", station: 1 }, [5.2, 5.6, 6.6], new THREE.Vector3(LAYOUT.cabinet.x, 2.8, (LAYOUT.cabinet.z + LAYOUT.raw.z) / 2 + 0.4));
 
     this.jobLayer = new THREE.Group();
     this.flights = new THREE.Group();
     this.looseCards = new THREE.Group();
     this.world.add(this.jobLayer, this.flights);
-    this.cabinet.group.add(this.looseCards);
+    if (this.cabinet) this.cabinet.group.add(this.looseCards);
 
     const ringGeo = new THREE.RingGeometry(3.5, 3.68, 96);
     ringGeo.rotateX(-Math.PI / 2);
@@ -446,8 +498,8 @@ export class Stage {
     }
     if (kind === "machine") return this.machines[k]!.bed.clone().add(LAYOUT.machine[k]!).add(new THREE.Vector3(0, i * 1.2, 0));
     if (kind === "outbound" && k === 3) return new THREE.Vector3(LAYOUT.conveyor.x + 1.0 - i * 1.3, 0.92, LAYOUT.conveyor.z);
-    // Not used by CONWIP, and this screen has no free moves, so these piles stay empty in practice.
-    if (kind === "outbound") return new THREE.Vector3(LAYOUT.machine[k]!.x + 2.9, 0.1, 1.6 + i * 0.2);
+    // 2 card kanban's finished piles, two crates wide on a low table, then a layer up.
+    if (kind === "outbound") return outboundSpot(k).add(new THREE.Vector3(-0.65 + (i % 2) * 1.3, 0.42 + Math.floor(i / 2) * 1.2, 0));
     return null;
   }
 
@@ -521,7 +573,8 @@ export class Stage {
       }
       // A shipped job rides into the truck, and its card flies home along the card lane.
       const rear = new THREE.Vector3(LAYOUT.truck.x - 1.6, 1.0, LAYOUT.truck.z);
-      const hadCard = entry.card;
+      // Only CONWIP's card rides home to the post. Under kanban it goes back to a station's own box.
+      const hadCard = !!entry.card && this.setup.cardLane;
       if (hadCard) this.landing++;
       this.tween(entry.obj, [entry.obj.position.clone(), rear], MOVE_MS, 1.2, {
         shrink: true,
@@ -556,7 +609,9 @@ export class Stage {
         m.color.set(on ? 0xffffff : p.lampOff);
       }
       const dim = view.active !== null && view.active !== k;
-      for (const d of this.dimmable[k] ?? []) d.material.color.copy(d.base).multiplyScalar(dim ? 0.72 : 1);
+      // A machine taken down goes dark, far darker than a station that is only waiting its turn.
+      const shade = view.held?.[k] ? 0.34 : dim ? 0.72 : 1;
+      for (const d of this.dimmable[k] ?? []) d.material.color.copy(d.base).multiplyScalar(shade);
     }
     this.ring.visible = view.active !== null;
     if (this.outline) this.outline.selectedObjects = view.active !== null ? [this.machines[view.active]!.group] : [];
@@ -575,7 +630,7 @@ export class Stage {
     const shown = Math.max(0, this.view.freeCards - this.landing);
     this.looseCards.clear();
     for (let i = 0; i < shown; i++) {
-      const c = cardTag(this.palette);
+      const c = cardTag(this.palette, this.setup.releaseLook);
       c.position.copy(this.cabinet.slot(i));
       this.looseCards.add(c);
     }
@@ -636,8 +691,14 @@ export class Stage {
     const k = Number(kText);
     if (kind === "machine") return this.targets.get(`machine.${k}`) ?? [];
     if (kind === "inbound") return this.targets.get(`pile.${k}`) ?? [];
+    if (kind === "outbound" && k < 3) return this.targets.get(`fetch.${k + 1}`) ?? [];
     if (kind === "outbound" || zone === "shipped") return this.targets.get("ship.3") ?? [];
-    if (kind === "box") return this.cabinet ? [this.cabinet.group] : [];
+    if (kind === "box") {
+      // The post holds the release loop's cards. A station's own box sits in front of its machine.
+      const own = Number(zone.split(".")[2]);
+      if (this.cabinet && (own === 0 || zone === "box.M.1" || zone === "box.C.0")) return [this.cabinet.group];
+      return this.targets.get(`machine.${own}`) ?? [];
+    }
     return [];
   }
 
@@ -732,6 +793,13 @@ export class Stage {
       out[`badge.${k}`] = this.project(new THREE.Vector3(r.x, 0, r.z + RACK_FRONT + 0.45));
       out[`top.${k}`] = this.project(new THREE.Vector3(m.x, k === 1 ? 7.4 : k === 3 ? 4.6 : 4.2, m.z - 0.4));
     }
+    for (const k of [1, 2, 3]) {
+      const m = LAYOUT.machine[k]!;
+      // A row under the station's name: its own free cards under kanban, then its take down switch.
+      out[`row.${k}`] = this.project(new THREE.Vector3(m.x, 0, m.z + 3.9));
+      out[`down.${k}`] = this.project(new THREE.Vector3(m.x, k === 1 ? 8.2 : 5.4, m.z));
+    }
+    if (this.setup.outboundPiles) for (const k of [1, 2]) out[`out.${k}`] = this.project(outboundSpot(k).add(new THREE.Vector3(0, 2.9, 0)));
     out.raw = this.project(new THREE.Vector3(LAYOUT.raw.x, 0, LAYOUT.raw.z + 1.75));
     out["top.release"] = this.project(new THREE.Vector3(LAYOUT.cabinet.x, 5.4, LAYOUT.cabinet.z));
     out.cards = this.project(new THREE.Vector3(LAYOUT.cabinet.x, 6.1, LAYOUT.cabinet.z - 0.4));
