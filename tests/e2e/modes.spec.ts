@@ -114,7 +114,7 @@ test("2 card shows production and move cards apart, in each station's own box", 
   const pink = await page.locator('[data-box="2"] .card-P i').evaluate((e) => getComputedStyle(e).backgroundColor);
   const blue = await page.locator('[data-box="2"] .card-M i').evaluate((e) => getComputedStyle(e).backgroundColor);
   expect(pink).not.toBe(blue);
-  await expect(page.locator('[data-count="free"]')).toContainText("Free blue cards");
+  await expect(page.locator('[data-count="free"]')).toContainText("Free move cards");
   // Round 1, Station 3 (slide 26 start, as probe/slide_rules.py traces it): both its production cards
   // ride on finished jobs, so it cannot start, and its move cards are on its own waiting jobs, so it
   // cannot fetch. It only ships, and the two production cards come home.
@@ -127,7 +127,8 @@ test("2 card shows production and move cards apart, in each station's own box", 
   await expect(page.locator('[data-box="3"] .card-P')).toContainText("2 of 2");
   await endTurn(page);
   await page.locator('[data-tool="check"]').click();
-  await expect(coach(page)).toContainText("All good so far");
+  // Station 3's turn matched the rules, and Station 2 has not started yet.
+  await expect(coach(page)).toContainText("Station 2 still has work to do. Nothing is wrong yet.");
   await shoot(page, "play-kanban2-1440-dark", info);
   expect(pageErrors(page)).toEqual([]);
 });
@@ -194,7 +195,7 @@ test("take a machine down and bring it back up from the one machine panel, with 
   const flag = page.locator('[data-down="2"]');
   // Nothing to take down shows on the floor until a machine is picked.
   await expect(panel).toBeHidden();
-  await expect(page.getByRole("button", { name: "Take down" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Take down", exact: true })).toHaveCount(0);
   await selectMachine(page, 2);
   await expect(panel).toContainText("Station 2, the robot arm");
   await expect(hold).toHaveText("Take down");

@@ -250,3 +250,20 @@ describe("Check round's citation for a job started out of order", () => {
     }
   });
 });
+
+describe("a step skipped while the rules called for it stays due", () => {
+  it("CONWIP: ship before start leaves start due, as the contract's own Check round example needs", () => {
+    const session = new HandSession("conwip");
+    session.finish();
+    expect(nextRuleStep(session)).toBe("start");
+    session.transfer();
+    expect(session.stepOpen("start")).toBe(true);
+    expect(nextRuleStep(session)).toBe("start");
+  });
+  it("1 card: a start that was not possible when the player shipped has passed", () => {
+    const session = new HandSession("kanban1");
+    session.finish();
+    session.transfer();
+    expect(session.stepOpen("start")).toBe(false);
+  });
+});

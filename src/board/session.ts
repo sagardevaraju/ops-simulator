@@ -32,6 +32,9 @@ export function modeModule(mode: ModeId): Module {
 
 export type StepKind = "finish" | "start" | "transfer" | "release";
 
+/** A station's steps in the literal order of slides 28, 31, 34 and 37. */
+const STEP_ORDER: readonly StepKind[] = ["finish", "start", "transfer", "release"];
+
 export type Outcome =
   | { kind: "finished"; station: number; to: string }
   | { kind: "missed"; station: number }
@@ -177,10 +180,24 @@ export class HandSession {
    * it, even if the board now allows it (a card freed by shipping cannot start a job this turn).
    */
   stepOpen(kind: StepKind): boolean {
-    const order: StepKind[] = ["finish", "start", "transfer", "release"];
     let furthest = -1;
-    for (const k of this.pressed) furthest = Math.max(furthest, order.indexOf(k));
-    return order.indexOf(kind) >= furthest;
+    for (const k of this.pressed) furthest = Math.max(furthest, STEP_ORDER.indexOf(k));
+    return STEP_ORDER.indexOf(kind) >= furthest || this.missed.get(kind) === true;
+  }
+
+  /**
+   * Earlier steps skipped when the player moved on, and whether the rules called for them then. A step
+   * the rules could take at that moment stays due, as a skipped CONWIP start does. A step they could
+   * not take has passed for good, as a 1 card start whose card only came free by shipping.
+   */
+  private missed = new Map<StepKind, boolean>();
+
+  /** Whether the rules would take a step from the board as it stands, ignoring the order. */
+  private dueNow(kind: StepKind): boolean {
+    if (kind === "finish") return this.canFinish() && !this.isDown(this.active);
+    if (kind === "start") return this.startWouldMove();
+    if (kind === "transfer") return this.hasTransfer();
+    return this.active === 1 && this.ruleReleaseCount() > 0;
   }
 
   /** The rules ask this station to try to finish: its machine holds a job, it has not tried, and it is not down. */
@@ -230,7 +247,11 @@ export class HandSession {
 
   private begin(step: StepKind | null): void {
     this.lastEvents = [];
-    if (step) this.pressed.add(step);
+    if (!step) return;
+    for (const earlier of STEP_ORDER.slice(0, STEP_ORDER.indexOf(step))) {
+      if (!this.pressed.has(earlier) && !this.missed.has(earlier)) this.missed.set(earlier, this.dueNow(earlier));
+    }
+    this.pressed.add(step);
   }
 
   finish(): Outcome {
@@ -366,6 +387,7 @@ export class HandSession {
     this.turnEnds[this.turn] = this.state;
     this.apply({ kind: "endTurn", station: from });
     this.pressed.clear();
+    this.missed.clear();
     this.autoCursor = 0;
     this.releasedThisTurn = 0;
     this.releaseBase = null;
@@ -449,6 +471,7 @@ export class HandSession {
     this.turnEnds = this.turnEnds.slice(0, first);
     this.presses = this.presses.filter((p) => p.turn < first);
     this.pressed.clear();
+    this.missed.clear();
     this.autoCursor = 0;
     this.releasedThisTurn = 0;
     this.releaseBase = null;
