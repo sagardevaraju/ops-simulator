@@ -42,7 +42,7 @@ export const ERROR_STATUS: Record<ServerErrorCode, number> = {
   wrong_seat: 403, wrong_group: 403, not_admin: 403, rooms_off: 403, removed_from_group: 403, group_locked: 403, cron_secret_required: 403,
   code_not_active: 404, not_found: 404,
   group_full: 409, sequence_conflict: 409, wrong_version: 409, already_committed: 409, rewind_after_commit: 409,
-  session_limit_reached: 409, session_full: 409, session_ended: 409, not_in_this_phase: 409, action_limit_reached: 409,
+  session_full: 409, session_ended: 409, not_in_this_phase: 409, action_limit_reached: 409,
   rate_limited: 429,
 };
 

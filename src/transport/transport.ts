@@ -11,7 +11,7 @@ export type ServerErrorCode =
   | "wrong_seat" | "wrong_group" | "not_admin" | "rooms_off" | "removed_from_group" | "group_locked" | "cron_secret_required"
   | "code_not_active" | "not_found"
   | "group_full" | "sequence_conflict" | "wrong_version" | "already_committed" | "rewind_after_commit"
-  | "session_limit_reached" | "session_full" | "session_ended" | "not_in_this_phase" | "action_limit_reached"
+  | "session_full" | "session_ended" | "not_in_this_phase" | "action_limit_reached"
   | "rate_limited";
 export type ClientErrorCode = "server_unreachable" | "wrong_format" | "seed_out_of_range";
 export type ErrorCode = ServerErrorCode | ClientErrorCode;
@@ -178,7 +178,6 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   wrong_version: "This page is out of date for the session. Please reload.",
   already_committed: "Your group has already committed.",
   rewind_after_commit: "A rewind is not allowed after a commit.",
-  session_limit_reached: "The monthly limit on sessions has been reached.",
   session_full: "This session has reached its limit of groups.",
   session_ended: "This session has ended.",
   not_in_this_phase: "That is not available in this part of the session.",

@@ -35,7 +35,6 @@ import {
   type Result, type RoundCommit, type ServerErrorCode, type SessionCreated, type Since, type Transport,
 } from "./transport.js";
 
-const MAX_SESSIONS = 2;
 
 type FakeMember = { token: string; seat: number; nickname: string; stations: number[]; left: boolean; lastChatAt?: number };
 type FakeGroup = {
@@ -311,7 +310,6 @@ class LocalFakeClient implements Transport {
         this.world.countMonth = month;
         this.world.sessionCount = 0;
       }
-      if (this.world.sessionCount >= MAX_SESSIONS) return refuse("session_limit_reached");
       this.world.sessionCount++;
       const session: FakeSession = {
         id: crypto.randomUUID(), classCode: randomCode(), scenario, instructorName, seeds: { "1": randomSeed() },
