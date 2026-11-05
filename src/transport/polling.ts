@@ -227,6 +227,8 @@ export class PollingTransport implements Transport {
 
 // The poll loop.
 
+/** Hand play, where teammates watch each other's moves one by one. */
+export const POLL_HAND_MS = 1_000;
 export const POLL_ACTIVE_MS = 2_000;
 export const POLL_WAITING_MS = 5_000;
 export const ADMIN_SUMMARY_MS = 5_000;
@@ -269,6 +271,8 @@ export type PollLoopOptions = {
   since: Since;
   /** True on the group's active turn, which polls faster. */
   isActiveTurn(): boolean;
+  /** True during hand play, which polls fastest. */
+  isHandPlay?(): boolean;
   /** The admin's own poll of a group, which sends no player token. */
   asAdmin?: boolean;
   onUpdate(update: Extract<PollUpdate, { changed: true }>): void;
@@ -307,7 +311,7 @@ export function createPollLoop(options: PollLoopOptions): PollLoop {
     clear();
     timer = env.setTimer(() => void tick(), ms);
   };
-  const interval = () => (options.isActiveTurn() ? POLL_ACTIVE_MS : POLL_WAITING_MS);
+  const interval = () => (options.isHandPlay?.() ? POLL_HAND_MS : options.isActiveTurn() ? POLL_ACTIVE_MS : POLL_WAITING_MS);
   const paused = () => env.isHidden() || env.now() - lastInput >= POLL_IDLE_LIMIT_MS;
 
   const stopForGood = (reason: ErrorCode | "ended") => {

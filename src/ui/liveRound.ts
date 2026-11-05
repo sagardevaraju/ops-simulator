@@ -322,8 +322,9 @@ export function liveRoundScreen(): Screen {
       transport,
       // From the start of the log, so a reload or a late join sees every proposal and message.
       since: { groupId: joined.groupId, version: 0, seq: 0, chatId: 0 },
-      // Hand play is the group's active turn throughout, so teammates' moves arrive quickly.
-      isActiveTurn: () => room?.phase === "guided" || (room?.phase === "decision" && !roundOf([...(room?.actions.values() ?? [])], room?.attempt ?? 1).commit),
+      // Hand play polls each second, so a teammate's move shows up about as soon as it lands.
+      isHandPlay: () => room?.phase === "guided",
+      isActiveTurn: () => room?.phase === "decision" && !roundOf([...(room?.actions.values() ?? [])], room?.attempt ?? 1).commit,
       onUpdate: update,
       onStopped: stopped,
       onUnavailable: () => {

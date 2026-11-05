@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": { "deploymentEnabled": false },
+  "regions": ["pdx1"],
   "rewrites": [{ "source": "/api/:route*", "destination": "/api/index?route=:route*" }],
   "crons": [{ "path": "/api/cron/clear", "schedule": "0 9 * * *" }],
   "headers": [

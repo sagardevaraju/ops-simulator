@@ -8,7 +8,7 @@ import { endSession } from "../../src/server/routes/session";
 import type { Action, Scenario, Versions } from "../../src/core/types";
 import { LocalFakeWorld } from "../../src/transport/localFake";
 import {
-  createPollLoop, memoryTokenStore, PollingTransport, POLL_ACTIVE_MS, POLL_IDLE_LIMIT_MS, POLL_MAX_BACKOFF_MS, POLL_WAITING_MS,
+  createPollLoop, memoryTokenStore, PollingTransport, POLL_ACTIVE_MS, POLL_HAND_MS, POLL_IDLE_LIMIT_MS, POLL_MAX_BACKOFF_MS, POLL_WAITING_MS,
   type PollEnvironment, type TokenStore,
 } from "../../src/transport/polling";
 import { ERROR_MESSAGES, type ErrorCode, type Joined, type PollUpdate, type Result, type ServerErrorCode, type Since, type Transport } from "../../src/transport/transport";
@@ -750,13 +750,14 @@ describe("the poll loop", () => {
   const since: Since = { groupId: "g", version: 1, seq: 0, chatId: 0 };
   const unchanged: Result<PollUpdate> = { ok: true, value: { changed: false } };
 
-  function loopWith(answers: () => Result<PollUpdate>, active = { value: false }) {
+  function loopWith(answers: () => Result<PollUpdate>, active = { value: false }, hand = { value: false }) {
     const env = fakeEnvironment();
     const seen = { polls: [] as Since[], stopped: [] as string[], updates: 0, unavailable: 0, recovered: 0 };
     const loop = createPollLoop({
       transport: { poll: async (s) => { seen.polls.push(s); return answers(); } },
       since,
       isActiveTurn: () => active.value,
+      isHandPlay: () => hand.value,
       onUpdate: () => void seen.updates++,
       onStopped: (reason) => void seen.stopped.push(reason),
       onUnavailable: () => void seen.unavailable++,
@@ -778,6 +779,19 @@ describe("the poll loop", () => {
     expect(await env.fire()).toBe(POLL_WAITING_MS);
     expect(POLL_ACTIVE_MS).toBe(2_000);
     expect(POLL_WAITING_MS).toBe(5_000);
+    loop.stop();
+  });
+
+  it("polls every second during hand play", async () => {
+    const hand = { value: true };
+    const { env, loop } = loopWith(() => unchanged, { value: false }, hand);
+    loop.start();
+    await flush();
+    expect(await env.fire()).toBe(POLL_HAND_MS);
+    hand.value = false;
+    expect(await env.fire()).toBe(POLL_HAND_MS);
+    expect(await env.fire()).toBe(POLL_WAITING_MS);
+    expect(POLL_HAND_MS).toBe(1_000);
     loop.stop();
   });
 
