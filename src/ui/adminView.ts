@@ -7,11 +7,17 @@
  * lock joins, a fresh class code), End session, each group's chat, and projector mode, which hides
  * the chat and the controls and makes the type big. After the reveal this browser runs the same
  * comparison every group sees, with no verdicts, since those belong to each group's own screen.
+ *
+ * A class opens with hand play (item 47): the admin picks the way the groups run the line, CONWIP
+ * by default, the overview shows each group's round, and one button moves every group on to the
+ * shared call. The admin's name on the start screen signs their chat messages.
  */
+import { MODE_COPY } from "../board/copy";
+import { handSettings, MODE_IDS, type ModeId } from "../board/session";
 import { baseScenario, CURRENT_VERSIONS } from "../core/scenario";
 import type { Scenario } from "../core/types";
 import { ADMIN_SUMMARY_MS, createPollLoop, type PollLoop } from "../transport/polling";
-import { sameVersions, type AdminOverview, type GroupSummary, type Revealed } from "../transport/transport";
+import { instructorLabel, MAX_INSTRUCTOR_NAME_LENGTH, sameVersions, type AdminOverview, type GroupSummary, type Revealed } from "../transport/transport";
 import { chatPanel } from "./chat";
 import { gear, h } from "./dom";
 import { GAME, planHeadline } from "./gameModel";
@@ -21,11 +27,37 @@ import { adminTransport, ROOM_FOOTNOTE, roomError } from "./rooms";
 import type { Screen } from "./screen";
 
 /**
- * The session's scenario. The round plays Plan's game, whose plant and menu live in gameModel, so
- * the copy mostly pins the versions. No guided rounds, so the session opens at the decision.
+ * The session's scenario. Hand play comes first, on the slide setup and tutorial plant, so the
+ * method and its slide card counts are the hand play's, and guided rounds open the session in
+ * guided play. The round after it plays Plan's game, whose plant and menu live in gameModel, so for
+ * the call the copy only pins the versions.
  */
-export function roundScenario(): Scenario {
-  return baseScenario({ method: "conwip", params: { cards: 10 }, label: "Plan a shift as a class", guidedRounds: 0, horizon: GAME.horizon, warmUp: GAME.warmUp, replications: GAME.replications });
+export function roundScenario(mode: ModeId = "conwip"): Scenario {
+  return baseScenario({
+    method: mode, params: handSettings(0, mode).params, mode: "slide", label: "Hand play, then plan a shift as a class",
+    guidedRounds: 2, horizon: GAME.horizon, warmUp: GAME.warmUp, replications: GAME.replications,
+  });
+}
+
+/**
+ * The hand play this browser last started a class with. The overview never names a method, so no
+ * group's call can leak through it, and another device simply shows rounds without the total.
+ */
+const MODE_KEY = "ops.adminHandPlay";
+function savedMode(): ModeId | null {
+  try {
+    const raw = localStorage.getItem(MODE_KEY);
+    return MODE_IDS.find((m) => m === raw) ?? null;
+  } catch {
+    return null;
+  }
+}
+function saveMode(mode: ModeId): void {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Without storage the overview shows rounds without the total, which is all that is lost.
+  }
 }
 
 /** A button that asks once more before it acts. The second press must come within 5 seconds. */
@@ -99,6 +131,11 @@ export function adminViewScreen(loginToken?: string): Screen {
     stopLoops();
     const error = h("p", { class: "error-text", role: "alert" }, note);
     const code = h("input", { type: "password", id: "admin-code", autocomplete: "off", spellcheck: "false" });
+    const name = h("input", { type: "text", id: "admin-name", maxlength: MAX_INSTRUCTOR_NAME_LENGTH, autocomplete: "name", "aria-describedby": "admin-name-hint" });
+    // CONWIP comes first and is picked, since it is the hand play every class plays.
+    const methods = (["conwip", ...MODE_IDS.filter((m) => m !== "conwip")] as ModeId[]).map((m) =>
+      h("label", { class: "choice" }, h("input", { type: "radio", name: "admin-method", value: m, checked: m === "conwip" }), h("span", {}, MODE_COPY[m].name)),
+    );
     const start = h("button", { class: "btn btn-primary btn-lg", type: "submit" }, "Start a class");
     const switchLine = h("p", { class: "small muted" }, "Checking whether group play is on.");
     const switchButton = h("button", { class: "btn btn-sm", type: "button", hidden: true });
@@ -133,8 +170,10 @@ export function adminViewScreen(loginToken?: string): Screen {
       "form",
       { class: "plate stack room-entry", novalidate: true },
       h("h1", { tabindex: "-1", class: "step-title" }, "Run a class"),
-      h("p", { class: "lede" }, "Start a class session, put its code on the projector, and groups join from their phones. Each group makes one call, and you reveal them all at once."),
+      h("p", { class: "lede" }, "Start a class session, put its code on the projector, and groups join from their devices. Each group first runs the line by hand together. Then you move everyone on to one call per group, and you reveal them all at once."),
       h("div", { class: "field" }, h("label", { for: "admin-code" }, "Instructor code"), code),
+      h("fieldset", { class: "field" }, h("legend", { class: "field-label" }, "How groups run the line in hand play"), h("div", { class: "stack-tight admin-methods" }, methods)),
+      h("div", { class: "field" }, h("label", { for: "admin-name" }, "Your name, as your class will see it in chat"), name, h("span", { class: "hint", id: "admin-name-hint" }, "Leave it blank to show as Instructor.")),
       h("p", { class: "small muted" }, "Each class you start counts toward a limit of 2 a month, so start one only when you're about to teach. Already started one on another device? Open the admin link you kept from it."),
       error,
       h("div", { class: "row" }, start),
@@ -150,7 +189,9 @@ export function adminViewScreen(loginToken?: string): Screen {
         }
         start.disabled = true;
         error.textContent = "";
-        const made = await transport.createSession(code.value, { settings: roundScenario() });
+        const method = (form.querySelector<HTMLInputElement>('input[name="admin-method"]:checked')?.value ?? "conwip") as ModeId;
+        const made = await transport.createSession(code.value, { settings: roundScenario(method) }, name.value.trim());
+        if (made.ok) saveMode(method);
         if (!made.ok) {
           start.disabled = false;
           error.textContent = roomError(made.code);
@@ -238,6 +279,17 @@ export function adminViewScreen(loginToken?: string): Screen {
     await refresh(true);
   }
 
+  /** Where a group's hand play stands: its round, and the jobs it has shipped. */
+  function handPlayWords(g: GroupSummary): string {
+    const mode = savedMode();
+    const s = g.summary;
+    if (!s || g.lastSeq === 0) return "Not started";
+    const shipped = s.shipped === 1 ? "1 shipped" : `${s.shipped} shipped`;
+    if (!mode) return `Round ${s.round}, ${shipped}`;
+    const rounds = MODE_COPY[mode].rounds;
+    return s.round > rounds ? `Shift over, ${shipped}` : `Round ${s.round} of ${rounds}, ${shipped}`;
+  }
+
   function groupRow(g: GroupSummary): HTMLElement {
     const chatButton = h("button", { class: "btn btn-sm", type: "button", "aria-pressed": String(chatGroup === g.groupId) }, chatGroup === g.groupId ? "Close chat" : "Chat");
     chatButton.addEventListener("click", () => {
@@ -250,7 +302,9 @@ export function adminViewScreen(loginToken?: string): Screen {
       {},
       h("th", { scope: "row" }, `Group ${g.number}`),
       h("td", {}, g.members.join(", ")),
-      h("td", { class: g.committed ? "admin-yes" : "muted" }, g.committed ? "Committed" : "Not yet"),
+      overview?.phase === "guided"
+        ? h("td", { class: "num" }, handPlayWords(g))
+        : h("td", { class: g.committed ? "admin-yes" : "muted" }, g.committed ? "Committed" : "Not yet"),
       h("td", { class: "num", "data-since": g.lastActivityAt }, ageWords(Date.now() - g.lastActivityAt)),
       h("td", { class: g.flagged ? "climbing" : null }, g.flagged ? "Out of step" : "Yes"),
       h(
@@ -284,6 +338,9 @@ export function adminViewScreen(loginToken?: string): Screen {
       controlsHost.querySelector<HTMLElement>('[aria-pressed]')?.focus();
     });
     return [
+      o.phase === "guided"
+        ? confirmButton("Move on to the shared call", "Press again to end hand play", "btn btn-primary", () => manage({ kind: "startDecision" }, "Hand play is over. Every group now makes its call."))
+        : null,
       o.phase === "decision"
         ? confirmButton("Reveal every group's call", "Press again to reveal now", "btn btn-primary", async () => {
             const result = await transport.reveal();
@@ -314,16 +371,16 @@ export function adminViewScreen(loginToken?: string): Screen {
             h(
               "table",
               { class: "results admin-table" },
-              h("caption", { class: "visually-hidden" }, "Each group, who is in it, whether it has committed, and how long since it last did something"),
+              h("caption", { class: "visually-hidden" }, o.phase === "guided" ? "Each group, who is in it, where its hand play stands, and how long since it last did something" : "Each group, who is in it, whether it has committed, and how long since it last did something"),
               h(
                 "thead",
                 {},
-                h("tr", {}, h("th", { scope: "col" }, "Group"), h("th", { scope: "col" }, "Who's in"), h("th", { scope: "col" }, "Call"), h("th", { scope: "col", class: "num" }, "Last active"), h("th", { scope: "col" }, "In step"), h("th", { scope: "col", class: "admin-private" }, h("span", { class: "visually-hidden" }, "Actions"))),
+                h("tr", {}, h("th", { scope: "col" }, "Group"), h("th", { scope: "col" }, "Who's in"), o.phase === "guided" ? h("th", { scope: "col", class: "num" }, "Hand play") : h("th", { scope: "col" }, "Call"), h("th", { scope: "col", class: "num" }, "Last active"), h("th", { scope: "col" }, "In step"), h("th", { scope: "col", class: "admin-private" }, h("span", { class: "visually-hidden" }, "Actions"))),
               ),
               h("tbody", {}, o.groups.map(groupRow)),
             ),
           ),
-      h("p", { class: "small muted admin-private" }, `In step turns to Out of step when a member's screen reports it no longer matches the group's shared log.${o.phase === "decision" ? " No group's call is shown here until you reveal." : ""}`),
+      h("p", { class: "small muted admin-private" }, `In step turns to Out of step when a member's screen reports it no longer matches the group's shared log.${o.phase === "decision" ? " No group's call is shown here until you reveal." : ""}${o.phase === "guided" ? " A group whose last move was a while ago may be stuck on a turn, so check its chat." : ""}`),
     ];
   }
 
@@ -336,8 +393,9 @@ export function adminViewScreen(loginToken?: string): Screen {
       host.replaceChildren(frame);
     }
     const committed = o.groups.filter((g) => g.committed).length;
-    const phaseWords = o.phase === "decision" ? "Groups are deciding" : o.phase === "revealed" ? "Revealed" : o.phase === "ended" ? "Ended" : "Hand play";
-    const kicker = `${phaseWords}. ${o.groups.length} ${o.groups.length === 1 ? "group" : "groups"} in, ${committed} committed.`;
+    const phaseWords = o.phase === "decision" ? "Groups are deciding" : o.phase === "revealed" ? "Revealed" : o.phase === "ended" ? "Ended" : (savedMode() ? `Hand play, ${MODE_COPY[savedMode()!].name}` : "Hand play");
+    const groupsIn = `${o.groups.length} ${o.groups.length === 1 ? "group" : "groups"} in`;
+    const kicker = o.phase === "guided" ? `${phaseWords}. ${groupsIn}.` : `${phaseWords}. ${groupsIn}, ${committed} committed.`;
     if (!headHost.firstChild) headHost.append(h("p", { class: "step-kicker" }), h("h1", { tabindex: "-1", class: "step-title" }, "Your class"));
     headHost.firstElementChild!.textContent = kicker;
 
@@ -373,7 +431,7 @@ export function adminViewScreen(loginToken?: string): Screen {
           : "",
       ),
     );
-    const rows = o.groups.map((g) => [g.groupId, g.number, g.members.join(","), g.committed, g.flagged]);
+    const rows = o.groups.map((g) => [g.groupId, g.number, g.members.join(","), g.committed, g.flagged, o.phase === "guided" ? handPlayWords(g) : ""]);
     redraw("groups", JSON.stringify([rows, o.phase, chatGroup]), () => groupsHost.replaceChildren(...groupsTable(o)));
     ages();
     if (chatGroup && !o.groups.some((g) => g.groupId === chatGroup)) closeChat();
@@ -390,9 +448,10 @@ export function adminViewScreen(loginToken?: string): Screen {
     chatGroup = g.groupId;
     const panel = chatPanel({
       heading: `Group ${g.number} chat`,
-      notice: `Only Group ${g.number} and you can read this chat. They see your messages as Instructor.`,
+      notice: `Only Group ${g.number} and you can read this chat. They see your messages as ${instructorLabel(overview?.instructorName ?? "")}.`,
       send: (text) => transport.sendChat(text, g.groupId),
-      author: (m) => (m.seat === null ? "You" : m.nickname || "A player"),
+      // Your own messages read as a student's own do. Another message with no seat is still the instructor's.
+      author: (m) => (m.mine ? "You" : m.seat === null ? instructorLabel(m.nickname) : m.nickname || "A player"),
       sent: () => {
         chatLoop?.stop();
         chatLoop?.start();
