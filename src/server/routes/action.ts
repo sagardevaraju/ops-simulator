@@ -31,6 +31,8 @@ async function checkAllowed(action: Action, player: PlayerView, deps: Deps): Pro
   if (action.seat !== player.seat) throw new Refusal("wrong_seat");
   const station = actingStation(action);
   if (station !== null && !player.stations.includes(station)) throw new Refusal("wrong_seat");
+  // A hold is signed by its holder, the only one who can bring it back up, so it must be the sender.
+  if (action.kind === "hold" && action.by !== player.seat) throw new Refusal("wrong_seat");
   if (action.kind === "rewind" && (await hasCommitted(deps.db, player))) throw new Refusal("rewind_after_commit");
   if (!phaseAllows(action.kind, player.phase)) throw new Refusal("not_in_this_phase");
   if (action.kind === "propose" && (await hasCommitted(deps.db, player))) throw new Refusal("already_committed");

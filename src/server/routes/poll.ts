@@ -19,9 +19,12 @@ function readSince(url: URL): Since {
 
 /** Exported so the test can show these statements use their indexes. */
 export const ACTIONS_SQL = "SELECT seq, action_id, payload, hash, summary, flagged FROM actions WHERE group_id = ? AND seq > ? ORDER BY seq LIMIT ?";
-/** The first argument is the asker's member id, or null for the admin, whose own messages have no member. */
-export const CHAT_SQL = `SELECT c.id, c.text, c.created_at, m.seat, m.nickname, c.member_id IS ? AS mine
-  FROM chat_messages c LEFT JOIN members m ON m.id = c.member_id
+/**
+ * The first argument is the asker's member id, or null for the admin, whose own messages have no
+ * member. An admin message carries the instructor's name, read through its group's session by key.
+ */
+export const CHAT_SQL = `SELECT c.id, c.text, c.created_at, m.seat, COALESCE(m.nickname, s.instructor_name) AS nickname, c.member_id IS ? AS mine
+  FROM chat_messages c LEFT JOIN members m ON m.id = c.member_id JOIN groups g ON g.id = c.group_id JOIN sessions s ON s.id = g.session_id
   WHERE c.group_id = ? AND c.id > ? ORDER BY c.id LIMIT ?`;
 export const MEMBERS_SQL = "SELECT seat, nickname, stations FROM members WHERE group_id = ? AND left_at IS NULL ORDER BY seat";
 export const SEEDS_SQL = "SELECT attempt_seeds FROM sessions WHERE id = ?";
