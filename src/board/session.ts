@@ -108,6 +108,10 @@ export class HandSession {
   pressed = new Set<StepKind>();
   /** Rule events from the last action, for the board's words. */
   lastEvents: RuleEvent[] = [];
+  /** Who signs a hold: SOLO_HOLDER alone, the player's seat in a group game. */
+  holder = SOLO_HOLDER;
+  /** When set, every action the engine applies is added here too, so a group game can send it. */
+  recorder: ActionBody[] | null = null;
 
   constructor(mode: ModeId = "conwip", settings: RunSettings = handSettings(1, mode)) {
     this.mode = mode;
@@ -243,6 +247,7 @@ export class HandSession {
     const events: RuleEvent[] = [];
     this.game = applyAction(this.game, action, this.module, this.settings, (event) => events.push(event));
     this.lastEvents.push(...events);
+    this.recorder?.push(action);
   }
 
   private begin(step: StepKind | null): void {
@@ -426,6 +431,7 @@ export class HandSession {
     this.begin(null);
     this.presses.push({ turn: this.turn, station, rounds });
     this.game = { ...this.game, state: holdPressThroughEngine(this.game, station, rounds, this) };
+    this.recorder?.push({ kind: "breakdown", station, rounds });
     return { kind: "breakdownSet", station, rounds };
   }
 
@@ -448,8 +454,58 @@ export class HandSession {
   private setHold(station: number, down: boolean): void {
     this.begin(null);
     // applyAction throws a refusal before anything is recorded.
-    this.apply({ kind: "hold", station, down, by: SOLO_HOLDER });
-    this.presses.push({ turn: this.turn, station, down, by: SOLO_HOLDER });
+    this.apply({ kind: "hold", station, down, by: this.holder });
+    this.presses.push({ turn: this.turn, station, down, by: this.holder });
+  }
+
+  /**
+   * Item 47. Plays one action from a group's shared log, keeping the turn records the move that
+   * made it kept, so Check round and the coach read a teammate's turn as they read the player's
+   * own. A hand off arrives as its free moves, one at a time. Throws the engine's refusal, as replay
+   * does, and an entry for the decision changes nothing.
+   */
+  applyLogged(action: ActionBody): void {
+    const mine = (station: number) => {
+      if (station !== this.active) throw new EngineError("not_your_turn", `station ${station}, active ${this.active}`);
+    };
+    switch (action.kind) {
+      case "finish":
+      case "start":
+        mine(action.station);
+        this.begin(action.kind);
+        this.apply(action);
+        return;
+      case "move":
+        mine(action.station);
+        this.begin("transfer");
+        this.apply(action);
+        return;
+      case "release":
+        this.begin("release");
+        if (this.releaseBase === null) this.releaseBase = this.state;
+        this.apply(action);
+        this.releasedThisTurn += action.count;
+        return;
+      case "endTurn":
+        mine(action.station);
+        this.endTurn();
+        return;
+      case "breakdown":
+        this.breakdown(action.station, action.rounds);
+        return;
+      case "hold":
+        this.begin(null);
+        this.apply(action);
+        this.presses.push({ turn: this.turn, station: action.station, down: action.down, by: action.by });
+        return;
+      case "rewind":
+        this.rewindTo(action.toRound);
+        return;
+      case "propose":
+      case "committed":
+      case "checkRound":
+        return;
+    }
   }
 
   /** True when nothing has happened yet this round. */
@@ -464,8 +520,12 @@ export class HandSession {
 
   /** Back to the start of this round, or of the one before when this round has not begun. */
   rewind(): Outcome {
+    return this.rewindTo(this.roundUntouched() ? Math.max(1, this.round - 1) : this.round);
+  }
+
+  /** Back to the start of a round, in one step. Throws the engine's refusal for a round not yet reached. */
+  rewindTo(toRound: number): Outcome {
     this.begin(null);
-    const toRound = this.roundUntouched() ? Math.max(1, this.round - 1) : this.round;
     this.apply({ kind: "rewind", toRound });
     const first = turnIndex(toRound, 3);
     this.turnEnds = this.turnEnds.slice(0, first);
