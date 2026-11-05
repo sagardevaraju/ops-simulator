@@ -449,7 +449,8 @@ export function handPlayFlatScreen(link?: GroupLink): GameBoard {
   function toggleHold(k: number): void {
     const status = session.holdStatus(k);
     if (status === "comingUp" || !ownStation(k) || busy) return;
-    // A machine is its station's to take down, on any turn.
+    // A machine is its station's to take down, on any turn. In a group the hold is signed by the station, as on the 3D board.
+    if (group) session.holder = k;
     perform(() => (status === "up" ? session.hold(k) : session.release(k)), false);
   }
 

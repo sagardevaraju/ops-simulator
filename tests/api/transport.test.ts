@@ -538,18 +538,19 @@ describe.each([
     expect(await world.startDecision(session.sessionId, token)).toEqual(refused("session_ended"));
   });
 
-  it("a machine is taken down only by its station's player, who signs the hold", async () => {
+  it("a machine is taken down only by its station's player, and the hold is signed by the station", async () => {
     const { ada, adaJoined } = await start();
     const bo = world.client();
     value(await bo.join(adaJoined.groupCode, "Bo"));
     const hold = (seq: number, station: number, seat: number, by: number) => action(seq, { kind: "hold", station, down: true, by, seat });
-    expect(await bo.sendAction(hold(1, 1, 2, 2))).toEqual(refused("wrong_seat"));
-    expect(await bo.sendAction(hold(1, 3, 2, 1))).toEqual(refused("wrong_seat"));
-    expect(await bo.sendAction(action(1, { kind: "hold", station: 3, down: "yes", by: 2, seat: 2 }))).toEqual(refused("invalid_request"));
-    expect((await bo.sendAction(hold(1, 3, 2, 2))).ok).toBe(true);
-    expect((await ada.sendAction(hold(2, 2, 1, 1))).ok).toBe(true);
+    expect(await bo.sendAction(hold(1, 1, 2, 1))).toEqual(refused("wrong_seat"));
+    // Signed by the seat, a hold could outlive the deal that gave the station to that seat.
+    expect(await bo.sendAction(hold(1, 3, 2, 2))).toEqual(refused("invalid_request"));
+    expect(await bo.sendAction(action(1, { kind: "hold", station: 3, down: "yes", by: 3, seat: 2 }))).toEqual(refused("invalid_request"));
+    expect((await bo.sendAction(hold(1, 3, 2, 3))).ok).toBe(true);
+    expect((await ada.sendAction(hold(2, 2, 1, 2))).ok).toBe(true);
     const log = value(await ada.poll(sinceStart(adaJoined)));
-    expect(log.changed && log.actions.map((a) => [a.kind, a.seat, a.kind === "hold" ? a.by : 0])).toEqual([["hold", 2, 2], ["hold", 1, 1]]);
+    expect(log.changed && log.actions.map((a) => [a.kind, a.seat, a.kind === "hold" ? a.by : 0])).toEqual([["hold", 2, 3], ["hold", 1, 2]]);
   });
 
   it("the routes later items build answer not_found on both, for now", async () => {

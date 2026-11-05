@@ -436,7 +436,7 @@ class LocalFakeClient implements Transport {
       if (action.seat !== member.seat) return refuse("wrong_seat");
       const station = actingStation(action);
       if (station !== null && !member.stations.includes(station)) return refuse("wrong_seat");
-      if (action.kind === "hold" && action.by !== member.seat) return refuse("wrong_seat");
+      if (action.kind === "hold" && action.by !== action.station) return refuse("invalid_request");
       const committed = group.committed.has(session.attempt);
       if (action.kind === "rewind" && committed) return refuse("rewind_after_commit");
       if (!phaseAllows(action.kind, session.phase)) return refuse("not_in_this_phase");

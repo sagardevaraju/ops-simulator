@@ -868,7 +868,9 @@ function gameScreen(link?: GroupLink): GameBoard {
     if (paused || !started || session.round > rounds() || autoplaying) return;
     const status = session.holdStatus(k);
     if (status === "comingUp" || !ownStation(k)) return;
-    // A machine is its station's to take down, on any turn, as in a solo game.
+    // A machine is its station's to take down, on any turn, as in a solo game. In a group the hold is
+    // signed by the station, so whoever runs it later, after a teammate joins or leaves, can bring it back up.
+    if (group) session.holder = k;
     act(() => (status === "up" ? session.hold(k) : session.release(k)), false, true);
     panelBtn.focus({ preventScroll: true });
   }
