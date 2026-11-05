@@ -1,80 +1,80 @@
-# Push and Pull Production Control Simulator
+# Hold the Line
 
-A browser game that teaches production control by letting you run a small factory line. You play the rules of CONWIP, kanban and MRP by hand, commit to a release rate or card cap without knowing the plant's true capacity, predict the result, and see what happens. Groups can play together, arguing out one shared decision.
+A browser game about push and pull production control. You run a three station line by hand, plan a shift against a capacity figure that may be 20% off, and watch two methods run side by side on the same luck. The final project for Operations Excellence at Northwestern (MEM program, Prof. Michael Watson).
 
-It is the final project for Operations Excellence at Northwestern (MEM program, Prof. Michael Watson), built from the class exercise that used coins and paper cards. A "penny" there is only a token for one job. This project has nothing to do with coins or money.
+![The home page: the same line on the same luck, fed by push on top and by a 12 card pull cap below](docs/design_screens/home-1440x900-dark.png)
 
-**Status:** the lesson gate came back no go on 2026-10-31, so the project is on the mapping path, and interface and server work may start. The lesson, buy a cap for its guard rail and not its WIP saving, stays exploratory until its recorded tests in `docs/guard_rail_tests.md` pass. Due Dec 7, 2026, with a Nov 27 target.
+## What it teaches
 
-## Goal
+Think of two kitchens with the same cooks and the same stove. One starts every order the moment it arrives. The other starts a dish only when a plate frees up. On a busy night the first kitchen's counter fills with half made dishes, and it serves no more meals than the second.
 
-A fun, interactive game that builds intuition and teamwork. Grading weights the operations lesson and the correctness of the model far above the software, so the game serves that lesson and never replaces it.
+That is push against pull. Push releases work at a pace you set. Pull, here CONWIP, caps the jobs on the floor with cards, and a job starts only when a card is free. Little's Law (WIP = throughput × cycle time) ties the two together: at the same output, more jobs on the floor means each job waits longer.
 
-## Where things are
+The game's lesson is **buy a cap for its guard rail, not its WIP saving**, around an output of 0.75 jobs a round and when orders exceed capacity. A planner never knows capacity exactly. A wrong card count costs a few percent of output, or holds exactly that many extra jobs. A wrong release pace costs its full size in output when low, and floods the floor when high. At equal output a cap holds only slightly less floor work than an evenly paced release.
 
-| Path | What it holds |
-| --- | --- |
-| `CLAUDE.md`, `AGENTS.md` | Definitions and rules for AI agents working here |
-| `docs/goal.md`, `docs/progress.md` | What done means, how work proceeds, and where it stands |
-| `docs/design/push_pull_simulator_design.md` | The design. Start here |
-| `docs/design/concepts_brief.md` | How the plan got here |
-| `docs/reviews/` | Design review reports |
-| `docs/rule_table.md` | The exercise's rules, each citing a slide or marked inferred |
-| `probe/` | Python models behind the design's early results |
-| `prototype/` | Look and feel tests of the 3D board. They do not run as they stand |
-| `references/` | Course material, not in git. Available only on Sagar's machine |
+How far that is tested is stated plainly in [the deck](deck/hold_the_line.pptx) and in `docs/guard_rail_tests.md`. In short: the guard rail half was replicated on a new seed in a test written after looking at the data. The "not its WIP saving" half failed its test under one of the two hand off rules, so at equal output a cap holds 1% to 11% less floor work. The thresholds were set under a standing instruction and not read by the owner before the run.
 
-## Getting started
+## The three screens
 
-You need Node 22.13 or later, or 24, or 26 and up (`.nvmrc` pins 22), and Python 3 for the probes.
+| Screen | Route | What you do |
+| --- | --- | --- |
+| Play | `#/play` | Run the line by hand in the class exercise's turn order, in one of five methods: Push, CONWIP, 1 card kanban, 2 card kanban or MRP. Check round tells you the first step that broke the rules, and Rewind lets you fix it |
+| Plan | `#/decide` | Choose a release pace or a card cap against a hidden capacity error, guess the result, run it, try the other way on the same luck, then see what a 20% wrong guess costs on each lever |
+| Watch | `#/simulate` | Two lines run by themselves on the same luck. Change orders and breakdowns, take machines down, and read the live charts. Built for an instructor to project |
+
+Two unlinked routes let a reader check the model: `#/_checks` runs the correctness checks live, and `#/_experiments` reruns any named setting. Group play has server routes in `api/` but no screen in this build yet. Details are in `docs/run_instructions.md`.
+
+## How the model was checked
+
+The engine is a round by round simulation in TypeScript, `src/core/`, with each method a separate module in `src/methods/`. Every rule cites a course slide or is marked inferred in `docs/rule_table.md`. A passing test written by the same author is not treated as evidence that a rule is right, so the checks lean on things the code cannot fake:
+
+* **Limiting cases with known answers.** At capacity 1 with no randomness, CONWIP ships exactly W/6 a round under the slides' turn order and W/3 with no hand off delay. One card holds exactly 1 job and takes exactly the raw time. Zero load makes nothing and shows nothing negative.
+* **Bounds and laws.** Output never beats the best case min(W/T0, p) beyond sampling noise. Little's Law holds within 1% against measured job times on runs that settle. Jobs and cards are conserved every round.
+* **Independent references.** The engine agrees with exact Markov chains, derived separately from both models, on the course's five station line.
+* **Agreement with the Python model.** The engine matches `probe/gate_model.py` round by round, and on five cells chosen before any run. The TypeScript was built to match that model, so this shows the two agree and the record reproduces, not that either is right.
+* **Replay.** A game replayed from its action log reproduces every state hash.
+
+The round by round hand traces have not yet been checked by hand by the owner, so they are listed in the app as "not yet checked" and are not counted as evidence.
+
+The experiments are recorded tests with their thresholds fixed before the run. The first, the gate in `docs/gate_report.md`, tested whether a cap holds at most 70% of push's floor work at the same output, and it failed by its own rule. That result is reported, not hidden, and the lesson was rebuilt from what the data did show.
+
+## Run it
+
+You need Node 22.13 or later and npm. No account or environment setting is needed for solo play.
 
 ```bash
-npm install
+npm ci
 ```
 
 ```bash
-npm run dev
+npm run trial
 ```
 
-The page is a placeholder until the build starts.
-
-## Commands
+Then open http://localhost:4173. To host your own copy with group play, see `docs/deploy_your_own.md`.
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Runs the site locally |
-| `npm run typecheck` | Type checks all code, tests and config files |
-| `npm run build` | Type checks and builds the site, then compiles the two function files to `.tmp/functions` as plain ESM. `npm run test:api` compiles them again and loads the output under Node |
-| `npm run preview` | Serves the built site |
-| `npm test` | Runs core, method and oracle tests |
-| `npm run test:coverage` | The same, with the 90% branch coverage check on core and methods |
-| `npm run lint` | Runs ESLint and checks import boundaries |
-| `npm run test:e2e` | Runs browser tests, after `npx playwright install`. It reports no tests until the first ones exist |
-| `npm run test:api` | Runs server tests through a local harness, on a throwaway libSQL file in `.tmp/`, with no server, account or network. Real hosting behavior waits for the hosting spike |
-| `npm run db:apply -- file:.tmp/dev.db` | Rebuilds a local database from `db/schema.sql`, deleting the old file, since there are no migrations yet. The target must be named, and a remote one also needs `--remote` and the same schema version |
+| `npm run dev` | Runs the site with live reload |
+| `npm run build` | Type checks, builds the site into `dist/` and compiles the server functions |
+| `npm test` | Core, method, oracle, experiment and interface tests |
+| `npm run lint` | ESLint, plus the import boundaries in `.dependency-cruiser.cjs` |
+| `npm run test:e2e` | Browser tests with Playwright |
+| `npm run test:api` | Server tests on a throwaway local database file, with no network |
 
-The load test script arrives with its item in the plan, and runs by hand only.
+## Repository layout
 
-## Early results you can reproduce
+| Path | What it holds |
+| --- | --- |
+| `src/core/` | The engine: plant, random streams, rounds, metrics, replay and validation. It imports nothing outside itself |
+| `src/methods/` | Push, CONWIP, 1 card kanban, 2 card kanban and MRP, each a module that imports only types from the core |
+| `src/experiments/` | The named settings every deck number comes from, and the batch runner with 95% intervals |
+| `src/checks/` | The correctness checks the `#/_checks` screen runs, with their fixtures |
+| `src/board/`, `src/ui/` | The 3D and flat boards, and the screens |
+| `src/server/`, `src/transport/`, `api/`, `db/` | Group play: routes, polling, codes, limits and the database schema |
+| `tests/` | Unit, oracle, method contract, experiment, interface, server and browser tests |
+| `probe/` | The Python models, recorded test scripts and their results in `probe/results/` |
+| `deck/` | The slide deck, its build script, its number script and slide previews |
+| `docs/` | The design, rule table, recorded tests and their results, run instructions and reviews |
+| `prototype/`, `spike/` | Early look and feel tests. They are not part of the site |
 
-```bash
-python3 probe/slide_rules.py
-```
-
-```bash
-python3 probe/hand_off.py
-```
-
-```bash
-python3 probe/round_contract.py
-```
-
-These show that under the slide rules CONWIP's output is W/6 up to 6 cards. In 1 card at the slide's placement, Stations 1 and 3 hold output to half speed, for different reasons: the turn order, and starting before a card is freed. More cards at those stations fixes it, and so does changing the sequence as a whole. These cover capacity 1 with no randomness.
-
-## Deployment
-
-`vercel.json` turns off automatic deployment. The game is not hosted until it passes the graphics gate in `docs/goal.md`.
-
-## Settings
-
-Copy `.env.example` to `.env.local` once the server work starts. Never commit real values.
+Course material in `references/` is ignored by git and is not published. Fonts and packages and their licences are in `docs/asset_licenses.md`.
