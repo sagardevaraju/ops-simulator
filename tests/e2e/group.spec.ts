@@ -188,6 +188,15 @@ test("a class plays one round: join by code, chat, suggest, commit, reveal", asy
   for (const screen of [ada, cy]) await expect(screen.page.locator(".goal")).toHaveCount(1);
   await expect(admin.page.locator(".goal")).toHaveCount(0);
 
+  // A student who arrives after the reveal waits for it, and is never offered the decision form.
+  const late = await device(browser, 375, 812, "#/join");
+  await join(late.page, "start", classCode, "Dee");
+  await expect(late.page.locator("h1")).toHaveText(/^(The reveal is in|The plan was)/);
+  await expect(late.page.locator("#room-suggest-h")).toHaveCount(0);
+  await expect(late.page.locator(".loading-note, #room-compare-h").first()).toBeVisible();
+  expect(late.errors).toEqual([]);
+  await late.close();
+
   // Phones never scroll sideways, the words follow the house rules, and nothing threw.
   for (const screen of [ada, cy]) {
     await noSideScroll(screen.page);

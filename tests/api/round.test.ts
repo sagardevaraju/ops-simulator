@@ -280,6 +280,14 @@ describe("a shared commit", () => {
     expectRefused(await h.post("commit", body("mrp", 10, [95, 0, -1])), "invalid_request");
   });
 
+  it("refuses a proposal off the menu, so it can never block the call before it", async () => {
+    const { ada, bo } = await twoGroups();
+    await propose(ada, 1, 10);
+    expectRefused(await propose(bo, 2, 50), "invalid_request");
+    expectRefused(await propose(bo, 2, 10, [95, 1, 11]), "invalid_request");
+    expect((await commit(ada, 1, 10)).status).toBe(200);
+  });
+
   it("a second commit is refused, and so is a proposal or rewind after it", async () => {
     const { ada, bo } = await twoGroups();
     await propose(ada, 1);
@@ -334,6 +342,21 @@ describe("chat", () => {
     h.beforeNextBatch(async () => void (await chat(ada, "first")));
     expectRefused(await chat(ada, "second"), "rate_limited");
     expect((await h.db.read("SELECT text FROM chat_messages")).map((r) => r["text"])).toEqual(["first"]);
+  });
+
+  it("marks each reader's own messages, so a seat taken again never claims the last holder's words", async () => {
+    const { session, ada, bo } = await twoGroups();
+    await chat(bo, "from Bo");
+    await h.post("leave", { token: bo.playerToken });
+    const dee = await join(ada.groupCode, "Dee");
+    expect(dee.seat).toBe(bo.seat);
+    h.time.now += 1_000;
+    await chat(dee, "from Dee");
+    expect(changed(await poll(dee)).chat.map((m) => [m.seat, m.nickname, m.text, m.mine])).toEqual([[2, "Bo", "from Bo", false], [2, "Dee", "from Dee", true]]);
+    expect(changed(await poll(ada)).chat.map((m) => m.mine)).toEqual([false, false]);
+    await adminChat(session, ada.groupId, "from the instructor");
+    const admin = changed(await h.get("poll", { adminCookie: session.adminToken, query: { groupId: ada.groupId, version: 0, seq: 0, chatId: 0 } }));
+    expect(admin.chat.map((m) => m.mine)).toEqual([false, false, true]);
   });
 
   it("stores markup as plain text, exactly as typed", async () => {

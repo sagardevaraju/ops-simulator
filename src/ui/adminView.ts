@@ -64,7 +64,16 @@ export function adminViewScreen(loginToken?: string): Screen {
   let chatGroup: string | null = null;
   /** The admin link from a class just started here, shown once so it can be kept. */
   let freshLink: string | null = null;
-  let reveal: { controller: AbortController; data: Revealed | null; run: RevealRun | null; failed: string | null } | null = null;
+  /** The comparison for one attempt, so a later reveal or a new class never shows an old one. */
+  let reveal: { attempt: number; controller: AbortController; data: Revealed | null; run: RevealRun | null; failed: string | null } | null = null;
+  const dropReveal = () => {
+    reveal?.controller.abort();
+    reveal = null;
+  };
+  const setReveal = (data: Revealed) => {
+    dropReveal();
+    reveal = { attempt: data.attempt, controller: new AbortController(), data, run: null, failed: null };
+  };
 
   const message = h("p", { class: "notice", role: "status", hidden: true });
   const say = (text: string) => {
@@ -231,7 +240,11 @@ export function adminViewScreen(loginToken?: string): Screen {
 
   function groupRow(g: GroupSummary): HTMLElement {
     const chatButton = h("button", { class: "btn btn-sm", type: "button", "aria-pressed": String(chatGroup === g.groupId) }, chatGroup === g.groupId ? "Close chat" : "Chat");
-    chatButton.addEventListener("click", () => (chatGroup === g.groupId ? closeChat() : openChat(g)));
+    chatButton.addEventListener("click", () => {
+      if (chatGroup !== g.groupId) return openChat(g);
+      closeChat();
+      paint(false);
+    });
     return h(
       "tr",
       {},
@@ -249,100 +262,123 @@ export function adminViewScreen(loginToken?: string): Screen {
     );
   }
 
-  function paint(first: boolean): void {
-    const o = overview;
-    if (!o) return;
-    const committed = o.groups.filter((g) => g.committed).length;
-    const phaseWords = o.phase === "decision" ? "Groups are deciding" : o.phase === "revealed" ? "Revealed" : o.phase === "ended" ? "Ended" : "Hand play";
-    const joinUrl = `${location.origin}${location.pathname}#/join`;
+  // The overview's frame is built once. Each part redraws only when what it shows changed, so a
+  // summary every 5 seconds never takes focus from the chat box, closes the link, or disarms a
+  // button waiting for its second press. Ages tick in place.
+  const headHost = h("header", { class: "stack-tight admin-head" });
+  const codeHost = h("section", { class: "plate stack-tight admin-code-plate", "aria-label": "Class code" });
+  const versionHost = h("div", {});
+  const controlsHost = h("div", { class: "btn-group admin-controls" });
+  const linkHost = h("div", { class: "admin-private" });
+  const groupsHost = h("section", { class: "stack-tight", "aria-labelledby": "admin-groups-h" });
+  const frame = h("div", { class: "stack admin-body" }, headHost, codeHost, message, versionHost, controlsHost, linkHost, groupsHost);
+  const drawn = { code: "", controls: "", link: "", groups: "" };
+
+  function controls(o: AdminOverview): Node[] {
+    if (o.phase === "ended") return [h("button", { class: "btn btn-primary", type: "button", onclick: () => void startForm() }, "Start another class")];
     const projectorButton = h("button", { class: "btn", type: "button", "aria-pressed": String(projector) }, projector ? "Leave projector mode" : "Projector mode");
     projectorButton.addEventListener("click", () => {
       projector = !projector;
       root.classList.toggle("is-projector", projector);
       paint(false);
+      controlsHost.querySelector<HTMLElement>('[aria-pressed]')?.focus();
     });
-    const controls =
-      o.phase === "ended"
-        ? [h("button", { class: "btn btn-primary", type: "button", onclick: () => void startForm() }, "Start another class")]
-        : [
-            o.phase === "decision"
-              ? confirmButton("Reveal every group's call", "Press again to reveal now", "btn btn-primary", async () => {
-                  const result = await transport.reveal();
-                  if (!result.ok) say(roomError(result.code));
-                  else reveal = { controller: new AbortController(), data: result.value, run: null, failed: null };
-                  await refresh(true);
-                })
-              : null,
-            projectorButton,
-            h(
-              "span",
-              { class: "admin-private btn-group" },
-              h("button", { class: "btn", type: "button", onclick: () => void manage({ kind: "lockJoins", locked: !o.joinsLocked }, o.joinsLocked ? "Joining is open again." : "Joining is locked. Players already in keep playing.") }, o.joinsLocked ? "Open joining" : "Lock joining"),
-              confirmButton("New class code", "Press again for a new code", "btn", () => manage({ kind: "newClassCode" }, "The old class code no longer works. Groups already in are not affected.")),
-              confirmButton("End session", "Press again to end it", "btn btn-danger", () => manage({ kind: "endSession" }, "The session has ended. Names and chat were deleted.")),
-            ),
-          ];
-    const versionMatch = sameVersions(o.versions, CURRENT_VERSIONS);
-    host.replaceChildren(
+    return [
+      o.phase === "decision"
+        ? confirmButton("Reveal every group's call", "Press again to reveal now", "btn btn-primary", async () => {
+            const result = await transport.reveal();
+            if (!result.ok) say(roomError(result.code));
+            else setReveal(result.value);
+            await refresh(true);
+          })
+        : null,
+      projectorButton,
       h(
-        "div",
-        { class: "stack admin-body" },
-        h(
-          "header",
-          { class: "stack-tight admin-head" },
-          h("p", { class: "step-kicker" }, `${phaseWords}. ${o.groups.length} ${o.groups.length === 1 ? "group" : "groups"} in, ${committed} committed.`),
-          h("h1", { tabindex: "-1", class: "step-title" }, "Your class"),
-        ),
-        h(
-          "section",
-          { class: "plate stack-tight admin-code-plate", "aria-label": "Class code" },
-          h("p", { class: "field-label" }, "Class code"),
-          h("p", { class: "admin-code" }, o.classCode),
-          h("p", { class: "admin-join" }, "Students open ", h("strong", {}, joinUrl), " and enter this code."),
-          o.joinsLocked ? h("p", { class: "small climbing" }, "Joining is locked right now.") : null,
-        ),
-        message,
-        versionMatch ? null : h("p", { class: "notice", role: "alert" }, "This page is a different app version from the class session, so its numbers could differ from your students'. Reload the page. If that doesn't help, start a new class."),
-        h("div", { class: "btn-group admin-controls" }, controls),
-        freshLink && !projector
+        "span",
+        { class: "admin-private btn-group" },
+        h("button", { class: "btn", type: "button", onclick: () => void manage({ kind: "lockJoins", locked: !o.joinsLocked }, o.joinsLocked ? "Joining is open again." : "Joining is locked. Players already in keep playing.") }, o.joinsLocked ? "Open joining" : "Lock joining"),
+        confirmButton("New class code", "Press again for a new code", "btn", () => manage({ kind: "newClassCode" }, "The old class code no longer works. Groups already in are not affected.")),
+        confirmButton("End session", "Press again to end it", "btn btn-danger", () => manage({ kind: "endSession" }, "The session has ended. Names and chat were deleted.")),
+      ),
+    ].filter((n): n is HTMLElement => n !== null);
+  }
+
+  function groupsTable(o: AdminOverview): Node[] {
+    return [
+      h("h2", { id: "admin-groups-h" }, "Groups"),
+      o.groups.length === 0
+        ? h("p", { class: "muted" }, "No groups yet. They appear here as students join.")
+        : h(
+            "div",
+            { class: "table-scroll" },
+            h(
+              "table",
+              { class: "results admin-table" },
+              h("caption", { class: "visually-hidden" }, "Each group, who is in it, whether it has committed, and how long since it last did something"),
+              h(
+                "thead",
+                {},
+                h("tr", {}, h("th", { scope: "col" }, "Group"), h("th", { scope: "col" }, "Who's in"), h("th", { scope: "col" }, "Call"), h("th", { scope: "col", class: "num" }, "Last active"), h("th", { scope: "col" }, "In step"), h("th", { scope: "col", class: "admin-private" }, h("span", { class: "visually-hidden" }, "Actions"))),
+              ),
+              h("tbody", {}, o.groups.map(groupRow)),
+            ),
+          ),
+      h("p", { class: "small muted admin-private" }, `In step turns to Out of step when a member's screen reports it no longer matches the group's shared log.${o.phase === "decision" ? " No group's call is shown here until you reveal." : ""}`),
+    ];
+  }
+
+  function paint(first: boolean): void {
+    const o = overview;
+    if (!o) return;
+    if (!host.contains(frame)) {
+      for (const key of Object.keys(drawn) as (keyof typeof drawn)[]) drawn[key] = "";
+      frame.append(chatHost, revealHost);
+      host.replaceChildren(frame);
+    }
+    const committed = o.groups.filter((g) => g.committed).length;
+    const phaseWords = o.phase === "decision" ? "Groups are deciding" : o.phase === "revealed" ? "Revealed" : o.phase === "ended" ? "Ended" : "Hand play";
+    const kicker = `${phaseWords}. ${o.groups.length} ${o.groups.length === 1 ? "group" : "groups"} in, ${committed} committed.`;
+    if (!headHost.firstChild) headHost.append(h("p", { class: "step-kicker" }), h("h1", { tabindex: "-1", class: "step-title" }, "Your class"));
+    headHost.firstElementChild!.textContent = kicker;
+
+    const redraw = (part: keyof typeof drawn, key: string, run: () => void) => {
+      if (drawn[part] === key) return;
+      drawn[part] = key;
+      run();
+    };
+    redraw("code", `${o.classCode}|${String(o.joinsLocked)}`, () =>
+      codeHost.replaceChildren(
+        h("p", { class: "field-label" }, "Class code"),
+        h("p", { class: "admin-code" }, o.classCode),
+        h("p", { class: "admin-join" }, "Students open ", h("strong", {}, `${location.origin}${location.pathname}#/join`), " and enter this code."),
+        o.joinsLocked ? h("p", { class: "small climbing" }, "Joining is locked right now.") : "",
+      ),
+    );
+    versionHost.replaceChildren(
+      sameVersions(o.versions, CURRENT_VERSIONS)
+        ? ""
+        : h("p", { class: "notice", role: "alert" }, "This page is a different app version from the class session, so its numbers could differ from your students'. Reload the page. If that doesn't help, start a new class."),
+    );
+    redraw("controls", `${o.phase}|${String(o.joinsLocked)}|${String(projector)}`, () => controlsHost.replaceChildren(...controls(o)));
+    redraw("link", freshLink ?? "", () =>
+      linkHost.replaceChildren(
+        freshLink
           ? h(
               "details",
-              { class: "admin-private admin-link" },
+              { class: "admin-link" },
               h("summary", {}, "Open this class on another device"),
               h("p", { class: "small" }, "Keep this link private. Anyone with it can run your class."),
               h("input", { type: "text", readonly: true, value: freshLink, "aria-label": "Admin link", onclick: (e: Event) => (e.target as HTMLInputElement).select() }),
             )
-          : null,
-        h(
-          "section",
-          { class: "stack-tight", "aria-labelledby": "admin-groups-h" },
-          h("h2", { id: "admin-groups-h" }, "Groups"),
-          o.groups.length === 0
-            ? h("p", { class: "muted" }, "No groups yet. They appear here as students join.")
-            : h(
-                "div",
-                { class: "table-scroll" },
-                h(
-                  "table",
-                  { class: "results admin-table" },
-                  h("caption", { class: "visually-hidden" }, "Each group, who is in it, whether it has committed, and how long since it last did something"),
-                  h(
-                    "thead",
-                    {},
-                    h("tr", {}, h("th", { scope: "col" }, "Group"), h("th", { scope: "col" }, "Who's in"), h("th", { scope: "col" }, "Call"), h("th", { scope: "col", class: "num" }, "Last active"), h("th", { scope: "col" }, "In step"), h("th", { scope: "col", class: "admin-private" }, h("span", { class: "visually-hidden" }, "Actions"))),
-                  ),
-                  h("tbody", {}, o.groups.map(groupRow)),
-                ),
-              ),
-          h("p", { class: "small muted admin-private" }, `In step turns to Out of step when a member's screen reports it no longer matches the group's shared log.${o.phase === "decision" ? " No group's call is shown here until you reveal." : ""}`),
-        ),
-        chatHost,
-        revealHost,
+          : "",
       ),
     );
+    const rows = o.groups.map((g) => [g.groupId, g.number, g.members.join(","), g.committed, g.flagged]);
+    redraw("groups", JSON.stringify([rows, o.phase, chatGroup]), () => groupsHost.replaceChildren(...groupsTable(o)));
+    ages();
     if (chatGroup && !o.groups.some((g) => g.groupId === chatGroup)) closeChat();
     paintReveal();
-    if (first) host.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+    if (first) headHost.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }
 
   // ---------- A group's chat ----------
@@ -388,10 +424,14 @@ export function adminViewScreen(loginToken?: string): Screen {
 
   function paintReveal(): void {
     const o = overview;
-    if (!o || o.phase !== "revealed") return void revealHost.replaceChildren();
+    if (!o || o.phase !== "revealed") {
+      dropReveal();
+      return void revealHost.replaceChildren();
+    }
+    if (reveal && reveal.attempt !== o.revealedAttempt) dropReveal();
     if (!reveal) {
       // After a reload: the reveal route answers again with the same decisions and seed.
-      reveal = { controller: new AbortController(), data: null, run: null, failed: null };
+      reveal = { attempt: o.revealedAttempt ?? o.attempt, controller: new AbortController(), data: null, run: null, failed: null };
       const mine = reveal;
       void transport.reveal().then((result) => {
         if (leaving || reveal !== mine) return;
@@ -403,7 +443,7 @@ export function adminViewScreen(loginToken?: string): Screen {
     const r = reveal;
     if (r.failed !== null) {
       return void revealHost.replaceChildren(
-        h("div", { class: "failure", role: "alert" }, h("h3", {}, "The comparison stopped before it finished"), h("p", {}, "Run it again, and if it keeps happening, reload the page."), h("div", { class: "btn-group" }, h("button", { class: "btn btn-primary", type: "button", onclick: () => ((reveal = null), paintReveal()) }, "Run it again")), h("details", {}, h("summary", {}, "What the browser reported"), h("pre", {}, r.failed))),
+        h("div", { class: "failure", role: "alert" }, h("h3", {}, "The comparison stopped before it finished"), h("p", {}, "Run it again, and if it keeps happening, reload the page."), h("div", { class: "btn-group" }, h("button", { class: "btn btn-primary", type: "button", onclick: () => (dropReveal(), paintReveal()) }, "Run it again")), h("details", {}, h("summary", {}, "What the browser reported"), h("pre", {}, r.failed))),
       );
     }
     if (r.data && !r.run && !r.controller.signal.aborted && !revealHost.querySelector("progress")) {
@@ -440,6 +480,7 @@ export function adminViewScreen(loginToken?: string): Screen {
     window.clearTimeout(timer);
     timer = 0;
     closeChat();
+    dropReveal();
   }
 
   void open();
@@ -452,7 +493,6 @@ export function adminViewScreen(loginToken?: string): Screen {
     destroy() {
       leaving = true;
       stopLoops();
-      reveal?.controller.abort();
     },
   };
 }

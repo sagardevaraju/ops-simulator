@@ -19,7 +19,8 @@ function readSince(url: URL): Since {
 
 /** Exported so the test can show these statements use their indexes. */
 export const ACTIONS_SQL = "SELECT seq, action_id, payload, hash, summary, flagged FROM actions WHERE group_id = ? AND seq > ? ORDER BY seq LIMIT ?";
-export const CHAT_SQL = `SELECT c.id, c.text, c.created_at, m.seat, m.nickname
+/** The first argument is the asker's member id, or null for the admin, whose own messages have no member. */
+export const CHAT_SQL = `SELECT c.id, c.text, c.created_at, m.seat, m.nickname, c.member_id IS ? AS mine
   FROM chat_messages c LEFT JOIN members m ON m.id = c.member_id
   WHERE c.group_id = ? AND c.id > ? ORDER BY c.id LIMIT ?`;
 export const MEMBERS_SQL = "SELECT seat, nickname, stations FROM members WHERE group_id = ? AND left_at IS NULL ORDER BY seat";
@@ -47,6 +48,7 @@ function toChat(row: Row): ChatMessage {
     nickname: row["nickname"] === null ? "" : String(row["nickname"]),
     text: String(row["text"]),
     createdAt: Number(row["created_at"]),
+    mine: Number(row["mine"]) === 1,
   };
 }
 
@@ -74,6 +76,8 @@ type Viewed = {
   created_at: number;
   version: number;
   last_seq: number;
+  /** The asker's member row, or null for the admin. */
+  member_id: string | null;
 };
 
 async function fullUpdate(db: Db, viewed: Viewed, since: Since): Promise<PollUpdate> {
@@ -81,7 +85,7 @@ async function fullUpdate(db: Db, viewed: Viewed, since: Since): Promise<PollUpd
   const stmts: Stmt[] = [
     // One row past the page says whether more wait.
     { sql: ACTIONS_SQL, args: [since.groupId, since.seq, POLL_PAGE_ACTIONS + 1] },
-    { sql: CHAT_SQL, args: [since.groupId, since.chatId, POLL_PAGE_CHAT + 1] },
+    { sql: CHAT_SQL, args: [viewed.member_id, since.groupId, since.chatId, POLL_PAGE_CHAT + 1] },
     { sql: MEMBERS_SQL, args: [since.groupId] },
   ];
   if (reveal !== null) {
@@ -119,7 +123,7 @@ export async function poll(request: Request, deps: Deps): Promise<Response> {
   if (cookie) {
     const admin = await findAdmin(deps.db, cookie, since.groupId);
     const usable = admin && !isExpired(admin, now) && admin.group_id !== null;
-    if (usable) viewed = { ...admin, version: Number(admin.version), last_seq: Number(admin.last_seq) };
+    if (usable) viewed = { ...admin, version: Number(admin.version), last_seq: Number(admin.last_seq), member_id: null };
     else if (!bearerToken(request)) {
       if (!admin) throw new Refusal("invalid_admin_token");
       if (isExpired(admin, now)) throw new Refusal("token_expired");

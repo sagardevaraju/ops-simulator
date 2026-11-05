@@ -242,7 +242,7 @@ describe.each([
 
   it("checks the phase and the commit", async () => {
     const { session, ada, adaJoined } = await start();
-    const propose = { kind: "propose", method: "conwip", value: 4, prediction: [1] };
+    const propose = { kind: "propose", method: "conwip", value: 4, prediction: [90, 0, -1] };
     expect(await ada.sendAction(action(1, propose))).toEqual(refused("not_in_this_phase"));
     await world.setPhase(session.sessionId, "decision");
     expect(await ada.sendAction(action(1))).toEqual(refused("not_in_this_phase"));
@@ -498,6 +498,14 @@ describe.each([
     }
   });
 
+  it("after leaving, the class code starts a new group, even once the seat was reloaded by its group code", async () => {
+    const { session, ada, adaJoined } = await start();
+    expect(value(await ada.join(adaJoined.groupCode, "Ada")).seat).toBe(1);
+    value(await ada.leave());
+    const again = value(await ada.join(session.classCode, "Ada"));
+    expect(again.groupId).not.toBe(adaJoined.groupId);
+  });
+
   it("status, chat and commit answer the same on both", async () => {
     const { session, ada, adaJoined } = await start();
     expect(value(await world.client().status())).toEqual({ roomsOn: true });
@@ -707,7 +715,7 @@ describe("the poll loop", () => {
 
   it("asks only for what is new", async () => {
     const action1 = { seq: 4 } as Action;
-    const chat1 = { id: 8, seat: 1, nickname: "A", text: "x", createdAt: 0 };
+    const chat1 = { id: 8, seat: 1, nickname: "A", text: "x", createdAt: 0, mine: false };
     const answers: Result<PollUpdate>[] = [
       { ok: true, value: { changed: true, version: 6, more: false, actions: [action1], chat: [chat1], phase: "guided", attempt: 1, members: [], revealed: null } },
       unchanged,

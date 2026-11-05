@@ -50,7 +50,8 @@ export type JoinRequest = {
   heldToken?: string;
 };
 
-export type ChatMessage = { id: number; seat: number | null; nickname: string; text: string; createdAt: number };
+/** mine is true for the asker's own messages, so a seat freed and taken again never claims the last holder's words. seat is null for the admin's. */
+export type ChatMessage = { id: number; seat: number | null; nickname: string; text: string; createdAt: number; mine: boolean };
 export type GroupDecision = { groupNumber: number; method: string; value: number; prediction: number[] };
 /** Only this attempt's seed. */
 export type Revealed = { attempt: number; attemptSeed: number; decisions: GroupDecision[] };

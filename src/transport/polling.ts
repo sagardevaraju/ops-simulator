@@ -34,11 +34,13 @@ export function withCodeToken(held: HeldTokens, code: string, token: string): He
   return { seat: held.seat, byCode: Object.fromEntries([...entries, [code, token]]) };
 }
 
-/** After a leave: no seat, and that code's token is forgotten so a later join starts fresh. */
+/**
+ * After a leave or a removal: no seat, and every code holding that seat's token forgets it, so a
+ * later join starts fresh. A seat taken by class code and reloaded by group code sits under both.
+ */
 export function withoutSeat(held: HeldTokens): HeldTokens {
-  const byCode = { ...held.byCode };
-  if (held.seat) delete byCode[held.seat.code];
-  return { seat: null, byCode };
+  const token = held.seat?.token;
+  return { seat: null, byCode: Object.fromEntries(Object.entries(held.byCode).filter(([, t]) => t !== token)) };
 }
 
 /** "Player tokens last as long as the session, kept in the browser's local storage." Every tab shares it. */
@@ -151,6 +153,11 @@ export class PollingTransport implements Transport {
     const joined: Partial<JoinResponse> = { ...result.value };
     delete joined.playerToken;
     return { ok: true, value: joined as Joined };
+  }
+
+  /** Lets go of a seat the server no longer honours, such as one the admin removed, so the next join starts fresh. */
+  forgetSeat(): void {
+    this.tokens.set(withoutSeat(this.tokens.get()));
   }
 
   async leave(): Promise<Result<void>> {

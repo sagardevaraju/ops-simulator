@@ -38,7 +38,7 @@ const MAX_SESSIONS = 2;
 type FakeMember = { token: string; seat: number; nickname: string; stations: number[]; left: boolean; lastChatAt?: number };
 type FakeGroup = {
   id: string; code: string; number: number; sessionId: string; version: number; flagged: number;
-  locked: boolean; actions: Action[]; chat: ChatMessage[]; members: FakeMember[]; committed: Set<number>;
+  locked: boolean; actions: Action[]; chat: (ChatMessage & { author: string })[]; members: FakeMember[]; committed: Set<number>;
 };
 type FakeSession = {
   id: string; classCode: string; scenario: Scenario; seeds: Record<string, number>; phase: Phase; attempt: number;
@@ -412,6 +412,7 @@ class LocalFakeClient implements Transport {
       if (action.kind === "rewind" && committed) return refuse("rewind_after_commit");
       if (!phaseAllows(action.kind, session.phase)) return refuse("not_in_this_phase");
       if (action.kind === "propose" && committed) return refuse("already_committed");
+      if (action.kind === "propose" && !(isRoundChoice(action.method, action.value) && isRoundPrediction(action.method, action.value, action.prediction))) return refuse("invalid_request");
       if (action.seq > MAX_ACTIONS_PER_GROUP) return refuse("action_limit_reached");
       if (action.seq !== group.actions.length + 1) return refuse("sequence_conflict");
       if (!this.world.roomsOn) return refuse("rooms_off");
@@ -430,11 +431,11 @@ class LocalFakeClient implements Transport {
       if (!since) return refuse("invalid_request");
       const found = this.me();
       if (!found.ok) return found;
-      const { group, session } = found.value;
+      const { member, group, session } = found.value;
       if (group.id !== since.groupId) return refuse("wrong_group");
       if (group.version === since.version && since.seq >= group.actions.length) return yes({ changed: false });
       const actions = group.actions.filter((a) => a.seq > since.seq);
-      const chat = group.chat.filter((c) => c.id > since.chatId);
+      const chat = group.chat.filter((c) => c.id > since.chatId).map(({ author, ...c }): ChatMessage => ({ ...c, mine: author === member.token }));
       const more = actions.length > POLL_PAGE_ACTIONS || chat.length > POLL_PAGE_CHAT;
       const reveal = session.revealedAttempt;
       return yes({
@@ -479,7 +480,7 @@ class LocalFakeClient implements Transport {
       if (!this.world.roomsOn) return refuse("rooms_off");
       if (member.lastChatAt !== undefined && now - member.lastChatAt < CHAT_INTERVAL_MS) return { ok: false, code: "rate_limited", retryAfterMs: CHAT_INTERVAL_MS };
       const id = this.world.nextChatId++;
-      group.chat.push({ id, seat: member.seat, nickname: member.nickname, text, createdAt: now });
+      group.chat.push({ id, seat: member.seat, nickname: member.nickname, text, createdAt: now, mine: false, author: member.token });
       member.lastChatAt = now;
       group.version++;
       session.lastActivityAt = now;

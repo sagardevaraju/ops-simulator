@@ -9,7 +9,7 @@
  * Only this screen and the admin's call the server. The poll carries the log, chat and phase.
  */
 import type { Action } from "../core/types";
-import { createPollLoop, type PollLoop } from "../transport/polling";
+import { createPollLoop, POLL_IDLE_LIMIT_MS, type PollLoop } from "../transport/polling";
 import { isCodeFormat, normalizeCode, type ChatMessage, type Joined, type PollMember, type PollUpdate, type Revealed } from "../transport/transport";
 import { chatPanel, type ChatPanel } from "./chat";
 import { goalBox, leverPicker, resultLines, type LeverDraft } from "./decisionParts";
@@ -60,7 +60,12 @@ export function liveRoundScreen(): Screen {
   let room: Room | null = null;
   let loop: PollLoop | null = null;
   let chat: ChatPanel | null = null;
-  let reveal: { controller: AbortController; run: RevealRun | null; failed: string | null } | null = null;
+  /** The comparison for one attempt and seed, so a later reveal or another group never shows a stale one. */
+  let reveal: { key: string; controller: AbortController; run: RevealRun | null; failed: string | null } | null = null;
+  const dropReveal = () => {
+    reveal?.controller.abort();
+    reveal = null;
+  };
   let leaving = false;
   const draft: LeverDraft = { kind: "pace", pct: 100, cards: 10 };
   const guess: Guess = { shipped: "", settles: "", floor: "" };
@@ -134,6 +139,7 @@ export function liveRoundScreen(): Screen {
         submit.disabled = true;
         error.textContent = "";
         const kind = await transport.lookup(entered);
+        if (leaving) return;
         if (!kind.ok) {
           submit.disabled = false;
           error.textContent = roomError(kind.code);
@@ -155,6 +161,7 @@ export function liveRoundScreen(): Screen {
           return;
         }
         const joined = await transport.join(entered, nickname);
+        if (leaving) return;
         submit.disabled = false;
         if (!joined.ok) {
           error.textContent = roomError(joined.code);
@@ -192,6 +199,7 @@ export function liveRoundScreen(): Screen {
   const head = h("div", { class: "room-head" });
   const status = h("p", { class: "notice room-status", role: "status", hidden: true });
   const offline = h("p", { class: "notice", role: "status", hidden: true }, "The class server can't be reached. We'll keep trying, and nothing on this screen is lost.");
+  const paused = h("p", { class: "notice", role: "status", hidden: true }, "Updates are paused, since nobody has touched this screen for 10 minutes. Tap anywhere to catch up.");
   const groupCard = h("div", { class: "room-group" });
   const main = h("div", { class: "room-main stack" });
   const tableHost = h("div", { class: "room-table-host" });
@@ -207,9 +215,29 @@ export function liveRoundScreen(): Screen {
 
   /** Asks the server now, by restarting the loop, which polls at once. */
   const pollNow = () => {
+    lastInput = Date.now();
     loop?.stop();
     loop?.start();
   };
+
+  // The poll loop rests after 10 minutes with no input, as "Polling and free limits" asks. A group
+  // waiting for the reveal may sit that long, so the screen says it has paused, and any touch, key
+  // or return to the tab wakes it.
+  let lastInput = Date.now();
+  const onInput = () => {
+    lastInput = Date.now();
+    paused.hidden = true;
+    loop?.noteInput();
+  };
+  const onVisible = () => {
+    if (!document.hidden) onInput();
+  };
+  root.addEventListener("pointerdown", onInput);
+  root.addEventListener("keydown", onInput);
+  document.addEventListener("visibilitychange", onVisible);
+  const idleCheck = window.setInterval(() => {
+    if (loop && Date.now() - lastInput >= POLL_IDLE_LIMIT_MS) paused.hidden = false;
+  }, 15_000);
 
   function enter(joined: Joined, nickname: string): void {
     room = { joined, nickname, actions: new Map(), members: [], phase: joined.phase, attempt: joined.attempt, revealed: null, loaded: false, agreed: false };
@@ -217,11 +245,16 @@ export function liveRoundScreen(): Screen {
       heading: "Group chat",
       notice: "Only your group and your instructor can read this chat.",
       send: (text) => transport.sendChat(text),
-      author: (m: ChatMessage) => (m.seat === null ? "Instructor" : m.seat === room?.joined.seat ? "You" : m.nickname || "A teammate"),
+      author: (m: ChatMessage) => (m.mine ? "You" : m.seat === null ? "Instructor" : m.nickname || "A teammate"),
       sent: pollNow,
     });
     aside.replaceChildren(chat.root);
-    host.replaceChildren(head, offline, status, h("div", { class: "room-layout" }, h("div", { class: "room-col stack" }, groupCard, main), aside));
+    status.hidden = true;
+    offline.hidden = true;
+    paused.hidden = true;
+    lastInput = Date.now();
+    dropReveal();
+    host.replaceChildren(head, offline, paused, status, h("div", { class: "room-layout" }, h("div", { class: "room-col stack" }, groupCard, main), aside));
     paint();
     focusHeading();
     loop = createPollLoop({
@@ -241,6 +274,7 @@ export function liveRoundScreen(): Screen {
     if (!room) return;
     const before = roundOf([...room.actions.values()], room.attempt);
     const phaseBefore = room.phase;
+    const revealedBefore = room.revealed ? `${room.revealed.attempt}|${room.revealed.attemptSeed}` : null;
     const aloneBefore = room.members.length <= 1;
     for (const a of u.actions) room.actions.set(a.seq, a);
     room.members = u.members;
@@ -257,7 +291,8 @@ export function liveRoundScreen(): Screen {
     room.loaded = true;
     paintGroup();
     // A teammate arriving or leaving changes the words for a group of one, so that redraws too.
-    if (phaseBefore !== room.phase || Boolean(after.commit) !== Boolean(before.commit) || aloneBefore !== room.members.length <= 1) return paint();
+    const revealedNow = room.revealed ? `${room.revealed.attempt}|${room.revealed.attemptSeed}` : null;
+    if (phaseBefore !== room.phase || revealedBefore !== revealedNow || Boolean(after.commit) !== Boolean(before.commit) || aloneBefore !== room.members.length <= 1) return paint();
     // A new suggestion redraws only the table, so nobody typing a guess loses their place.
     if (after.latest?.seq !== before.latest?.seq) {
       room.agreed = false;
@@ -275,8 +310,10 @@ export function liveRoundScreen(): Screen {
       return;
     }
     saveRoom(null);
+    // The server no longer honours this seat, so the next join must not send its token again.
+    transport.forgetSeat();
     room = null;
-    reveal?.controller.abort();
+    dropReveal();
     joinForm(`${roomError(reason as Parameters<typeof roomError>[0])} You can join again below.`);
   }
 
@@ -302,7 +339,7 @@ export function liveRoundScreen(): Screen {
         loop?.stop();
         loop = null;
         room = null;
-        reveal?.controller.abort();
+        dropReveal();
         saveRoom(null);
         joinForm();
       })();
@@ -461,8 +498,10 @@ export function liveRoundScreen(): Screen {
 
   function revealView(revealed: Revealed): Node[] {
     const r = room!;
+    const key = `${revealed.attempt}|${revealed.attemptSeed}`;
+    if (reveal && reveal.key !== key) dropReveal();
     if (!reveal) {
-      reveal = { controller: new AbortController(), run: null, failed: null };
+      reveal = { key, controller: new AbortController(), run: null, failed: null };
       const mine = reveal;
       void runReveal(revealed, {
         signal: mine.controller.signal,
@@ -493,7 +532,7 @@ export function liveRoundScreen(): Screen {
           { class: "failure", role: "alert" },
           h("h3", {}, "The comparison stopped before it finished"),
           h("p", {}, "Nothing is lost. Run it again, and if it keeps happening, reload the page."),
-          h("div", { class: "btn-group" }, h("button", { class: "btn btn-primary", type: "button", onclick: () => ((reveal = null), paint()) }, "Run it again")),
+          h("div", { class: "btn-group" }, h("button", { class: "btn btn-primary", type: "button", onclick: () => (dropReveal(), paint()) }, "Run it again")),
           h("details", {}, h("summary", {}, "What the browser reported"), h("pre", {}, reveal.failed)),
         ),
       ];
@@ -554,13 +593,17 @@ export function liveRoundScreen(): Screen {
     } else if (r.phase === "revealed" && r.revealed) {
       body = revealView(r.revealed);
       title = reveal?.run ? planHeadline(reveal.run.plan).big : "The reveal is in";
+    } else if (r.phase === "revealed") {
+      // Joined or reloaded after the reveal: the first poll brings it, so no form shows meanwhile.
+      title = "The reveal is in";
+      body = [h("div", { class: "loading-note", role: "status" }, gear(), h("span", {}, "Fetching every group's call."))];
     } else if (r.phase === "guided") {
       title = "Your group is in";
       body = [h("p", { class: "lede" }, "Your instructor will open the decision soon. Say hello in the chat while you wait."), briefPlate()];
     } else if (round.commit) {
       const committed = round.latest;
       title = "Your group has committed";
-      kicker = `Group ${r.joined.groupNumber}, committed by ${who(round.commit.seat)}`;
+      kicker = `Group ${r.joined.groupNumber}, committed by ${isMe(round.commit.seat) ? "you" : nameOf(round.commit.seat)}`;
       body = [
         h("section", { class: "plate stack-tight" }, h("p", { class: "room-proposal" }, h("strong", {}, committed ? leverWords(committed.lever) : "Your call"), " is locked in."), committed ? h("p", { class: "small muted" }, guessWords(committed.prediction)) : null),
         h("p", { class: "lede" }, "Waiting for your instructor to reveal every group's call. Until then no other group can see yours, and you can't see theirs."),
@@ -585,7 +628,11 @@ export function liveRoundScreen(): Screen {
     destroy() {
       leaving = true;
       loop?.stop();
-      reveal?.controller.abort();
+      dropReveal();
+      window.clearInterval(idleCheck);
+      root.removeEventListener("pointerdown", onInput);
+      root.removeEventListener("keydown", onInput);
+      document.removeEventListener("visibilitychange", onVisible);
     },
   };
 }
