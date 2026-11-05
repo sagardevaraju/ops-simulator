@@ -320,7 +320,8 @@ test("a class plays the line by hand together, then makes its call", async ({ br
 
   // Check round works from the shared log: it finds Station 2 still to do.
   await ada.page.locator('[data-tool="check"]').click();
-  await expect(ada.page.locator("[data-coach]")).toContainText("Check round");
+  await expect(ada.page.locator("[data-coach]")).toContainText("Still to do");
+  await expect(ada.page.locator("[data-coach]")).toContainText("Station 2 still has work to do. Nothing is wrong yet.");
 
   // The instructor sees each group's hand play, and posts to its chat under their name.
   await expect(admin.page.locator(".admin-table tbody tr").first()).toContainText("Round 3 of 8, 3 shipped", { timeout: 15_000 });

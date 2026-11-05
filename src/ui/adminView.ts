@@ -40,21 +40,30 @@ export function roundScenario(mode: ModeId = "conwip"): Scenario {
 }
 
 /**
- * The hand play this browser last started a class with. The overview never names a method, so no
- * group's call can leak through it, and another device simply shows rounds without the total.
+ * The hand play each class this browser started runs, by class code. The overview never names a
+ * method, so no group's call can leak through it, and another device simply shows rounds without
+ * the total. Only the last few classes are kept.
  */
 const MODE_KEY = "ops.adminHandPlay";
-function savedMode(): ModeId | null {
+const MODES_KEPT = 6;
+function savedModes(): Record<string, ModeId> {
   try {
-    const raw = localStorage.getItem(MODE_KEY);
-    return MODE_IDS.find((m) => m === raw) ?? null;
+    const raw = JSON.parse(localStorage.getItem(MODE_KEY) ?? "{}") as unknown;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+    return Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, ModeId] => MODE_IDS.some((m) => m === entry[1])));
   } catch {
-    return null;
+    return {};
   }
 }
-function saveMode(mode: ModeId): void {
+function savedMode(classCode: string): ModeId | null {
+  return savedModes()[classCode] ?? null;
+}
+function saveMode(classCode: string, mode: ModeId | null, was?: string): void {
+  const modes = savedModes();
+  if (was !== undefined) delete modes[was];
+  if (mode) modes[classCode] = mode;
   try {
-    localStorage.setItem(MODE_KEY, mode);
+    localStorage.setItem(MODE_KEY, JSON.stringify(Object.fromEntries(Object.entries(modes).slice(-MODES_KEPT))));
   } catch {
     // Without storage the overview shows rounds without the total, which is all that is lost.
   }
@@ -191,7 +200,7 @@ export function adminViewScreen(loginToken?: string): Screen {
         error.textContent = "";
         const method = (form.querySelector<HTMLInputElement>('input[name="admin-method"]:checked')?.value ?? "conwip") as ModeId;
         const made = await transport.createSession(code.value, { settings: roundScenario(method) }, name.value.trim());
-        if (made.ok) saveMode(method);
+        if (made.ok) saveMode(made.value.classCode, method);
         if (!made.ok) {
           start.disabled = false;
           error.textContent = roomError(made.code);
@@ -273,15 +282,20 @@ export function adminViewScreen(loginToken?: string): Screen {
   }
 
   async function manage(command: Parameters<typeof transport.adminManage>[0], done: string): Promise<void> {
+    const before = overview?.classCode;
     const result = await transport.adminManage(command);
+    // A new class code keeps the hand play this browser knows the class by.
+    if (result.ok && result.value.classCode && before) saveMode(result.value.classCode, savedMode(before), before);
     if (result.ok) say(done);
+    // A move on whose reply was lost is refused when pressed again, though it already worked.
+    else if (command.kind === "startDecision" && result.code === "not_in_this_phase") say(done);
     else say(roomError(result.code));
     await refresh(true);
   }
 
   /** Where a group's hand play stands: its round, and the jobs it has shipped. */
   function handPlayWords(g: GroupSummary): string {
-    const mode = savedMode();
+    const mode = overview ? savedMode(overview.classCode) : null;
     const s = g.summary;
     if (!s || g.lastSeq === 0) return "Not started";
     const shipped = s.shipped === 1 ? "1 shipped" : `${s.shipped} shipped`;
@@ -393,7 +407,7 @@ export function adminViewScreen(loginToken?: string): Screen {
       host.replaceChildren(frame);
     }
     const committed = o.groups.filter((g) => g.committed).length;
-    const phaseWords = o.phase === "decision" ? "Groups are deciding" : o.phase === "revealed" ? "Revealed" : o.phase === "ended" ? "Ended" : (savedMode() ? `Hand play, ${MODE_COPY[savedMode()!].name}` : "Hand play");
+    const phaseWords = o.phase === "decision" ? "Groups are deciding" : o.phase === "revealed" ? "Revealed" : o.phase === "ended" ? "Ended" : (savedMode(o.classCode) ? `Hand play, ${MODE_COPY[savedMode(o.classCode)!].name}` : "Hand play");
     const groupsIn = `${o.groups.length} ${o.groups.length === 1 ? "group" : "groups"} in`;
     const kicker = o.phase === "guided" ? `${phaseWords}. ${groupsIn}.` : `${phaseWords}. ${groupsIn}, ${committed} committed.`;
     if (!headHost.firstChild) headHost.append(h("p", { class: "step-kicker" }), h("h1", { tabindex: "-1", class: "step-title" }, "Your class"));
