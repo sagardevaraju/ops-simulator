@@ -29,6 +29,10 @@ type World = {
   roomsOff(): Promise<void>;
   addScenario(code: string, settings: Scenario, expiresAt?: number): Promise<void>;
   commit(groupId: string, sessionId: string, attempt?: number): Promise<void>;
+  /** admin/manage startDecision, by the admin token from the session's admin link. */
+  startDecision(sessionId: string, adminToken: string): Promise<Result<unknown>>;
+  /** The admin posts into a group's chat. */
+  adminChat(adminToken: string, groupId: string, text: string): Promise<Result<unknown>>;
   /** Starts attempt 2 and reveals attempt 1. Returns the seed for each. */
   revealFirstAttempt(sessionId: string): Promise<{ first: number; second: number }>;
   advance(ms: number): void;
@@ -71,6 +75,14 @@ async function polling(): Promise<World> {
       ])),
     commit: async (groupId, sessionId, attempt = 1) =>
       void (await h.db.write("INSERT INTO decisions (group_id, attempt, session_id, method, value, prediction, created_at) VALUES (?, ?, ?, 'conwip', ?, '[1]', 0)", [groupId, attempt, sessionId, 4 + attempt])),
+    async startDecision(_id, adminToken) {
+      const reply = await h.post("admin/manage", { adminCookie: adminToken, body: { kind: "startDecision" } });
+      return reply.status === 200 ? { ok: true, value: reply.body } : { ok: false, code: reply.body["code"] as ErrorCode };
+    },
+    async adminChat(adminToken, groupId, text) {
+      const reply = await h.post("chat", { adminCookie: adminToken, body: { text, groupId, versions: VERSIONS } });
+      return reply.status === 200 ? { ok: true, value: reply.body } : { ok: false, code: reply.body["code"] as ErrorCode };
+    },
     async revealFirstAttempt(id) {
       const seeds = { first: 111, second: 222 };
       await h.db.writeAll([
@@ -99,6 +111,8 @@ function fake(): World {
     roomsOff: async () => void (world.roomsOn = false),
     addScenario: async (code, settings, expiresAt) => world.addScenario(code, settings, expiresAt ?? null),
     commit: async (groupId, _sessionId, attempt = 1) => world.recordCommit(groupId, attempt, { method: "conwip", value: 4 + attempt, prediction: [1] }),
+    startDecision: async (id) => world.startDecision(id),
+    adminChat: async (_token, groupId, text) => world.adminChat(groupId, text),
     async revealFirstAttempt(id) {
       world.startAttempt(id, 2);
       const session = world.sessions.get(id);
@@ -486,6 +500,57 @@ describe.each([
     expect(value(await ada.poll(sinceStart(adaJoined)))).toMatchObject({ members: [{ seat: 1, nickname: "Ada", stations: [1, 2] }] });
     const cy = value(await world.client().join(adaJoined.groupCode, "Cy"));
     expect(cy.seat).toBe(2);
+  });
+
+  it("signs the admin's chat messages with the instructor's name, trimmed, and refuses one too long", async () => {
+    expect(await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario() }, "x".repeat(31))).toEqual(refused("invalid_request"));
+    expect(await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario() }, 7 as unknown as string)).toEqual(refused("invalid_request"));
+    const session = value(await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario() }, "  Prof Watson  "));
+    const ada = world.client();
+    const adaJoined = value(await ada.join(session.classCode, "Ada"));
+    value(await world.adminChat(session.adminLink.split("#admin=")[1] ?? "", adaJoined.groupId, "Two minutes left"));
+    const update = value(await ada.poll(sinceStart(adaJoined)));
+    expect(update.changed && update.chat).toMatchObject([{ seat: null, nickname: "Prof Watson", text: "Two minutes left", mine: false }]);
+  });
+
+  it("an admin message carries an empty name when none was given, which shows as Instructor", async () => {
+    const session = value(await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario() }, "   "));
+    const ada = world.client();
+    const adaJoined = value(await ada.join(session.classCode, "Ada"));
+    value(await world.adminChat(session.adminLink.split("#admin=")[1] ?? "", adaJoined.groupId, "Hello"));
+    const update = value(await ada.poll(sinceStart(adaJoined)));
+    expect(update.changed && update.chat.map((m) => [m.seat, m.nickname])).toEqual([[null, ""]]);
+  });
+
+  it("moves the class from hand play to the shared call once, and every member's next poll carries it", async () => {
+    const { session, ada, adaJoined } = await start();
+    const token = session.adminLink.split("#admin=")[1] ?? "";
+    expect((await ada.sendAction(action(1))).ok).toBe(true);
+    const before = value(await ada.poll(sinceStart(adaJoined)));
+    expect(before.changed && before.phase).toBe("guided");
+    expect((await world.startDecision(session.sessionId, token)).ok).toBe(true);
+    const after = value(await ada.poll({ ...sinceStart(adaJoined), version: before.changed ? before.version : 0, seq: 1 }));
+    expect(after).toMatchObject({ changed: true, phase: "decision", actions: [] });
+    expect(await ada.sendAction(action(2))).toEqual(refused("not_in_this_phase"));
+    expect((await ada.sendAction(action(2, { kind: "propose", method: "conwip", value: 10, prediction: [95, 1, 10] }))).ok).toBe(true);
+    expect(await world.startDecision(session.sessionId, token)).toEqual(refused("not_in_this_phase"));
+    await world.endSession(session.sessionId);
+    expect(await world.startDecision(session.sessionId, token)).toEqual(refused("session_ended"));
+  });
+
+  it("a machine is taken down only by its station's player, and the hold is signed by the station", async () => {
+    const { ada, adaJoined } = await start();
+    const bo = world.client();
+    value(await bo.join(adaJoined.groupCode, "Bo"));
+    const hold = (seq: number, station: number, seat: number, by: number) => action(seq, { kind: "hold", station, down: true, by, seat });
+    expect(await bo.sendAction(hold(1, 1, 2, 1))).toEqual(refused("wrong_seat"));
+    // Signed by the seat, a hold could outlive the deal that gave the station to that seat.
+    expect(await bo.sendAction(hold(1, 3, 2, 2))).toEqual(refused("invalid_request"));
+    expect(await bo.sendAction(action(1, { kind: "hold", station: 3, down: "yes", by: 3, seat: 2 }))).toEqual(refused("invalid_request"));
+    expect((await bo.sendAction(hold(1, 3, 2, 3))).ok).toBe(true);
+    expect((await ada.sendAction(hold(2, 2, 1, 2))).ok).toBe(true);
+    const log = value(await ada.poll(sinceStart(adaJoined)));
+    expect(log.changed && log.actions.map((a) => [a.kind, a.seat, a.kind === "hold" ? a.by : 0])).toEqual([["hold", 2, 3], ["hold", 1, 2]]);
   });
 
   it("the routes later items build answer not_found on both, for now", async () => {

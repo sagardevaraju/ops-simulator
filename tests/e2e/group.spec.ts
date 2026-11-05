@@ -1,13 +1,15 @@
 /**
- * Items 24, 26 and 35 in the browser: a whole class round on a real local server. An instructor
+ * Items 24, 26, 35 and 47 in the browser: whole class rounds on a real local server. An instructor
  * starts a class, two groups join by code on phones, teammates chat, one suggests and another
  * commits, a group of one commits alone, the instructor reveals, and every screen shows the same
- * comparison. The server is scripts/local_server.ts on a throwaway database, serving the build this
- * run's webServer just made, so nothing here can reach a real account.
+ * comparison. A second class opens with hand play: two teammates run one line together on Play's
+ * game screen, each on their own stations, then move on to the shared call. The server is
+ * scripts/local_server.ts on a throwaway database, serving the build this run's webServer just
+ * made, so nothing here can reach a real account.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { expectHouseWords, expectNoOverflow, expectNoOverlap, expectPlainWords } from "./helpers";
+import { expectHouseWords, expectNoOverflow, expectNoOverlap, expectPlainWords, twoFrames } from "./helpers";
 
 const PORT = 4191;
 const BASE = `http://localhost:${String(PORT)}`;
@@ -53,7 +55,8 @@ async function join(page: Page, mode: "start" | "join", code: string, name: stri
   await page.locator("#room-code").fill(code.toLowerCase());
   await page.locator("#room-name").fill(name);
   await page.getByRole("button", { name: "Join", exact: true }).click();
-  await expect(page.locator(".room-code")).toHaveText(/^[A-Z2-9]{6}$/);
+  // In hand play the group code shows on the room page, hidden under the board, and in the board's panel.
+  await expect(page.locator(".room-code").first()).toHaveText(/^[A-Z2-9]{6}$/);
 }
 
 async function say(page: Page, text: string): Promise<void> {
@@ -85,6 +88,10 @@ test("a class plays one round: join by code, chat, suggest, commit, reveal", asy
   await expect(admin.page.locator(".admin-join")).toContainText("#/join");
   // The admin token never stays in the address bar.
   expect(admin.page.url()).not.toContain("admin=");
+  // This class goes straight to the shared call. Hand play has its own test below.
+  await admin.page.getByRole("button", { name: "Move on to the shared call" }).click();
+  await admin.page.getByRole("button", { name: "Press again to end hand play" }).click();
+  await expect(admin.page.locator(".step-kicker")).toHaveText("Groups are deciding. 0 groups in, 0 committed.");
 
   // Ada starts group 1 on a phone, Bo joins it with its group code, and Cy starts group 2 alone.
   const ada = await device(browser, 375, 812, "#/join");
@@ -214,6 +221,170 @@ test("a class plays one round: join by code, chat, suggest, commit, reveal", asy
   await admin.page.getByRole("button", { name: "Press again to end it" }).click();
   await expect(ada.page.locator("h1")).toHaveText("This session has ended", { timeout: 15_000 });
   for (const screen of [admin, ada, cy]) await screen.close();
+});
+
+const board = (page: Page) => page.locator("[data-game]");
+
+/** Plays the active station's turn by the rules, through the keyboard action list that mirrors every click on the line. */
+async function playTurn(page: Page): Promise<void> {
+  const game = board(page);
+  const station = Number(await game.getAttribute("data-active"));
+  const round = await game.getAttribute("data-round");
+  const act = (kind: string) => page.locator(`[data-action="${kind}"]`).dispatchEvent("click");
+  await act("finish");
+  await act("start");
+  if (station === 3) await act("transfer");
+  if (station === 1) {
+    // One job for each free card, the rule Station 1 follows.
+    let free = Number(await game.getAttribute("data-free"));
+    while (free-- > 0) await act("release");
+  }
+  await act("end");
+  // End turn asks again when the rules still call for a step, so a skipped step is always a choice.
+  if ((await game.getAttribute("data-active")) === String(station) && (await game.getAttribute("data-round")) === round) await act("end");
+}
+
+type Player = { page: Page; stations: number[] };
+
+/** One round of the shared line: each turn waits until the board of the player who runs that station has caught up. */
+async function playRound(players: Player[], round: number): Promise<void> {
+  for (const station of [3, 2, 1]) {
+    const runner = players.find((p) => p.stations.includes(station))!;
+    await expect(board(runner.page)).toHaveAttribute("data-round", String(round), { timeout: 15_000 });
+    await expect(board(runner.page)).toHaveAttribute("data-active", String(station), { timeout: 15_000 });
+    await playTurn(runner.page);
+  }
+}
+
+test("a class plays the line by hand together, then makes its call", async ({ browser }) => {
+  test.setTimeout(600_000);
+
+  // The instructor starts a class with hand play, CONWIP by default, under their own name.
+  const admin = await device(browser, 1440, 900, "#/admin");
+  await expect(admin.page.getByLabel("CONWIP")).toBeChecked();
+  await admin.page.locator("#admin-code").fill(INSTRUCTOR_CODE);
+  await admin.page.getByLabel("Your name, as your class will see it in chat").fill("Prof Watson");
+  await admin.page.getByRole("button", { name: "Start a class" }).click();
+  await expect(admin.page.locator(".step-kicker")).toHaveText("Hand play, CONWIP. 0 groups in.");
+  const classCode = (await admin.page.locator(".admin-code").innerText()).trim();
+
+  // Ada starts a group on a laptop and lands on Play's game screen, with the whole line hers for now.
+  const ada = await device(browser, 1440, 900, "#/join");
+  await join(ada.page, "start", classCode, "Ada");
+  await expect(board(ada.page)).toBeVisible();
+  const groupCode = (await ada.page.locator(".group-side .room-code").innerText()).trim();
+  expect(groupCode).toMatch(/^[A-Z2-9]{6}$/);
+  await expect(ada.page.locator("[data-group-hands]")).toHaveText("You run all three stations, so every turn is yours. Teammates who join later take some of them.");
+  await expect(ada.page.locator("[data-turn-who]")).toHaveText("Your turn");
+
+  // Bo joins with the group code. Stations are dealt by player count: Ada runs 1 and 2, Bo runs 3.
+  const bo = await device(browser, 1440, 900, "#/join");
+  await join(bo.page, "join", groupCode, "Bo");
+  await expect(board(bo.page)).toBeVisible();
+  await expect(bo.page.locator("[data-group-hands]")).toHaveText("You run Station 3. Ada runs Stations 1 and 2. Turns go 3, 2, 1, so watch the line while a teammate plays.");
+  await expect(ada.page.locator(".group-member")).toHaveText([/^Ada \(you\)Stations 1 and 2/, /^BoStation 3/], { timeout: 15_000 });
+  for (const p of [ada.page, bo.page]) await p.locator("[data-start]").click();
+
+  // Each sees whose turn it is. Bo goes first, at Station 3, and Ada can't move there.
+  await expect(bo.page.locator("[data-turn-who]")).toHaveText("Your turn");
+  await expect(ada.page.locator("[data-turn-who]")).toHaveText("Bo's turn");
+  await expect(ada.page.locator("[data-coach]")).toContainText("Bo is playing Station 3. Watch the line. Your next turn is Station 2.");
+  await expect(ada.page.locator('[data-action="finish"]')).toHaveCount(0);
+  await expect(ada.page.locator('[data-action="end"]')).toBeDisabled();
+  await expect(ada.page.locator(".floor-word.is-mine")).toHaveText(["Station 1: You", "Station 2: You"]);
+
+  // Two full rounds, each on their own stations, ship 1 then 2, the course table's first numbers, on both boards.
+  const players: Player[] = [{ page: ada.page, stations: [1, 2] }, { page: bo.page, stations: [3] }];
+  await playRound(players, 1);
+  for (const p of [ada.page, bo.page]) await expect(board(p)).toHaveAttribute("data-shipped", "1", { timeout: 15_000 });
+  await playRound(players, 2);
+  for (const p of [ada.page, bo.page]) {
+    await expect(board(p)).toHaveAttribute("data-round", "3", { timeout: 15_000 });
+    await expect(board(p)).toHaveAttribute("data-shipped", "2");
+  }
+  // Each sees the other's moves in the panel's news too.
+  await expect(ada.page.locator(".group-news")).toContainText("Bo ended Station 3's turn.");
+  await expect(bo.page.locator(".group-news")).toContainText("Ada ended round 2.");
+
+  // Bo plays Station 3 in round 3. Ada reloads partway and comes back to the same seat and board.
+  await expect(board(bo.page)).toHaveAttribute("data-active", "3");
+  await playTurn(bo.page);
+  await expect(board(ada.page)).toHaveAttribute("data-active", "2", { timeout: 15_000 });
+  const before = { round: await board(ada.page).getAttribute("data-round"), shipped: await board(ada.page).getAttribute("data-shipped"), floor: await board(ada.page).getAttribute("data-floor") };
+  await ada.page.reload();
+  await ada.page.locator("[data-start]").click();
+  await expect(board(ada.page)).toHaveAttribute("data-active", "2", { timeout: 15_000 });
+  await expect(ada.page.locator("[data-turn-who]")).toHaveText("Your turn");
+  expect({ round: await board(ada.page).getAttribute("data-round"), shipped: await board(ada.page).getAttribute("data-shipped"), floor: await board(ada.page).getAttribute("data-floor") }).toEqual(before);
+  await expect(ada.page.locator(".group-side .room-code")).toHaveText(groupCode);
+
+  // Check round works from the shared log: it finds Station 2 still to do.
+  await ada.page.locator('[data-tool="check"]').click();
+  await expect(ada.page.locator("[data-coach]")).toContainText("Still to do");
+  await expect(ada.page.locator("[data-coach]")).toContainText("Station 2 still has work to do. Nothing is wrong yet.");
+
+  // The instructor sees each group's hand play, and posts to its chat under their name.
+  await expect(admin.page.locator(".admin-table tbody tr").first()).toContainText("Round 3 of 8, 3 shipped", { timeout: 15_000 });
+  await admin.page.locator(".admin-table tbody tr").first().getByRole("button", { name: "Chat" }).click();
+  await expect(admin.page.locator(".chat-notice")).toHaveText("Only Group 1 and you can read this chat. They see your messages as Prof Watson.");
+  await say(admin.page, "Two minutes left");
+  await expect(admin.page.locator(".chat-msg")).toHaveText(["YouTwo minutes left"]);
+  await expect(admin.page.locator(".chat-msg.is-instructor")).toHaveCount(0);
+  await expect(ada.page.locator(".group-side .chat-msg.is-instructor")).toHaveText("Prof WatsonTwo minutes left", { timeout: 15_000 });
+  await admin.page.screenshot({ path: "docs/design_screens/group-admin-hand-play-1440-dark.png", fullPage: true, scale: "css", animations: "disabled" });
+
+  // Ada plays Station 2's turn, and the player board is kept as a screenshot mid round.
+  await playTurn(ada.page);
+  await expect(board(bo.page)).toHaveAttribute("data-active", "1", { timeout: 15_000 });
+  await twoFrames(ada.page);
+  await ada.page.screenshot({ path: "docs/design_screens/group-play-1440-dark.png", scale: "css", animations: "disabled" });
+
+  // Bo rewinds to the start of round 3. Ada sees the notice naming him, and both boards go back.
+  await bo.page.locator('[data-tool="rewind"]').click();
+  await expect(ada.page.locator(".group-news li").first()).toHaveText("Bo rewound to the start of round 3.", { timeout: 15_000 });
+  await expect(ada.page.locator(".toast")).toHaveText("Bo rewound to the start of round 3.");
+  for (const p of [ada.page, bo.page]) {
+    await expect(board(p)).toHaveAttribute("data-round", "3");
+    await expect(board(p)).toHaveAttribute("data-active", "3");
+    await expect(board(p)).toHaveAttribute("data-shipped", "2");
+  }
+
+  // The words follow the house rules, nothing overlaps, and nothing threw.
+  for (const screen of [ada, bo]) {
+    await expectHouseWords(screen.page);
+    await expectNoOverlap(screen.page);
+    expect(screen.errors).toEqual([]);
+  }
+
+  // The instructor moves the class on. Both land on the shared call, where Ada suggests and Bo commits.
+  await admin.page.getByRole("button", { name: "Move on to the shared call" }).click();
+  await admin.page.getByRole("button", { name: "Press again to end hand play" }).click();
+  for (const p of [ada.page, bo.page]) {
+    await expect(board(p)).toHaveCount(0, { timeout: 15_000 });
+    await expect(p.locator("h1")).toHaveText("Make your group's call");
+    await expect(p.locator(".room-status")).toHaveText("Your instructor moved the class on to the shared call, so hand play is over.");
+  }
+  // The instructor's message stays in the chat, under their name.
+  await expect(bo.page.locator(".chat-msg.is-instructor")).toHaveText("Prof WatsonTwo minutes left");
+  await ada.page.locator("label", { hasText: "Cap the floor" }).click();
+  await ada.page.locator("#room-shipped").fill("95");
+  await ada.page.locator("label", { hasText: "Levels off" }).click();
+  await ada.page.locator("#room-floor").fill("10");
+  await ada.page.getByRole("button", { name: "Suggest this", exact: true }).click();
+  await expect(bo.page.locator(".room-proposal")).toHaveText("Ada suggested 10 cards.", { timeout: 15_000 });
+  await bo.page.getByLabel("We agree on why this is our call").check();
+  await bo.page.getByRole("button", { name: "Commit 10 cards" }).click();
+  await expect(ada.page.locator("h1")).toHaveText("Your group has committed", { timeout: 15_000 });
+
+  // The instructor reveals, and the group's screens open the reveal.
+  await expect(admin.page.locator(".admin-table tbody tr td:nth-child(3)")).toHaveText(["Committed"], { timeout: 15_000 });
+  await admin.page.getByRole("button", { name: "Reveal every group's call" }).click();
+  await admin.page.getByRole("button", { name: "Press again to reveal now" }).click();
+  for (const p of [ada.page, bo.page]) await expect(p.locator("h1")).toHaveText(/^(The reveal is in|The plan was)/, { timeout: 15_000 });
+  for (const screen of [admin, ada, bo]) expect(screen.errors).toEqual([]);
+  await admin.page.getByRole("button", { name: "End session" }).click();
+  await admin.page.getByRole("button", { name: "Press again to end it" }).click();
+  for (const screen of [admin, ada, bo]) await screen.close();
 });
 
 test("the join screen says plainly when group play is off", async ({ browser }) => {

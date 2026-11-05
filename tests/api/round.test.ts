@@ -395,6 +395,82 @@ describe("chat", () => {
   });
 });
 
+describe("the instructor's name", () => {
+  it("signs the admin's messages for players, and the admin's own poll marks them as theirs", async () => {
+    const reply = await h.post("session", { token: INSTRUCTOR_CODE, body: { settings: scenario({ guidedRounds: 0 }), instructorName: " Prof Watson " } });
+    const body = reply.body as { classCode: string; adminLink: string };
+    const session = { sessionId: "", classCode: body.classCode, adminToken: body.adminLink.split("#admin=")[1] ?? "" };
+    const ada = await join(session.classCode, "Ada");
+    await chat(ada, "Hi");
+    h.time.now += 1_000;
+    expect((await adminChat(session, ada.groupId, "Two minutes left")).status).toBe(200);
+    expect(changed(await poll(ada)).chat.map((m) => [m.nickname, m.mine])).toEqual([["Ada", true], ["Prof Watson", false]]);
+    const own = await h.get("poll", { adminCookie: session.adminToken, query: { groupId: ada.groupId, version: 0, seq: 0, chatId: 0 } });
+    expect(changed(own).chat.map((m) => [m.seat, m.nickname, m.mine])).toEqual([[1, "Ada", false], [null, "Prof Watson", true]]);
+    expect(((await summary(session)).body as unknown as AdminOverview).instructorName).toBe("Prof Watson");
+  });
+
+  it("takes up to 30 characters after trimming, keeps a blank as no name, and refuses anything else", async () => {
+    const make = (instructorName: unknown) => h.post("session", { token: INSTRUCTOR_CODE, body: { settings: scenario(), instructorName } });
+    expectRefused(await make("x".repeat(31)), "invalid_request");
+    expectRefused(await make(["Prof"]), "invalid_request");
+    expect((await make(`  ${"x".repeat(30)}  `)).status).toBe(200);
+    expect((await make("   ")).status).toBe(200);
+    expect((await h.db.read("SELECT instructor_name FROM sessions ORDER BY created_at, rowid")).map((r) => r["instructor_name"])).toEqual(["x".repeat(30), ""]);
+  });
+});
+
+describe("moving the class on to the shared call", () => {
+  const manage = (session: Session, body: Record<string, unknown>) => h.post("admin/manage", { adminCookie: session.adminToken, body });
+  async function guided(): Promise<Session> {
+    const reply = await h.post("session", { token: INSTRUCTOR_CODE, body: { settings: scenario({ guidedRounds: 2 }) } });
+    const body = reply.body as { sessionId: string; classCode: string; adminLink: string };
+    return { sessionId: body.sessionId, classCode: body.classCode, adminToken: body.adminLink.split("#admin=")[1] ?? "" };
+  }
+
+  it("is for the admin only", async () => {
+    const session = await guided();
+    const ada = await join(session.classCode, "Ada");
+    expectRefused(await h.post("admin/manage", { token: ada.playerToken, body: { kind: "startDecision" } }), "not_admin");
+    expectRefused(await h.post("admin/manage", { body: { kind: "startDecision" } }), "missing_token");
+    expectRefused(await h.post("admin/manage", { adminCookie: "not-a-real-admin-token-at-all", body: { kind: "startDecision" } }), "invalid_admin_token");
+    expect((await h.db.read("SELECT phase FROM sessions"))[0]?.["phase"]).toBe("guided");
+  });
+
+  it("moves only this admin's session, and every one of its groups sees the new phase", async () => {
+    const session = await guided();
+    const other = await guided();
+    const ada = await join(session.classCode, "Ada");
+    const cy = await join(session.classCode, "Cy");
+    const dee = await join(other.classCode, "Dee");
+    const before = (await summary(session)).body as unknown as AdminOverview;
+    expect(before.phase).toBe("guided");
+    const polled = [changed(await poll(ada)), changed(await poll(cy))];
+    expect((await manage(session, { kind: "startDecision" })).status).toBe(200);
+    const after = (await summary(session)).body as unknown as AdminOverview;
+    expect([after.phase, after.version]).toEqual(["decision", before.version + 1]);
+    for (const [player, last] of [[ada, polled[0]!], [cy, polled[1]!]] as const) {
+      const next = await h.get("poll", { token: player.playerToken, query: { groupId: player.groupId, version: last.version, seq: 0, chatId: 0 } });
+      expect(changed(next).phase).toBe("decision");
+    }
+    expect(changed(await poll(dee)).phase).toBe("guided");
+  });
+
+  it("is refused outside guided play, and a repeat changes nothing", async () => {
+    const session = await guided();
+    expect((await manage(session, { kind: "startDecision" })).status).toBe(200);
+    const version = ((await summary(session)).body as unknown as AdminOverview).version;
+    expectRefused(await manage(session, { kind: "startDecision" }), "not_in_this_phase");
+    expect(((await summary(session)).body as unknown as AdminOverview).version).toBe(version);
+    const decision = await newSession();
+    expectRefused(await manage(decision, { kind: "startDecision" }), "not_in_this_phase");
+    await h.post("reveal", { adminCookie: decision.adminToken });
+    expectRefused(await manage(decision, { kind: "startDecision" }), "not_in_this_phase");
+    await manage(session, { kind: "endSession" });
+    expectRefused(await manage(session, { kind: "startDecision" }), "session_ended");
+  });
+});
+
 describe("the admin summary", () => {
   it("answers null when nothing changed, in one read past the credential", async () => {
     const { session } = await twoGroups();

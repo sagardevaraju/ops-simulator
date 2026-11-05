@@ -1,6 +1,6 @@
 /** The session route, and the end session step the admin route will call. Server only. */
 import type { Scenario } from "../../core/types.js";
-import { isRoomScenario, scenarioIsValid, type SessionCreated } from "../../transport/transport.js";
+import { cleanInstructorName, isRoomScenario, scenarioIsValid, type SessionCreated } from "../../transport/transport.js";
 import { newToken, hashToken, requireInstructor } from "../auth.js";
 import { resolveCode } from "../codes.js";
 import { centralMonth, effectiveExpiry, isUniqueViolation, next3amCentral, type Db } from "../db.js";
@@ -29,7 +29,10 @@ async function scenarioFrom(body: Record<string, unknown>, deps: Deps): Promise<
  */
 export async function createSession(request: Request, deps: Deps): Promise<Response> {
   requireInstructor(request, deps);
-  const scenario = await scenarioFrom(await readBody(request), deps);
+  const body = await readBody(request);
+  const instructorName = cleanInstructorName(body["instructorName"]);
+  if (instructorName === null) throw new Refusal("invalid_request");
+  const scenario = await scenarioFrom(body, deps);
   await requireRoomsOn(deps.db);
   const now = deps.now();
   const month = centralMonth(now);
@@ -47,9 +50,9 @@ export async function createSession(request: Request, deps: Deps): Promise<Respo
       const results = await deps.db.writeAll([
         {
           // last_activity_at starts at 0, since creating a session is not activity and must not earn an extra night.
-          sql: `INSERT INTO sessions (id, class_code, scenario_copy, attempt_seeds, versions, admin_token_hash, guided_rounds, phase, last_activity_at, created_at, expires_at)
-                SELECT ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ? WHERE ${slotFree}`,
-          args: [id, classCode, JSON.stringify(scenario), seeds, JSON.stringify(scenario.versions), hashToken(adminToken), scenario.guidedRounds, phase, now, expiresAt, month, MAX_SESSIONS_PER_MONTH],
+          sql: `INSERT INTO sessions (id, class_code, scenario_copy, attempt_seeds, versions, admin_token_hash, guided_rounds, phase, instructor_name, last_activity_at, created_at, expires_at)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ? WHERE ${slotFree}`,
+          args: [id, classCode, JSON.stringify(scenario), seeds, JSON.stringify(scenario.versions), hashToken(adminToken), scenario.guidedRounds, phase, instructorName, now, expiresAt, month, MAX_SESSIONS_PER_MONTH],
         },
         { sql: `INSERT INTO codes (code, kind, target_id, expires_at) SELECT ?, 'class', ?, NULL WHERE ${made}`, args: [classCode, id, id] },
         {

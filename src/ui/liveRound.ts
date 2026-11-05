@@ -6,14 +6,19 @@
  * Calls stay hidden from other groups until the instructor reveals, and then this browser runs the
  * comparison from the published seed, so every screen shows the same numbers.
  *
+ * Before the call, while the session is in guided play, the group plays the line by hand on Play's
+ * own game screen, synced through the same poll (src/ui/groupPlay.ts, item 47). The instructor
+ * moves the class on to the call, and this screen takes over again.
+ *
  * Only this screen and the admin's call the server. The poll carries the log, chat and phase.
  */
 import type { Action } from "../core/types";
 import { createPollLoop, POLL_IDLE_LIMIT_MS, type PollLoop } from "../transport/polling";
-import { isCodeFormat, normalizeCode, type ChatMessage, type Joined, type PollMember, type PollUpdate, type Revealed } from "../transport/transport";
+import { instructorLabel, isCodeFormat, normalizeCode, type ChatMessage, type Joined, type PollMember, type PollUpdate, type Result, type Revealed } from "../transport/transport";
 import { chatPanel, type ChatPanel } from "./chat";
 import { goalBox, leverPicker, resultLines, type LeverDraft } from "./decisionParts";
 import { gear, h } from "./dom";
+import { groupPlayScreen, type GroupPlay } from "./groupPlay";
 import { GAME, leverShort, leverWords, outcomeOf, leverId, planHeadline, scoreOf, type Lever, type Prediction } from "./gameModel";
 import { decisionOf, leverOf, predictionOf, roundOf, type Proposal } from "./roundModel";
 import { revealTable, runReveal, type RevealRun } from "./roundReveal";
@@ -60,6 +65,10 @@ export function liveRoundScreen(): Screen {
   let room: Room | null = null;
   let loop: PollLoop | null = null;
   let chat: ChatPanel | null = null;
+  /** The group's hand play board, while the session is in guided play. */
+  let game: GroupPlay | null = null;
+  /** Set when this device can't draw the board, so the waiting page says why. */
+  let noBoard = false;
   /** The comparison for one attempt and seed, so a later reveal or another group never shows a stale one. */
   let reveal: { key: string; controller: AbortController; run: RevealRun | null; failed: string | null } | null = null;
   const dropReveal = () => {
@@ -227,6 +236,7 @@ export function liveRoundScreen(): Screen {
   const onInput = () => {
     lastInput = Date.now();
     paused.hidden = true;
+    game?.setPaused(false);
     loop?.noteInput();
   };
   const onVisible = () => {
@@ -236,8 +246,59 @@ export function liveRoundScreen(): Screen {
   root.addEventListener("keydown", onInput);
   document.addEventListener("visibilitychange", onVisible);
   const idleCheck = window.setInterval(() => {
-    if (loop && Date.now() - lastInput >= POLL_IDLE_LIMIT_MS) paused.hidden = false;
+    if (loop && Date.now() - lastInput >= POLL_IDLE_LIMIT_MS) {
+      paused.hidden = false;
+      game?.setPaused(true);
+    }
   }, 15_000);
+
+  /** Leaves the group, from the room page or the board's panel, and shows the join form. */
+  async function leaveGroup(): Promise<Result<void>> {
+    const result = await transport.leave();
+    if (!result.ok && result.code !== "removed_from_group") return result;
+    loop?.stop();
+    loop = null;
+    unmountGame();
+    room = null;
+    dropReveal();
+    saveRoom(null);
+    joinForm();
+    return { ok: true, value: undefined };
+  }
+
+  /** Puts the group's board over the room page, with the chat in its panel, while hand play lasts. */
+  function mountGame(): void {
+    if (game || !room || !chat || noBoard) return;
+    const r = room;
+    try {
+      game = groupPlayScreen({ transport, joined: r.joined, chat: chat.root, leave: leaveGroup, pollNow });
+    } catch (error) {
+      console.warn("The group's board could not start", error);
+      noBoard = true;
+      aside.replaceChildren(chat.root);
+      return;
+    }
+    // Beside the room page, not in it, so the board takes none of the room's styles and looks as Play does.
+    if (root.parentElement) root.after(game.root);
+    else root.append(game.root);
+    game.root.addEventListener("pointerdown", onInput);
+    game.root.addEventListener("keydown", onInput);
+    // The room page under the board is hidden, so a screen reader meets one screen, not two.
+    host.hidden = true;
+    // Moves already polled, as after a reload that landed partway through.
+    if (r.loaded) {
+      game.update({ changed: true, version: 0, more: false, actions: [...r.actions.values()].sort((a, b) => a.seq - b.seq), chat: [], phase: r.phase, attempt: r.attempt, members: r.members, revealed: r.revealed });
+    }
+  }
+
+  function unmountGame(): void {
+    if (!game) return;
+    game.destroy?.();
+    game.root.remove();
+    game = null;
+    host.hidden = false;
+    if (chat) aside.replaceChildren(chat.root);
+  }
 
   function enter(joined: Joined, nickname: string): void {
     room = { joined, nickname, actions: new Map(), members: [], phase: joined.phase, attempt: joined.attempt, revealed: null, loaded: false, agreed: false };
@@ -245,7 +306,7 @@ export function liveRoundScreen(): Screen {
       heading: "Group chat",
       notice: "Only your group and your instructor can read this chat.",
       send: (text) => transport.sendChat(text),
-      author: (m: ChatMessage) => (m.mine ? "You" : m.seat === null ? "Instructor" : m.nickname || "A teammate"),
+      author: (m: ChatMessage) => (m.mine ? "You" : m.seat === null ? instructorLabel(m.nickname) : m.nickname || "A teammate"),
       sent: pollNow,
     });
     aside.replaceChildren(chat.root);
@@ -261,12 +322,20 @@ export function liveRoundScreen(): Screen {
       transport,
       // From the start of the log, so a reload or a late join sees every proposal and message.
       since: { groupId: joined.groupId, version: 0, seq: 0, chatId: 0 },
-      isActiveTurn: () => room?.phase === "decision" && !roundOf([...(room?.actions.values() ?? [])], room?.attempt ?? 1).commit,
+      // Hand play is the group's active turn throughout, so teammates' moves arrive quickly.
+      isActiveTurn: () => room?.phase === "guided" || (room?.phase === "decision" && !roundOf([...(room?.actions.values() ?? [])], room?.attempt ?? 1).commit),
       onUpdate: update,
       onStopped: stopped,
-      onUnavailable: () => (offline.hidden = false),
-      onRecovered: () => (offline.hidden = true),
+      onUnavailable: () => {
+        offline.hidden = false;
+        game?.setOffline(true);
+      },
+      onRecovered: () => {
+        offline.hidden = true;
+        game?.setOffline(false);
+      },
     });
+    if (joined.phase === "guided") mountGame();
     loop.start();
   }
 
@@ -282,6 +351,13 @@ export function liveRoundScreen(): Screen {
     room.attempt = u.attempt;
     room.revealed = u.revealed;
     chat?.add(u.chat);
+    if (room.phase === "guided") {
+      mountGame();
+      game?.update(u);
+    } else if (game) {
+      unmountGame();
+      if (phaseBefore === "guided") announce("Your instructor moved the class on to the shared call, so hand play is over.");
+    }
     const after = roundOf([...room.actions.values()], room.attempt);
     if (room.loaded) {
       const news = after.latest && after.latest.seq !== before.latest?.seq && !isMe(after.latest.seat) ? after.latest : null;
@@ -302,6 +378,7 @@ export function liveRoundScreen(): Screen {
 
   function stopped(reason: string): void {
     loop = null;
+    unmountGame();
     if (reason === "ended") {
       saveRoom(null);
       if (room) room.phase = "ended";
@@ -330,18 +407,11 @@ export function liveRoundScreen(): Screen {
       }
       void (async () => {
         leave.disabled = true;
-        const result = await transport.leave();
-        if (!result.ok && result.code !== "removed_from_group") {
+        const result = await leaveGroup();
+        if (!result.ok) {
           leave.disabled = false;
           announce(roomError(result.code));
-          return;
         }
-        loop?.stop();
-        loop = null;
-        room = null;
-        dropReveal();
-        saveRoom(null);
-        joinForm();
       })();
     });
     groupCard.replaceChildren(
@@ -599,7 +669,9 @@ export function liveRoundScreen(): Screen {
       body = [h("div", { class: "loading-note", role: "status" }, gear(), h("span", {}, "Fetching every group's call."))];
     } else if (r.phase === "guided") {
       title = "Your group is in";
-      body = [h("p", { class: "lede" }, "Your instructor will open the decision soon. Say hello in the chat while you wait."), briefPlate()];
+      body = noBoard
+        ? [h("p", { class: "lede" }, "Your group is playing the line by hand, but this device can't draw the board. Watch a teammate's screen and talk it over in the chat. Your instructor will open the shared call next."), briefPlate()]
+        : [h("p", { class: "lede" }, "Your group's board is loading. Your instructor will open the shared call after hand play."), briefPlate()];
     } else if (round.commit) {
       const committed = round.latest;
       title = "Your group has committed";
@@ -628,6 +700,7 @@ export function liveRoundScreen(): Screen {
     destroy() {
       leaving = true;
       loop?.stop();
+      unmountGame();
       dropReveal();
       window.clearInterval(idleCheck);
       root.removeEventListener("pointerdown", onInput);

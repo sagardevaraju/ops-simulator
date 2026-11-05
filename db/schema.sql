@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   play_started_at INTEGER,
   -- Set by the admin to stop all new joins. Players already in keep playing.
   joins_locked INTEGER NOT NULL DEFAULT 0,
+  -- The admin's name in their groups' chats. Empty shows as Instructor.
+  instructor_name TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
@@ -150,4 +152,4 @@ CREATE TABLE IF NOT EXISTS failed_lookups (
 );
 CREATE INDEX IF NOT EXISTS failed_lookups_expires_at ON failed_lookups (expires_at);
 
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;

@@ -131,8 +131,8 @@ export class PollingTransport implements Transport {
     return this.send<LookupResult>("POST", "lookup", { code: normal }, {});
   }
 
-  createSession(instructorCode: string, from: { scenarioCode: string } | { settings: Scenario }) {
-    return this.send<SessionCreated>("POST", "session", from, { bearer: instructorCode });
+  createSession(instructorCode: string, from: { scenarioCode: string } | { settings: Scenario }, instructorName?: string) {
+    return this.send<SessionCreated>("POST", "session", instructorName === undefined ? from : { ...from, instructorName }, { bearer: instructorCode });
   }
 
   async join(code: string, nickname: string): Promise<Result<Joined>> {

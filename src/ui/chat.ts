@@ -19,7 +19,7 @@ export type ChatOptions = {
   /** Who can read it, said plainly above the messages. */
   notice: string;
   send(text: string): Promise<Result<{ messageId: number }>>;
-  /** The message's author in words: a nickname, "You" or "Instructor". */
+  /** The message's author in words: a nickname, "You", or the instructor's name. */
   author(message: ChatMessage): string;
   /** Called after a message is sent, so the caller can poll at once. */
   sent?(): void;
@@ -84,7 +84,8 @@ export function chatPanel(options: ChatOptions): ChatPanel {
       for (const m of messages) {
         if (shown.has(m.id)) continue;
         shown.add(m.id);
-        list.append(h("li", { class: m.seat === null ? "chat-msg is-instructor" : "chat-msg" }, h("span", { class: "chat-who" }, options.author(m)), h("span", { class: "chat-text" }, m.text)));
+        // The instructor's own messages read on their screen as a student's own do on theirs.
+        list.append(h("li", { class: m.seat === null && !m.mine ? "chat-msg is-instructor" : "chat-msg" }, h("span", { class: "chat-who" }, options.author(m)), h("span", { class: "chat-text" }, m.text)));
       }
       empty.hidden = shown.size > 0;
       list.scrollTop = list.scrollHeight;

@@ -50,7 +50,11 @@ export type JoinRequest = {
   heldToken?: string;
 };
 
-/** mine is true for the asker's own messages, so a seat freed and taken again never claims the last holder's words. seat is null for the admin's. */
+/**
+ * mine is true for the asker's own messages, so a seat freed and taken again never claims the last
+ * holder's words. seat is null for the admin's, and nickname is then the instructor's name, empty
+ * when none was given.
+ */
 export type ChatMessage = { id: number; seat: number | null; nickname: string; text: string; createdAt: number; mine: boolean };
 export type GroupDecision = { groupNumber: number; method: string; value: number; prediction: number[] };
 /** Only this attempt's seed. */
@@ -77,6 +81,7 @@ export type AdminCommand =
   | { kind: "removePlayer"; groupId: string; seat: number }
   | { kind: "reassign"; groupId: string; station: number; seat: number }
   | { kind: "lock"; groupId: string; locked: boolean }
+  /** Moves the class from hand play on to the shared call. Guided play only. */
   | { kind: "startDecision" }
   | { kind: "startNextAttempt" }
   | { kind: "endSession" }
@@ -110,6 +115,8 @@ export type AdminOverview = {
   version: number;
   stamp: number;
   classCode: string;
+  /** How the admin's chat messages are signed, empty for Instructor. */
+  instructorName: string;
   phase: Phase;
   attempt: number;
   revealedAttempt: number | null;
@@ -127,7 +134,8 @@ export type SavedResult = { label: string; decision: unknown; prediction: unknow
 export interface Transport {
   status(): Promise<Result<{ roomsOn: boolean }>>;
   lookup(code: string): Promise<Result<LookupResult>>;
-  createSession(instructorCode: string, from: { scenarioCode: string } | { settings: Scenario }): Promise<Result<SessionCreated>>;
+  /** instructorName is how the admin's chat messages are signed. Blank or left out signs them Instructor. */
+  createSession(instructorCode: string, from: { scenarioCode: string } | { settings: Scenario }, instructorName?: string): Promise<Result<SessionCreated>>;
   join(code: string, nickname: string): Promise<Result<Joined>>;
   leave(): Promise<Result<void>>;
   sendAction(action: Action): Promise<Result<{ seq: number; version: number }>>;
@@ -315,6 +323,27 @@ export function isCodeFormat(code: string): boolean {
   return new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`).test(code) && /[A-Z]/.test(code);
 }
 
+/** The instructor's chat name, from the admin's start screen. Inferred, the specs give no limit. */
+export const MAX_INSTRUCTOR_NAME_LENGTH = 30;
+/** What an admin message is signed with when no name was given. */
+export const INSTRUCTOR_LABEL = "Instructor";
+
+/**
+ * The instructor's trimmed name, checked as a nickname is, or "" when left out or blank, which
+ * signs messages Instructor. null when it is not text or is too long.
+ */
+export function cleanInstructorName(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") return null;
+  const name = raw.trim();
+  return name.length <= MAX_INSTRUCTOR_NAME_LENGTH ? name : null;
+}
+
+/** The name an admin message shows under. */
+export function instructorLabel(name: string): string {
+  return name.trim() === "" ? INSTRUCTOR_LABEL : name;
+}
+
 /** Trimmed nickname, or null when empty or too long. */
 export function cleanNickname(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -445,6 +474,10 @@ export function parseClientAction(raw: unknown): Action | null {
       if (!isCount(a["count"], 1000)) return null;
       body = { kind: "release", count: a["count"] };
       break;
+    case "hold":
+      if (!isCount(station, 10) || typeof a["down"] !== "boolean" || !isCount(a["by"], 3)) return null;
+      body = { kind: "hold", station, down: a["down"], by: a["by"] };
+      break;
     case "rewind":
       if (!isCount(a["toRound"])) return null;
       body = { kind: "rewind", toRound: a["toRound"] };
@@ -474,13 +507,17 @@ export function parseClientAction(raw: unknown): Action | null {
   };
 }
 
-/** The station an action acts for, so the seat check can apply. Release belongs to Station 1. Null means any member may send it. */
+/**
+ * The station an action acts for, so the seat check can apply. Release belongs to Station 1, and
+ * taking a machine down or bringing it back up belongs to its station. Null means any member may send it.
+ */
 export function actingStation(action: ActionBody): number | null {
   switch (action.kind) {
     case "finish":
     case "start":
     case "endTurn":
     case "breakdown":
+    case "hold":
     case "move":
       return action.station;
     case "release":

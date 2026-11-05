@@ -15,8 +15,10 @@
  *   5. The session version and the activity throttle are not kept, as nothing reads them yet.
  *   6. Calls run one at a time, so it cannot show a race between two sends.
  *   7. A join must carry a token, which polling.ts always sends. The server also accepts none.
- *   8. adminManage answers not_found. The world's removeGroup, lockJoins and newClassCode stand in.
- *   9. No admin chat, reveal or summary, which need the cookie. The world's reveal stands in.
+ *   8. adminManage answers not_found. The world's removeGroup, lockJoins, newClassCode and
+ *      startDecision stand in.
+ *   9. No admin reveal or summary, which need the cookie. The world's reveal stands in, and its
+ *      adminChat stands in for the admin's chat, without the admin's rate limit.
  *  10. A commit or chat message moves only the group's version, as no session version is kept.
  * Routes that later items build answer not_found here too, as they do on the server for now.
  */
@@ -25,7 +27,7 @@ import { centralMonth, effectiveExpiry, next3amCentral, type ExpiryFields } from
 import type { TokenStore } from "./polling.js";
 import { memoryTokenStore, withCodeToken, withoutSeat } from "./polling.js";
 import {
-  actingStation, parseSince, playIsOver, playUntil, CHAT_INTERVAL_MS, CODE_ALPHABET, CODE_LENGTH, cleanChat, cleanNickname, isRoundChoice, isRoundPrediction, isCodeFormat, isRoomScenario, MAX_ACTIONS_PER_GROUP,
+  actingStation, cleanInstructorName, parseSince, playIsOver, playUntil, CHAT_INTERVAL_MS, CODE_ALPHABET, CODE_LENGTH, cleanChat, cleanNickname, isRoundChoice, isRoundPrediction, isCodeFormat, isRoomScenario, MAX_ACTIONS_PER_GROUP,
   MAX_GROUP_ROWS_PER_SESSION, MAX_GROUPS_PER_SESSION, newPlayerToken, normalizeCode, parseClientAction, phaseAllows,
   POLL_PAGE_ACTIONS, POLL_PAGE_CHAT, sameAction, sameVersions, scenarioIsValid, SEATS_PER_GROUP,
   stationsAfterJoin,
@@ -41,7 +43,7 @@ type FakeGroup = {
   locked: boolean; actions: Action[]; chat: (ChatMessage & { author: string })[]; members: FakeMember[]; committed: Set<number>;
 };
 type FakeSession = {
-  id: string; classCode: string; scenario: Scenario; seeds: Record<string, number>; phase: Phase; attempt: number;
+  id: string; classCode: string; scenario: Scenario; instructorName: string; seeds: Record<string, number>; phase: Phase; attempt: number;
   revealedAttempt: number | null; createdAt: number; expiresAt: number; lastActivityAt: number; playStartedAt: number | null; joinsLocked: boolean;
   decisions: { attempt: number; decision: GroupDecision }[];
 };
@@ -151,6 +153,30 @@ export class LocalFakeWorld {
   reassign(groupId: string, seat: number, stations: number[]): void {
     const member = this.groups.get(groupId)?.members.find((m) => m.seat === seat && !m.left);
     if (member) member.stations = [...stations];
+  }
+
+  /** Moves the class from hand play on to the shared call, as admin/manage startDecision does. */
+  startDecision(sessionId: string): Result<AdminManaged> {
+    const session = this.activeSession(sessionId);
+    if (!session) return refuse("token_expired");
+    if (session.phase === "ended") return refuse("session_ended");
+    if (session.phase !== "guided") return refuse("not_in_this_phase");
+    this.setPhase(sessionId, "decision");
+    return yes({ classCode: null });
+  }
+
+  /** A message from the admin, signed with the instructor's name, as the chat route posts it. */
+  adminChat(groupId: string, text: string): Result<{ messageId: number }> {
+    const group = this.groups.get(groupId);
+    const session = group && this.activeSession(group.sessionId);
+    if (!group || !session) return refuse("wrong_group");
+    if (session.phase === "ended") return refuse("session_ended");
+    const clean = cleanChat(text);
+    if (clean === null) return refuse("invalid_request");
+    const id = this.nextChatId++;
+    group.chat.push({ id, seat: null, nickname: session.instructorName, text: clean, createdAt: this.now(), mine: false, author: "" });
+    group.version++;
+    return yes({ messageId: id });
   }
 
   setPhase(sessionId: string, phase: Phase): void {
@@ -263,11 +289,13 @@ class LocalFakeClient implements Transport {
     });
   }
 
-  createSession(instructorCode: string, from: { scenarioCode: string } | { settings: Scenario }): Promise<Result<SessionCreated>> {
+  createSession(instructorCode: string, from: { scenarioCode: string } | { settings: Scenario }, name?: string): Promise<Result<SessionCreated>> {
     const input = clone(from);
     return this.world.call((): Result<SessionCreated> => {
       if (!instructorCode) return refuse("missing_token");
       if (instructorCode !== this.world.options.instructorCode) return refuse("invalid_instructor_code");
+      const instructorName = cleanInstructorName(name);
+      if (instructorName === null) return refuse("invalid_request");
       let scenario: unknown;
       if ("scenarioCode" in input) {
         scenario = this.world.scenario(normalizeCode(input.scenarioCode));
@@ -286,7 +314,7 @@ class LocalFakeClient implements Transport {
       if (this.world.sessionCount >= MAX_SESSIONS) return refuse("session_limit_reached");
       this.world.sessionCount++;
       const session: FakeSession = {
-        id: crypto.randomUUID(), classCode: randomCode(), scenario, seeds: { "1": randomSeed() },
+        id: crypto.randomUUID(), classCode: randomCode(), scenario, instructorName, seeds: { "1": randomSeed() },
         phase: scenario.guidedRounds > 0 ? "guided" : "decision", attempt: 1, revealedAttempt: null,
         createdAt: now, expiresAt: next3amCentral(now), lastActivityAt: 0, playStartedAt: null, joinsLocked: false, decisions: [],
       };
@@ -408,6 +436,7 @@ class LocalFakeClient implements Transport {
       if (action.seat !== member.seat) return refuse("wrong_seat");
       const station = actingStation(action);
       if (station !== null && !member.stations.includes(station)) return refuse("wrong_seat");
+      if (action.kind === "hold" && action.by !== action.station) return refuse("invalid_request");
       const committed = group.committed.has(session.attempt);
       if (action.kind === "rewind" && committed) return refuse("rewind_after_commit");
       if (!phaseAllows(action.kind, session.phase)) return refuse("not_in_this_phase");
