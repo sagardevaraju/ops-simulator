@@ -4,7 +4,7 @@
  */
 import "uplot/dist/uPlot.min.css";
 import "../ui/styles.css";
-import { h } from "../ui/dom";
+import { h, svg } from "../ui/dom";
 import { experimentsScreen } from "../ui/experiments";
 import { decisionGameScreen } from "../ui/decisionGame";
 import { handPlayScreen } from "../ui/handPlay";
@@ -24,15 +24,18 @@ root.dataset.theme = "dark";
 
 // ---------- Shell ----------
 
-// The home page's Play button is the one way into hand play, so the header links only the other two
-// screens, by Sagar's decision of 2026-11-04. The old experiment tables and the correctness checks
-// sit on routes nothing links to.
-const NAV: { id: Screen["nav"]; href: string; label: string }[] = [
-  { id: "decide", href: "#/decide", label: "Plan a shift" },
-  { id: "simulate", href: "#/simulate", label: "Run a simulation" },
+// The header's switch names the three modes, Play, Plan and Watch. Play is back in the header because
+// it is one of the three, by Sagar's decision of 2026-11-04. The old experiment tables and the
+// correctness checks sit on routes nothing links to.
+const NAV: { id: Screen["nav"]; href: string; label: string; icon: string }[] = [
+  // A play triangle, a target and a screen, drawn in strokes like the method markers.
+  { id: "play", href: "#/play", label: "Play", icon: "M8 5.5v13l10.5-6.5z" },
+  { id: "decide", href: "#/decide", label: "Plan", icon: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" },
+  { id: "simulate", href: "#/simulate", label: "Watch", icon: "M4 5.5h16v10H4zM9 19.5h6M12 15.5v4" },
 ];
 
-const navLinks = NAV.map((item) => h("a", { href: item.href, "data-nav": item.id ?? "" }, item.label));
+const navIcon = (d: string) => svg("svg", { class: "switch-icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d }));
+const navLinks = NAV.map((item) => h("a", { href: item.href, "data-nav": item.id ?? "" }, navIcon(item.icon), h("span", {}, item.label)));
 const main = h("main", { id: "main", class: "shell" });
 
 function shell(): void {
@@ -49,8 +52,10 @@ function shell(): void {
         h(
           "div",
           { class: "app-header-inner" },
-          h("a", { class: "brand", href: "#/" }, h("span", { class: "brand-mark", "aria-hidden": "true" }), h("span", {}, "Push and Pull", h("span", { class: "brand-sub" }, " Production Control Simulator"))),
+          // The brand left, the switch centred on the window, and an empty right side as wide as the brand's.
+          h("a", { class: "brand", href: "#/", "aria-label": "Push and Pull" }, h("span", { class: "brand-mark", "aria-hidden": "true" }), h("span", { class: "brand-name" }, "Push and Pull")),
           h("nav", { class: "app-nav", "aria-label": "Screens" }, navLinks),
+          h("span", { class: "app-header-end", "aria-hidden": "true" }),
         ),
       ),
       main,

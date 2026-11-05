@@ -90,7 +90,7 @@ for (const width of WIDTHS) {
     test(`the settings drawer comes from the method list and is open on first load at ${width} ${theme}`, async ({ page }, info) => {
       await open(page, "#/simulate", width, theme);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
-      await expect(page.getByRole("link", { name: "Run a simulation" })).toHaveAttribute("aria-current", "page");
+      await expect(page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Watch" })).toHaveAttribute("aria-current", "page");
       // The game frame covers the site header, as hand play does, and the settings are open for a first look.
       await expect(sim(page)).toHaveCSS("position", "fixed");
       await expect(drawer(page)).toBeVisible();
@@ -531,7 +531,7 @@ test("reduced motion still runs the line, with every move a jump", async ({ page
 test("the old instructors' page opens at its unlinked route, and old links land on the simulation", async ({ page }) => {
   await open(page, "#/", 1440, "dark");
   await expect(page.getByRole("link", { name: "For instructors" })).toHaveCount(0);
-  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Run a simulation" }).click();
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Watch" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
   // Home leads back out of the full window frame.
   await page.getByRole("link", { name: "Home" }).click();

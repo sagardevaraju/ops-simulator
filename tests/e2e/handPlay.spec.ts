@@ -205,7 +205,8 @@ test("without WebGL the flat board takes over", async ({ page }) => {
 
 test("the home screen's start button opens hand play", async ({ page }) => {
   await open(page, "#/", 1440, "dark");
-  await page.getByRole("link", { name: "Play", exact: true }).click();
+  // The page's own Play button, not the header switch's Play link.
+  await page.locator("main [data-cta=play]").click();
   await expect(page).toHaveURL(/#\/play$/);
   await expect(page.locator('[data-overlay="intro"]')).toBeVisible();
 });

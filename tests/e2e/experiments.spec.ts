@@ -79,7 +79,7 @@ test("the experiments open at their unlinked route, and the header leads to the 
   await open(page, "#/_experiments", 1440, "dark");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("When does push equal pull?");
   await open(page, "#/", 1440, "dark");
-  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Run a simulation" }).click();
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Watch" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run a simulation");
   await twoFrames(page);
 });

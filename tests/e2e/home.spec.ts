@@ -20,6 +20,23 @@ const ONE_SCREEN = new Set(["1024x768", "1280x720", "1440x760", "1440x900", "192
 /** Everything a visitor must see on the home page, in the order a narrow window stacks it. */
 const PARTS = ["h1", "[data-cta=play]", ".home-board[data-method=push]", ".home-board[data-method=push] .home-board-nums", ".home-board[data-method=conwip]", ".home-board[data-method=conwip] .home-board-nums", ".home-learn li >> nth=0", ".home-learn li >> nth=1", ".home-learn li >> nth=2", "[data-route=decide]", "[data-route=simulate]"];
 
+/**
+ * Header A: the brand left and one switch centred on the window, with exactly Play, Plan and Watch.
+ * None is current on the home page. Each link is a 44px tap target, and the brand keeps its name on a phone.
+ */
+async function expectHeader(page: Page, width: number): Promise<void> {
+  const nav = page.getByRole("navigation", { name: "Screens" });
+  await expect(nav.getByRole("link")).toHaveText(["Play", "Plan", "Watch"]);
+  expect(await nav.getByRole("link").evaluateAll((els) => els.map((e) => e.getAttribute("href")))).toEqual(["#/play", "#/decide", "#/simulate"]);
+  await expect(nav.locator("[aria-current]")).toHaveCount(0);
+  await expect(nav.locator("svg")).toHaveCount(3);
+  for (const link of await nav.getByRole("link").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const box = (await nav.boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - width / 2), "the switch sits at the window's centre").toBeLessThanOrEqual(2);
+  await expect(page.getByRole("link", { name: "Push and Pull", exact: true })).toHaveAttribute("href", "#/");
+  await expect(page.locator(".app-header")).not.toContainText("Production Control Simulator");
+}
+
 const board = (page: Page, method: "push" | "conwip") => page.locator(`.home-board[data-method="${method}"]`);
 const num = async (page: Page, method: "push" | "conwip", key: "round" | "floor" | "shipped") => Number(await board(page, method).getAttribute(`data-${key}`));
 
@@ -73,6 +90,7 @@ for (const size of SIZES) {
     // No dashes and no semicolons in the page's prose.
     for (const text of await page.locator("h1, .lede, .home-cta, .home-route, .home-learn").allInnerTexts()) expect(text).not.toMatch(/[-–—;]/);
     await expect(page.getByRole("link", { name: "For instructors" })).toHaveCount(0);
+    await expectHeader(page, size.width);
     await expect(page.locator('a[href*="checks"]')).toHaveCount(0);
     await expect(page.locator(".home-stage")).toHaveAttribute("role", "group");
     // The headline leads, with no nameplate repeating the header's brand, and the board calls the capped line Pull.
@@ -204,7 +222,7 @@ test("an unknown route shows a plain plate with a way on", async ({ page }, info
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.locator("main .andon")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Go to the start" })).toHaveAttribute("href", "#/");
-  await expect(page.getByRole("link", { name: "Play" })).toHaveAttribute("href", "#/play");
+  await expect(page.locator("main").getByRole("link", { name: "Play" })).toHaveAttribute("href", "#/play");
   await expectHouseWords(page);
   await expectNoOverflow(page);
   await shoot(page, "not-found-1440-dark", info);
@@ -231,5 +249,25 @@ test("Plan a shift and the not found page never scroll sideways on a phone", asy
   await page.getByRole("button", { name: "Make your call" }).click();
   await expect(page.locator("main h1")).toHaveText("Make your call");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await twoFrames(page);
+});
+
+test("the header switch marks Plan on Plan a shift, never in yellow, and stays centred on a phone", async ({ page }, info) => {
+  await open(page, "#/decide", 1440, "dark");
+  const nav = page.getByRole("navigation", { name: "Screens" });
+  await expect(nav.getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.locator("[aria-current]")).toHaveCount(1);
+  const background = await nav.getByRole("link", { name: "Plan" }).evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(background).not.toBe("rgb(255, 210, 63)");
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    const box = (await nav.boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - width / 2), `centred at ${width}`).toBeLessThanOrEqual(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  // At 375 the brand is the mark alone, and the header stays one row.
+  await expect(page.locator(".brand-name")).toBeHidden();
+  expect((await page.locator(".app-header").boundingBox())!.height).toBeLessThanOrEqual(64);
+  if (info.project.name === "chromium") await page.locator(".app-header").screenshot({ path: new URL("../../docs/design_screens/header-375-dark.png", import.meta.url).pathname });
   await twoFrames(page);
 });
