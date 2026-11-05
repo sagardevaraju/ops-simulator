@@ -1,0 +1,5830 @@
+{
+ "generatedBy": "deck/numbers.ts, run with npx --yes tsx@4.23.15 as its header says",
+ "quick": false,
+ "hero": {
+  "source": "src/ui/simModel.ts HERO_SHARED and SIM.seed, played by heroLine to HERO.stillRound",
+  "boards": [
+   {
+    "method": "push",
+    "round": 240,
+    "floor": 36,
+    "shipped": 162,
+    "totalCards": null
+   },
+   {
+    "method": "conwip",
+    "round": 240,
+    "floor": 12,
+    "shipped": 161,
+    "totalCards": 12
+   }
+  ]
+ },
+ "rows": [
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=-0.2|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 1.1,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.551,
+   "throughput": {
+    "mean": 0.7929025000000006,
+    "se": 0.0003724485647939666,
+    "n": 200,
+    "lo": 0.7921680477364296,
+    "hi": 0.7936369522635717
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.2070861488378844,
+    "se": 0.0004146486977074932,
+    "n": 200,
+    "lo": 0.2062684797597755,
+    "hi": 0.2079038179159933
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.09999971874998222,
+    "se": 1.4756554416080255e-17,
+    "n": 200,
+    "lo": 0.09999971874998219,
+    "hi": 0.09999971874998224
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.2071 jobs a round.",
+    "The outside backlog keeps growing, by 0.1000 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=-0.2|stations=3|hand_off=none",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "none"
+   },
+   "ordersPerRound": 1.1,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.827,
+   "throughput": {
+    "mean": 0.7929012499999999,
+    "se": 0.00037311880534490646,
+    "n": 200,
+    "lo": 0.7921654760514062,
+    "hi": 0.7936370239485936
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.20708967332060454,
+    "se": 0.00041470650636039495,
+    "n": 200,
+    "lo": 0.20627189024636303,
+    "hi": 0.20790745639484606
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.09999971874998222,
+    "se": 1.4756554416080255e-17,
+    "n": 200,
+    "lo": 0.09999971874998219,
+    "hi": 0.09999971874998224
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.2071 jobs a round.",
+    "The outside backlog keeps growing, by 0.1000 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=-0.2|stations=3|hand_off=literal",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 1.1,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.774,
+   "throughput": {
+    "mean": 0.7928962500000004,
+    "se": 0.000372551796928256,
+    "n": 200,
+    "lo": 0.7921615941671801,
+    "hi": 0.7936309058328207
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.10709069619316847,
+    "se": 0.0004148323366864628,
+    "n": 200,
+    "lo": 0.10627266498703294,
+    "hi": 0.10790872739930399
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.19999909999994314,
+    "se": 4.3285892953835417e-17,
+    "n": 200,
+    "lo": 0.19999909999994306,
+    "hi": 0.19999909999994323
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.1071 jobs a round.",
+    "The outside backlog keeps growing, by 0.2000 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=-0.2|stations=3|hand_off=none",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "none"
+   },
+   "ordersPerRound": 1.1,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.403,
+   "throughput": {
+    "mean": 0.7928912499999998,
+    "se": 0.00037322266204616305,
+    "n": 200,
+    "lo": 0.7921552712505382,
+    "hi": 0.7936272287494615
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.10709702706403292,
+    "se": 0.00041495796320850116,
+    "n": 200,
+    "lo": 0.10627874812789599,
+    "hi": 0.10791530600016984
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.19999909999994314,
+    "se": 4.3285892953835417e-17,
+    "n": 200,
+    "lo": 0.19999909999994306,
+    "hi": 0.19999909999994323
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.1071 jobs a round.",
+    "The outside backlog keeps growing, by 0.2000 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=-0.2|stations=3|hand_off=literal",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 1.1,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.296,
+   "throughput": {
+    "mean": 0.7929025000000006,
+    "se": 0.0003724485647939666,
+    "n": 200,
+    "lo": 0.7921680477364296,
+    "hi": 0.7936369522635717
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.3070858675878667,
+    "se": 0.0004146486977074932,
+    "n": 200,
+    "lo": 0.3062681985097578,
+    "hi": 0.30790353666597564
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.3071 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=-0.2|stations=3|hand_off=none",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "none"
+   },
+   "ordersPerRound": 1.1,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.751,
+   "throughput": {
+    "mean": 0.7929012499999999,
+    "se": 0.00037311880534490646,
+    "n": 200,
+    "lo": 0.7921654760514062,
+    "hi": 0.7936370239485936
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.3070893920705871,
+    "se": 0.0004147065063603948,
+    "n": 200,
+    "lo": 0.3062716089963456,
+    "hi": 0.3079071751448286
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.3071 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=-0.2|stations=3|hand_off=literal",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 1.1,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 11.012,
+   "throughput": {
+    "mean": 0.7104175,
+    "se": 0.0003407477275332817,
+    "n": 200,
+    "lo": 0.7097455603996099,
+    "hi": 0.7110894396003902
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.3895569761619986,
+    "se": 0.00036883772650525944,
+    "n": 200,
+    "lo": 0.3888296443134464,
+    "hi": 0.39028430801055075
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.3896 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=-0.2|stations=3|hand_off=none",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "none"
+   },
+   "ordersPerRound": 1.1,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 30.266,
+   "throughput": {
+    "mean": 0.7445637500000002,
+    "se": 0.0003404152314992435,
+    "n": 200,
+    "lo": 0.7438924660672321,
+    "hi": 0.7452350339327682
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.35529782696439555,
+    "se": 0.00037173379680413197,
+    "n": 200,
+    "lo": 0.3545647841920071,
+    "hi": 0.356030869736784
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.3553 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=-0.2|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 1.1,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 31.821,
+   "throughput": {
+    "mean": 0.7616699999999997,
+    "se": 0.0003233518316558234,
+    "n": 200,
+    "lo": 0.7610323643446688,
+    "hi": 0.7623076356553307
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.33829417894916747,
+    "se": 0.00035678520231716154,
+    "n": 200,
+    "lo": 0.3375906141506416,
+    "hi": 0.3389977437476933
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.3383 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=-0.2|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "none"
+   },
+   "ordersPerRound": 1.1,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 31.894,
+   "throughput": {
+    "mean": 0.7698737499999999,
+    "se": 0.00032734943938370254,
+    "n": 200,
+    "lo": 0.7692282312372491,
+    "hi": 0.7705192687627507
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.3300497015187315,
+    "se": 0.00036083462230259263,
+    "n": 200,
+    "lo": 0.32933815144128237,
+    "hi": 0.3307612515961806
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.3300 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=-0.15|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 1.035294,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.573,
+   "throughput": {
+    "mean": 0.7928987500000005,
+    "se": 0.00037257632813820135,
+    "n": 200,
+    "lo": 0.7921640457927083,
+    "hi": 0.7936334542072928
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.14826478950873684,
+    "se": 0.0004147295363846875,
+    "n": 200,
+    "lo": 0.1474469610202957,
+    "hi": 0.14908261799717798
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.0941182334761394,
+    "se": 1.3772784121674906e-17,
+    "n": 200,
+    "lo": 0.09411823347613937,
+    "hi": 0.09411823347613943
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.1483 jobs a round.",
+    "The outside backlog keeps growing, by 0.0941 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=-0.15|stations=3|hand_off=none",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "none"
+   },
+   "ordersPerRound": 1.035294,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.109,
+   "throughput": {
+    "mean": 0.79289375,
+    "se": 0.0003732010346297875,
+    "n": 200,
+    "lo": 0.7921578138988565,
+    "hi": 0.7936296861011434
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.14827161361478844,
+    "se": 0.0004148887274555514,
+    "n": 200,
+    "lo": 0.14745347120852512,
+    "hi": 0.14908975602105176
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.0941182334761394,
+    "se": 1.3772784121674906e-17,
+    "n": 200,
+    "lo": 0.09411823347613937,
+    "hi": 0.09411823347613943
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.1483 jobs a round.",
+    "The outside backlog keeps growing, by 0.0941 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=-0.15|stations=3|hand_off=literal",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 1.035294,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.626,
+   "throughput": {
+    "mean": 0.7928612500000004,
+    "se": 0.00037231322886710207,
+    "n": 200,
+    "lo": 0.7921270646129519,
+    "hi": 0.7935954353870489
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.05417363806272739,
+    "se": 0.00041482839576898503,
+    "n": 200,
+    "lo": 0.053355614627908596,
+    "hi": 0.05499166149754618
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.18823602520225102,
+    "se": 3.935081177621402e-17,
+    "n": 200,
+    "lo": 0.18823602520225094,
+    "hi": 0.1882360252022511
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0542 jobs a round.",
+    "The outside backlog keeps growing, by 0.1882 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=-0.15|stations=3|hand_off=none",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "none"
+   },
+   "ordersPerRound": 1.035294,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.314,
+   "throughput": {
+    "mean": 0.7928599999999996,
+    "se": 0.0003726671153918366,
+    "n": 200,
+    "lo": 0.7921251167642178,
+    "hi": 0.7935948832357813
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.05417882279336391,
+    "se": 0.00041480069275827376,
+    "n": 200,
+    "lo": 0.05336085398766937,
+    "hi": 0.05499679159905845
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.18823602520225102,
+    "se": 3.935081177621402e-17,
+    "n": 200,
+    "lo": 0.18823602520225094,
+    "hi": 0.1882360252022511
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0542 jobs a round.",
+    "The outside backlog keeps growing, by 0.1882 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=-0.15|stations=3|hand_off=literal",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 1.035294,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.292,
+   "throughput": {
+    "mean": 0.7929025000000006,
+    "se": 0.0003724485647939666,
+    "n": 200,
+    "lo": 0.7921680477364296,
+    "hi": 0.7936369522635717
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.24238111682506985,
+    "se": 0.00041464869770749317,
+    "n": 200,
+    "lo": 0.24156344774696095,
+    "hi": 0.24319878590317875
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.2424 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=-0.15|stations=3|hand_off=none",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "none"
+   },
+   "ordersPerRound": 1.035294,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.475,
+   "throughput": {
+    "mean": 0.7929012499999999,
+    "se": 0.00037311880534490646,
+    "n": 200,
+    "lo": 0.7921654760514062,
+    "hi": 0.7936370239485936
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.24238464130779003,
+    "se": 0.0004147065063603949,
+    "n": 200,
+    "lo": 0.2415668582335485,
+    "hi": 0.24320242438203155
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.2424 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=-0.15|stations=3|hand_off=literal",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 1.035294,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 11.131,
+   "throughput": {
+    "mean": 0.7104175,
+    "se": 0.0003407477275332817,
+    "n": 200,
+    "lo": 0.7097455603996099,
+    "hi": 0.7110894396003902
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.3248522253992016,
+    "se": 0.00036883772650525944,
+    "n": 200,
+    "lo": 0.32412489355064944,
+    "hi": 0.3255795572477538
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.3249 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=-0.15|stations=3|hand_off=none",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "none"
+   },
+   "ordersPerRound": 1.035294,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 27.034,
+   "throughput": {
+    "mean": 0.7445637500000002,
+    "se": 0.0003404152314992435,
+    "n": 200,
+    "lo": 0.7438924660672321,
+    "hi": 0.7452350339327682
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.29059307620159863,
+    "se": 0.00037173379680413197,
+    "n": 200,
+    "lo": 0.2898600334292102,
+    "hi": 0.2913261189739871
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2906 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=-0.15|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 1.035294,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 29.129,
+   "throughput": {
+    "mean": 0.7616699999999997,
+    "se": 0.0003233518316558234,
+    "n": 200,
+    "lo": 0.7610323643446688,
+    "hi": 0.7623076356553307
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.27358942818637044,
+    "se": 0.00035678520231716127,
+    "n": 200,
+    "lo": 0.2728858633878446,
+    "hi": 0.2742929929848963
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2736 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=-0.15|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "none"
+   },
+   "ordersPerRound": 1.035294,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 28.898,
+   "throughput": {
+    "mean": 0.7698737499999999,
+    "se": 0.00032734943938370254,
+    "n": 200,
+    "lo": 0.7692282312372491,
+    "hi": 0.7705192687627507
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.26534495075593434,
+    "se": 0.00036083462230259247,
+    "n": 200,
+    "lo": 0.26463340067848523,
+    "hi": 0.26605650083338345
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2653 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=-0.1|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.977778,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.686,
+   "throughput": {
+    "mean": 0.7928950000000005,
+    "se": 0.00037263643752706794,
+    "n": 200,
+    "lo": 0.792160177259625,
+    "hi": 0.793629822740376
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.09597929662323729,
+    "se": 0.00041485047684950284,
+    "n": 200,
+    "lo": 0.09516122964549445,
+    "hi": 0.09679736360098012
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.0888894365868396,
+    "se": 1.2789013827269555e-17,
+    "n": 200,
+    "lo": 0.08888943658683958,
+    "hi": 0.08888943658683963
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0960 jobs a round.",
+    "The outside backlog keeps growing, by 0.0889 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=-0.1|stations=3|hand_off=none",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.977778,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.161,
+   "throughput": {
+    "mean": 0.7928912499999998,
+    "se": 0.00037322266204616305,
+    "n": 200,
+    "lo": 0.7921552712505382,
+    "hi": 0.7936272287494615
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.09598526955704807,
+    "se": 0.00041495796320850116,
+    "n": 200,
+    "lo": 0.09516699062091115,
+    "hi": 0.096803548493185
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.0888894365868396,
+    "se": 1.2789013827269555e-17,
+    "n": 200,
+    "lo": 0.08888943658683958,
+    "hi": 0.08888943658683963
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0960 jobs a round.",
+    "The outside backlog keeps growing, by 0.0889 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=-0.1|stations=3|hand_off=literal",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.977778,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 10.599,
+   "throughput": {
+    "mean": 0.7913324999999999,
+    "se": 0.0003432547711827158,
+    "n": 200,
+    "lo": 0.7906556166192942,
+    "hi": 0.7920093833807056
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.008532933912527116,
+    "se": 0.00039441308017693636,
+    "n": 200,
+    "lo": 0.007755168586251155,
+    "hi": 0.009310699238803077
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.177777997829875,
+    "se": 9.837702944053505e-18,
+    "n": 200,
+    "lo": 0.17777799782987497,
+    "hi": 0.17777799782987502
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0085 jobs a round.",
+    "The outside backlog keeps growing, by 0.1778 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=-0.1|stations=3|hand_off=none",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.977778,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 10.309,
+   "throughput": {
+    "mean": 0.7913287499999998,
+    "se": 0.0003432660595305458,
+    "n": 200,
+    "lo": 0.7906518443591665,
+    "hi": 0.7920056556408331
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.008538642057883879,
+    "se": 0.00039565419643529815,
+    "n": 200,
+    "lo": 0.007758429304683847,
+    "hi": 0.009318854811083912
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.177777997829875,
+    "se": 9.837702944053505e-18,
+    "n": 200,
+    "lo": 0.17777799782987497,
+    "hi": 0.17777799782987502
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0085 jobs a round.",
+    "The outside backlog keeps growing, by 0.1778 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=-0.1|stations=3|hand_off=literal",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.977778,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.24,
+   "throughput": {
+    "mean": 0.7929012500000006,
+    "se": 0.00037245745052253787,
+    "n": 200,
+    "lo": 0.7921667802141618,
+    "hi": 0.7936357197858394
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.18486533476111464,
+    "se": 0.00041467106371025525,
+    "n": 200,
+    "lo": 0.1840476215782275,
+    "hi": 0.18568304794400178
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.1849 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=-0.1|stations=3|hand_off=none",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.977778,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.351,
+   "throughput": {
+    "mean": 0.7928974999999998,
+    "se": 0.00037306110988488586,
+    "n": 200,
+    "lo": 0.7921618398243273,
+    "hi": 0.7936331601756723
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.18487153241837703,
+    "se": 0.0004148115805764784,
+    "n": 200,
+    "lo": 0.18405354214238168,
+    "hi": 0.1856895226943724
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.1849 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=-0.1|stations=3|hand_off=literal",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.977778,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 10.211,
+   "throughput": {
+    "mean": 0.7104175,
+    "se": 0.0003407477275332817,
+    "n": 200,
+    "lo": 0.7097455603996099,
+    "hi": 0.7110894396003902
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.26733555524190966,
+    "se": 0.00036883772650525955,
+    "n": 200,
+    "lo": 0.2666082233933575,
+    "hi": 0.26806288709046183
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2673 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=-0.1|stations=3|hand_off=none",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.977778,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 24.931,
+   "throughput": {
+    "mean": 0.7445637500000002,
+    "se": 0.0003404152314992435,
+    "n": 200,
+    "lo": 0.7438924660672321,
+    "hi": 0.7452350339327682
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.23307640604430652,
+    "se": 0.0003717337968041318,
+    "n": 200,
+    "lo": 0.23234336327191807,
+    "hi": 0.23380944881669496
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2331 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=-0.1|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.977778,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 25.967,
+   "throughput": {
+    "mean": 0.7616699999999997,
+    "se": 0.0003233518316558234,
+    "n": 200,
+    "lo": 0.7610323643446688,
+    "hi": 0.7623076356553307
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.21607275802907858,
+    "se": 0.00035678520231716143,
+    "n": 200,
+    "lo": 0.21536919323055273,
+    "hi": 0.21677632282760442
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2161 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=-0.1|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.977778,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 25.939,
+   "throughput": {
+    "mean": 0.7698737499999999,
+    "se": 0.00032734943938370254,
+    "n": 200,
+    "lo": 0.7692282312372491,
+    "hi": 0.7705192687627507
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.20782828059864247,
+    "se": 0.0003608346223025926,
+    "n": 200,
+    "lo": 0.20711673052119337,
+    "hi": 0.20853983067609158
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2078 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=-0.05|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.926316,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.828,
+   "throughput": {
+    "mean": 0.7928500000000004,
+    "se": 0.00037236511503425284,
+    "n": 200,
+    "lo": 0.792115712295702,
+    "hi": 0.7935842877042988
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.049231453207122085,
+    "se": 0.0004149330005161942,
+    "n": 200,
+    "lo": 0.0484132234963215,
+    "hi": 0.05004968291792267
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.0842102178881384,
+    "se": 1.5740324710485605e-17,
+    "n": 200,
+    "lo": 0.08421021788813837,
+    "hi": 0.08421021788813843
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0492 jobs a round.",
+    "The outside backlog keeps growing, by 0.0842 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=-0.05|stations=3|hand_off=none",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.926316,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.228,
+   "throughput": {
+    "mean": 0.7928462499999998,
+    "se": 0.00037255348297375964,
+    "n": 200,
+    "lo": 0.7921115908423716,
+    "hi": 0.7935809091576279
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.049236867391835464,
+    "se": 0.0004148614793697547,
+    "n": 200,
+    "lo": 0.04841877871760439,
+    "hi": 0.05005495606606654
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.0842102178881384,
+    "se": 1.5740324710485605e-17,
+    "n": 200,
+    "lo": 0.08421021788813837,
+    "hi": 0.08421021788813843
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0492 jobs a round.",
+    "The outside backlog keeps growing, by 0.0842 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=-0.05|stations=3|hand_off=literal",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.926316,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 23.532,
+   "throughput": {
+    "mean": 0.7578649999999996,
+    "se": 0.0000959912579771732,
+    "n": 200,
+    "lo": 0.7576757094418701,
+    "hi": 0.758054290558129
+   },
+   "floorWip": {
+    "mean": 11.936507500000003,
+    "se": 0.07450035445410771,
+    "n": 200,
+    "lo": 11.789596062722923,
+    "hi": 12.083418937277083
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000015562511285156927,
+    "se": 0.00006772647118314984,
+    "n": 200,
+    "lo": -0.00011799112474955952,
+    "hi": 0.00014911614731987337
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.16842081546380094,
+    "se": 1.9675405888107006e-18,
+    "n": 200,
+    "lo": 0.16842081546380094,
+    "hi": 0.16842081546380094
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1684 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=-0.05|stations=3|hand_off=none",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.926316,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 22.762,
+   "throughput": {
+    "mean": 0.7578699999999999,
+    "se": 0.000097002175803189,
+    "n": 200,
+    "lo": 0.7576787159561766,
+    "hi": 0.7580612840438232
+   },
+   "floorWip": null,
+   "floorState": "notSettled",
+   "floorGrowth": {
+    "mean": 0.000010688370668023178,
+    "se": 0.0000672531509214831,
+    "n": 200,
+    "lo": -0.00012193189853316154,
+    "hi": 0.0001433086398692079
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.16842081546380094,
+    "se": 1.9675405888107006e-18,
+    "n": 200,
+    "lo": 0.16842081546380094,
+    "hi": 0.16842081546380094
+   },
+   "customerWait": null,
+   "reasons": [
+    "Over the 4000 measured rounds, drift could change the floor by more than 5%.",
+    "The outside backlog keeps growing, by 0.1684 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=-0.05|stations=3|hand_off=literal",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.926316,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.223,
+   "throughput": {
+    "mean": 0.7928987500000005,
+    "se": 0.00037257632813820135,
+    "n": 200,
+    "lo": 0.7921640457927083,
+    "hi": 0.7936334542072928
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.1334035952986622,
+    "se": 0.00041472953638468745,
+    "n": 200,
+    "lo": 0.13258576681022105,
+    "hi": 0.13422142378710333
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.1334 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=-0.05|stations=3|hand_off=none",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.926316,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.151,
+   "throughput": {
+    "mean": 0.79289375,
+    "se": 0.0003732010346297875,
+    "n": 200,
+    "lo": 0.7921578138988565,
+    "hi": 0.7936296861011434
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.13341041940471374,
+    "se": 0.00041488872745555166,
+    "n": 200,
+    "lo": 0.13259227699845041,
+    "hi": 0.13422856181097706
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.1334 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=-0.05|stations=3|hand_off=literal",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.926316,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 10.14,
+   "throughput": {
+    "mean": 0.7104175,
+    "se": 0.0003407477275332817,
+    "n": 200,
+    "lo": 0.7097455603996099,
+    "hi": 0.7110894396003902
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.2158727977129873,
+    "se": 0.00036883772650525944,
+    "n": 200,
+    "lo": 0.21514546586443514,
+    "hi": 0.21660012956153948
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2159 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=-0.05|stations=3|hand_off=none",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.926316,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 24.272,
+   "throughput": {
+    "mean": 0.7445637500000002,
+    "se": 0.0003404152314992435,
+    "n": 200,
+    "lo": 0.7438924660672321,
+    "hi": 0.7452350339327682
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.18161364851538442,
+    "se": 0.0003717337968041319,
+    "n": 200,
+    "lo": 0.18088060574299597,
+    "hi": 0.18234669128777287
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1816 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=-0.05|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.926316,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 23.723,
+   "throughput": {
+    "mean": 0.7616699999999997,
+    "se": 0.0003233518316558234,
+    "n": 200,
+    "lo": 0.7610323643446688,
+    "hi": 0.7623076356553307
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.16461000050015628,
+    "se": 0.00035678520231716154,
+    "n": 200,
+    "lo": 0.16390643570163044,
+    "hi": 0.16531356529868213
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1646 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=-0.05|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.926316,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 27.116,
+   "throughput": {
+    "mean": 0.7698737499999999,
+    "se": 0.00032734943938370254,
+    "n": 200,
+    "lo": 0.7692282312372491,
+    "hi": 0.7705192687627507
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.15636552306972018,
+    "se": 0.00036083462230259247,
+    "n": 200,
+    "lo": 0.15565397299227107,
+    "hi": 0.1570770731471693
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1564 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 10.077,
+   "throughput": {
+    "mean": 0.7913324999999999,
+    "se": 0.0003432547711827158,
+    "n": 200,
+    "lo": 0.7906556166192942,
+    "hi": 0.7920093833807056
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.008532933912527116,
+    "se": 0.00039441308017693636,
+    "n": 200,
+    "lo": 0.007755168586251155,
+    "hi": 0.009310699238803077
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0085 jobs a round.",
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0|stations=3|hand_off=none",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.966,
+   "throughput": {
+    "mean": 0.7913287499999998,
+    "se": 0.0003432660595305458,
+    "n": 200,
+    "lo": 0.7906518443591665,
+    "hi": 0.7920056556408331
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.008538642057883879,
+    "se": 0.00039565419643529815,
+    "n": 200,
+    "lo": 0.007758429304683847,
+    "hi": 0.009318854811083912
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0085 jobs a round.",
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=0|stations=3|hand_off=literal",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 21.245,
+   "throughput": {
+    "mean": 0.7200249999999991,
+    "se": 0.00005485247460096261,
+    "n": 200,
+    "lo": 0.719916833321587,
+    "hi": 0.7201331666784113
+   },
+   "floorWip": {
+    "mean": 7.921012499999997,
+    "se": 0.0241358172008639,
+    "n": 200,
+    "lo": 7.873417725172181,
+    "hi": 7.968607274827813
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.0000038118949257434345,
+    "se": 0.00002127009183897978,
+    "n": 200,
+    "lo": -0.000038131794953006015,
+    "hi": 0.00004575558480449289
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.1600003000000181,
+    "se": 4.525343354264612e-17,
+    "n": 200,
+    "lo": 0.16000030000001803,
+    "hi": 0.1600003000000182
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1600 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=0|stations=3|hand_off=none",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 21.745,
+   "throughput": {
+    "mean": 0.720028749999999,
+    "se": 0.000056298555257844466,
+    "n": 200,
+    "lo": 0.7199177317138424,
+    "hi": 0.7201397682861556
+   },
+   "floorWip": {
+    "mean": 5.76246125,
+    "se": 0.023608028195533252,
+    "n": 200,
+    "lo": 5.71590725198352,
+    "hi": 5.809015248016481
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 9.150492759405804e-7,
+    "se": 0.000021459566022092927,
+    "n": 200,
+    "lo": -0.0000414022753965225,
+    "hi": 0.000043232373948403664
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.1600003000000181,
+    "se": 4.525343354264612e-17,
+    "n": 200,
+    "lo": 0.16000030000001803,
+    "hi": 0.1600003000000182
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1600 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=0|stations=3|hand_off=literal",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 11.324,
+   "throughput": {
+    "mean": 0.7928925000000006,
+    "se": 0.0003727213432964951,
+    "n": 200,
+    "lo": 0.792157509829165,
+    "hi": 0.7936274901708361
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.08709232323670774,
+    "se": 0.00041493609201189515,
+    "n": 200,
+    "lo": 0.08627408742961298,
+    "hi": 0.08791055904380249
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0871 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=0|stations=3|hand_off=none",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.513,
+   "throughput": {
+    "mean": 0.7928887499999999,
+    "se": 0.0003731642567288568,
+    "n": 200,
+    "lo": 0.792152886423267,
+    "hi": 0.7936246135767329
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.0870981257241016,
+    "se": 0.0004149634738307608,
+    "n": 200,
+    "lo": 0.08627983592125885,
+    "hi": 0.08791641552694435
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0871 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=0|stations=3|hand_off=literal",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 10.019,
+   "throughput": {
+    "mean": 0.7104175,
+    "se": 0.0003407477275332817,
+    "n": 200,
+    "lo": 0.7097455603996099,
+    "hi": 0.7110894396003902
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.16955773741204602,
+    "se": 0.00036883772650525933,
+    "n": 200,
+    "lo": 0.16883040556349385,
+    "hi": 0.1702850692605982
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1696 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=0|stations=3|hand_off=none",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 22.45,
+   "throughput": {
+    "mean": 0.7445637500000002,
+    "se": 0.0003404152314992435,
+    "n": 200,
+    "lo": 0.7438924660672321,
+    "hi": 0.7452350339327682
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.13529858821444304,
+    "se": 0.0003717337968041317,
+    "n": 200,
+    "lo": 0.1345655454420546,
+    "hi": 0.1360316309868315
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1353 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=0|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 23.812,
+   "throughput": {
+    "mean": 0.7616699999999997,
+    "se": 0.0003233518316558234,
+    "n": 200,
+    "lo": 0.7610323643446688,
+    "hi": 0.7623076356553307
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.11829494019921499,
+    "se": 0.0003567852023171613,
+    "n": 200,
+    "lo": 0.11759137540068916,
+    "hi": 0.11899850499774083
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1183 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=0|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 23.363,
+   "throughput": {
+    "mean": 0.7698737499999999,
+    "se": 0.00032734943938370254,
+    "n": 200,
+    "lo": 0.7692282312372491,
+    "hi": 0.7705192687627507
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.11005046276877889,
+    "se": 0.0003608346223025926,
+    "n": 200,
+    "lo": 0.10933891269132978,
+    "hi": 0.110762012846228
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1101 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0.05|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.838095,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 21.894,
+   "throughput": {
+    "mean": 0.7618662499999997,
+    "se": 0.00010581220772680284,
+    "n": 200,
+    "lo": 0.7616575929589359,
+    "hi": 0.7620749070410636
+   },
+   "floorWip": null,
+   "floorState": "notSettled",
+   "floorGrowth": {
+    "mean": 0.000015693701293356357,
+    "se": 0.00007889878905210873,
+    "n": 200,
+    "lo": -0.0001398912564427383,
+    "hi": 0.00017127865902945104
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.07619078379317433,
+    "se": 2.459425736013376e-17,
+    "n": 200,
+    "lo": 0.07619078379317429,
+    "hi": 0.07619078379317437
+   },
+   "customerWait": null,
+   "reasons": [
+    "Over the 4000 measured rounds, drift could change the floor by more than 5%.",
+    "The outside backlog keeps growing, by 0.0762 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0.05|stations=3|hand_off=none",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.838095,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 19.221,
+   "throughput": {
+    "mean": 0.7618487500000003,
+    "se": 0.00010746183002378238,
+    "n": 200,
+    "lo": 0.761636839975989,
+    "hi": 0.7620606600240116
+   },
+   "floorWip": null,
+   "floorState": "notSettled",
+   "floorGrowth": {
+    "mean": 0.000012701244231327756,
+    "se": 0.00007865916112455533,
+    "n": 200,
+    "lo": -0.0001424111777228025,
+    "hi": 0.000167813666185458
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.07619078379317433,
+    "se": 2.459425736013376e-17,
+    "n": 200,
+    "lo": 0.07619078379317429,
+    "hi": 0.07619078379317437
+   },
+   "customerWait": null,
+   "reasons": [
+    "Over the 4000 measured rounds, drift could change the floor by more than 5%.",
+    "The outside backlog keeps growing, by 0.0762 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=0.05|stations=3|hand_off=literal",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.838095,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.17,
+   "throughput": {
+    "mean": 0.6857150000000004,
+    "se": 0.000039190938343464144,
+    "n": 200,
+    "lo": 0.6856377171854089,
+    "hi": 0.6857922828145919
+   },
+   "floorWip": {
+    "mean": 6.460157500000003,
+    "se": 0.012008448045691851,
+    "n": 200,
+    "lo": 6.436477366196795,
+    "hi": 6.483837633803211
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000007730510170656884,
+    "se": 0.000011291263547676888,
+    "n": 200,
+    "lo": -0.000014535367201582228,
+    "hi": 0.000029996387542895997
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.1523812013050756,
+    "se": 3.7383271187403313e-17,
+    "n": 200,
+    "lo": 0.15238120130507551,
+    "hi": 0.15238120130507568
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1524 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=0.05|stations=3|hand_off=none",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.838095,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.547,
+   "throughput": {
+    "mean": 0.6857300000000006,
+    "se": 0.00003972107525099876,
+    "n": 200,
+    "lo": 0.6856516717786375,
+    "hi": 0.6858083282213637
+   },
+   "floorWip": {
+    "mean": 4.411558750000001,
+    "se": 0.012474406962860507,
+    "n": 200,
+    "lo": 4.386959765612324,
+    "hi": 4.436157734387678
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000004607438256714889,
+    "se": 0.000011244063664791644,
+    "n": 200,
+    "lo": -0.00001756536301293665,
+    "hi": 0.00002678023952636643
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.1523812013050756,
+    "se": 3.7383271187403313e-17,
+    "n": 200,
+    "lo": 0.15238120130507551,
+    "hi": 0.15238120130507568
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1524 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=0.05|stations=3|hand_off=literal",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.838095,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.234,
+   "throughput": {
+    "mean": 0.7928350000000003,
+    "se": 0.00037233323136120854,
+    "n": 200,
+    "lo": 0.7921007751689092,
+    "hi": 0.7935692248310914
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.04523394952555935,
+    "se": 0.00041458859645765174,
+    "n": 200,
+    "lo": 0.04441639896448383,
+    "hi": 0.04605150008663487
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0452 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=0.05|stations=3|hand_off=none",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.838095,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.492,
+   "throughput": {
+    "mean": 0.7928287499999996,
+    "se": 0.00037260363933775363,
+    "n": 200,
+    "lo": 0.7920939919362175,
+    "hi": 0.7935635080637817
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.04523977800514241,
+    "se": 0.00041470868497315915,
+    "n": 200,
+    "lo": 0.04442199063477192,
+    "hi": 0.0460575653755129
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0452 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=0.05|stations=3|hand_off=literal",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.838095,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.297,
+   "throughput": {
+    "mean": 0.7104175,
+    "se": 0.0003407477275332817,
+    "n": 200,
+    "lo": 0.7097455603996099,
+    "hi": 0.7110894396003902
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.12765274394923398,
+    "se": 0.00036883772650525933,
+    "n": 200,
+    "lo": 0.1269254121006818,
+    "hi": 0.12838007579778615
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1277 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=0.05|stations=3|hand_off=none",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.838095,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 20.767,
+   "throughput": {
+    "mean": 0.7445637500000002,
+    "se": 0.0003404152314992435,
+    "n": 200,
+    "lo": 0.7438924660672321,
+    "hi": 0.7452350339327682
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.09339359475163095,
+    "se": 0.0003717337968041318,
+    "n": 200,
+    "lo": 0.0926605519792425,
+    "hi": 0.0941266375240194
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0934 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=0.05|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.838095,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 22.812,
+   "throughput": {
+    "mean": 0.7616699999999997,
+    "se": 0.0003233518316558234,
+    "n": 200,
+    "lo": 0.7610323643446688,
+    "hi": 0.7623076356553307
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.07638994673640291,
+    "se": 0.00035678520231716143,
+    "n": 200,
+    "lo": 0.07568638193787708,
+    "hi": 0.07709351153492874
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0764 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=0.05|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.838095,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 21.459,
+   "throughput": {
+    "mean": 0.7698737499999999,
+    "se": 0.00032734943938370254,
+    "n": 200,
+    "lo": 0.7692282312372491,
+    "hi": 0.7705192687627507
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.06814546930596688,
+    "se": 0.00036083462230259263,
+    "n": 200,
+    "lo": 0.06743391922851777,
+    "hi": 0.06885701938341598
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0681 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0.1|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 19.26,
+   "throughput": {
+    "mean": 0.7273112499999997,
+    "se": 0.000059030523468838096,
+    "n": 200,
+    "lo": 0.7271948443921397,
+    "hi": 0.7274276556078598
+   },
+   "floorWip": {
+    "mean": 8.385981250000002,
+    "se": 0.028278838891918165,
+    "n": 200,
+    "lo": 8.330216617783416,
+    "hi": 8.441745882216589
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 8.594780224673764e-7,
+    "se": 0.000025350590556116144,
+    "n": 200,
+    "lo": -0.00004913077667780999,
+    "hi": 0.000050849732722744736
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.07272767507672954,
+    "se": 1.0821473238458854e-17,
+    "n": 200,
+    "lo": 0.07272767507672952,
+    "hi": 0.07272767507672957
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0727 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0.1|stations=3|hand_off=none",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 17.835,
+   "throughput": {
+    "mean": 0.7272987499999993,
+    "se": 0.0000598809932639011,
+    "n": 200,
+    "lo": 0.7271806673029378,
+    "hi": 0.7274168326970608
+   },
+   "floorWip": {
+    "mean": 6.197862499999998,
+    "se": 0.027899146016698344,
+    "n": 200,
+    "lo": 6.142846605509978,
+    "hi": 6.2528783944900175
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": -5.079515942469827e-7,
+    "se": 0.000025871645958804746,
+    "n": 200,
+    "lo": -0.000051525704736254913,
+    "hi": 0.000050509801547760945
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.07272767507672954,
+    "se": 1.0821473238458854e-17,
+    "n": 200,
+    "lo": 0.07272767507672952,
+    "hi": 0.07272767507672957
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0727 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=0.1|stations=3|hand_off=literal",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.151,
+   "throughput": {
+    "mean": 0.6545587500000007,
+    "se": 0.000031252009985610874,
+    "n": 200,
+    "lo": 0.654497122404556,
+    "hi": 0.6546203775954454
+   },
+   "floorWip": {
+    "mean": 5.659543750000001,
+    "se": 0.007699812460496789,
+    "n": 200,
+    "lo": 5.644360056934052,
+    "hi": 5.67472744306595
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.00000792405471400342,
+    "se": 0.000006983408984223909,
+    "n": 200,
+    "lo": -0.000005846922061657263,
+    "hi": 0.000021695031489664102
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.14545497468468585,
+    "se": 3.935081177621401e-18,
+    "n": 200,
+    "lo": 0.14545497468468585,
+    "hi": 0.14545497468468585
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1455 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=0.1|stations=3|hand_off=none",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.732,
+   "throughput": {
+    "mean": 0.6545575000000006,
+    "se": 0.00003163816711016098,
+    "n": 200,
+    "lo": 0.6544951109196127,
+    "hi": 0.6546198890803885
+   },
+   "floorWip": {
+    "mean": 3.6973900000000013,
+    "se": 0.008051361241379994,
+    "n": 200,
+    "lo": 3.6815130681293384,
+    "hi": 3.713266931870664
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.0000027635007977187995,
+    "se": 0.000006792115791683558,
+    "n": 200,
+    "lo": -0.000010630254177276013,
+    "hi": 0.00001615725577271361
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.14545497468468585,
+    "se": 3.935081177621401e-18,
+    "n": 200,
+    "lo": 0.14545497468468585,
+    "hi": 0.14545497468468585
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1455 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=0.1|stations=3|hand_off=literal",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.937,
+   "throughput": {
+    "mean": 0.7913324999999999,
+    "se": 0.0003432547711827158,
+    "n": 200,
+    "lo": 0.7906556166192942,
+    "hi": 0.7920093833807056
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.008532933912527116,
+    "se": 0.00039441308017693636,
+    "n": 200,
+    "lo": 0.007755168586251155,
+    "hi": 0.009310699238803077
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0085 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=0.1|stations=3|hand_off=none",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 10.481,
+   "throughput": {
+    "mean": 0.7913287499999998,
+    "se": 0.0003432660595305458,
+    "n": 200,
+    "lo": 0.7906518443591665,
+    "hi": 0.7920056556408331
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.008538642057883879,
+    "se": 0.00039565419643529815,
+    "n": 200,
+    "lo": 0.007758429304683847,
+    "hi": 0.009318854811083912
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0085 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=0.1|stations=3|hand_off=literal",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.417,
+   "throughput": {
+    "mean": 0.7104175,
+    "se": 0.0003407477275332817,
+    "n": 200,
+    "lo": 0.7097455603996099,
+    "hi": 0.7110894396003902
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08955755741203486,
+    "se": 0.00036883772650525933,
+    "n": 200,
+    "lo": 0.08883022556348269,
+    "hi": 0.09028488926058703
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0896 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=0.1|stations=3|hand_off=none",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 20.476,
+   "throughput": {
+    "mean": 0.7445637500000002,
+    "se": 0.0003404152314992435,
+    "n": 200,
+    "lo": 0.7438924660672321,
+    "hi": 0.7452350339327682
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.05529840821443175,
+    "se": 0.00037173379680413197,
+    "n": 200,
+    "lo": 0.0545653654420433,
+    "hi": 0.0560314509868202
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0553 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=0.1|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 21.17,
+   "throughput": {
+    "mean": 0.7616699999999997,
+    "se": 0.0003233518316558234,
+    "n": 200,
+    "lo": 0.7610323643446688,
+    "hi": 0.7623076356553307
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.03829476019920374,
+    "se": 0.0003567852023171613,
+    "n": 200,
+    "lo": 0.0375911954006779,
+    "hi": 0.03899832499772958
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0383 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=0.1|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 21.705,
+   "throughput": {
+    "mean": 0.7698737499999999,
+    "se": 0.00032734943938370254,
+    "n": 200,
+    "lo": 0.7692282312372491,
+    "hi": 0.7705192687627507
+   },
+   "floorWip": {
+    "mean": 11.99993375,
+    "se": 0.00006624999999999661,
+    "n": 200,
+    "lo": 11.999803107900497,
+    "hi": 12.000064392099503
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 9.828422489276406e-8,
+    "se": 9.828422489276408e-8,
+    "n": 200,
+    "lo": -9.55279636056705e-8,
+    "hi": 2.920964133911986e-7
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.03005018448454279,
+    "se": 0.00036082636040849853,
+    "n": 200,
+    "lo": 0.029338650699187122,
+    "hi": 0.030761718269898455
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0301 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.765217,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.177,
+   "throughput": {
+    "mean": 0.6956612499999996,
+    "se": 0.000042008968742089674,
+    "n": 200,
+    "lo": 0.6955784101528384,
+    "hi": 0.6957440898471607
+   },
+   "floorWip": {
+    "mean": 6.805207499999998,
+    "se": 0.014153411204098873,
+    "n": 200,
+    "lo": 6.777297592757227,
+    "hi": 6.833117407242769
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000009930185308136587,
+    "se": 0.000012880856332010178,
+    "n": 200,
+    "lo": -0.00001547029944070948,
+    "hi": 0.00003533067005698265
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.06956578306661144,
+    "se": 0,
+    "n": 200,
+    "lo": 0.06956578306661144,
+    "hi": 0.06956578306661144
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0696 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=none",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.765217,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.69,
+   "throughput": {
+    "mean": 0.6956674999999999,
+    "se": 0.00004337772336605632,
+    "n": 200,
+    "lo": 0.6955819610286459,
+    "hi": 0.6957530389713539
+   },
+   "floorWip": {
+    "mean": 4.714723749999999,
+    "se": 0.01443020755455462,
+    "n": 200,
+    "lo": 4.686268012472574,
+    "hi": 4.743179487527424
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.0000027635284539705215,
+    "se": 0.000013412983978238627,
+    "n": 200,
+    "lo": -0.00002368628871611184,
+    "hi": 0.000029213345624052883
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.06956578306661144,
+    "se": 0,
+    "n": 200,
+    "lo": 0.06956578306661144,
+    "hi": 0.06956578306661144
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0696 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=literal",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.765217,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.127,
+   "throughput": {
+    "mean": 0.6261012499999995,
+    "se": 0.000027744883859947936,
+    "n": 200,
+    "lo": 0.6260465383037288,
+    "hi": 0.6261559616962702
+   },
+   "floorWip": {
+    "mean": 5.124823750000001,
+    "se": 0.0055994000927941726,
+    "n": 200,
+    "lo": 5.113781978164828,
+    "hi": 5.135865521835174
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000005046634534164657,
+    "se": 0.000004823259055522653,
+    "n": 200,
+    "lo": -0.000004464621155806812,
+    "hi": 0.000014557890224136125
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.13913053516440851,
+    "se": 3.935081177621401e-18,
+    "n": 200,
+    "lo": 0.13913053516440851,
+    "hi": 0.13913053516440851
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1391 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=none",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.765217,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.685,
+   "throughput": {
+    "mean": 0.6261037499999997,
+    "se": 0.000026717246185162312,
+    "n": 200,
+    "lo": 0.6260510647602326,
+    "hi": 0.6261564352397668
+   },
+   "floorWip": {
+    "mean": 3.2491275000000015,
+    "se": 0.005660257451373493,
+    "n": 200,
+    "lo": 3.237965720118111,
+    "hi": 3.260289279881892
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000002126911070431941,
+    "se": 0.000004871858382492161,
+    "n": 200,
+    "lo": -0.0000074801803645920865,
+    "hi": 0.00001173400250545597
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.13913053516440851,
+    "se": 3.935081177621401e-18,
+    "n": 200,
+    "lo": 0.13913053516440851,
+    "hi": 0.13913053516440851
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1391 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=literal",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.765217,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 18.861,
+   "throughput": {
+    "mean": 0.7651649999999998,
+    "se": 0.00011678320334240972,
+    "n": 200,
+    "lo": 0.764934708635904,
+    "hi": 0.7653952913640956
+   },
+   "floorWip": null,
+   "floorState": "notSettled",
+   "floorGrowth": {
+    "mean": 0.000025174441104652577,
+    "se": 0.00009004362894986104,
+    "n": 200,
+    "lo": -0.00015238765297661633,
+    "hi": 0.00020273653518592148
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "Over the 4000 measured rounds, drift could change the floor by more than 5%."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=none",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.765217,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 24.052,
+   "throughput": {
+    "mean": 0.7651499999999998,
+    "se": 0.00011709957966529592,
+    "n": 200,
+    "lo": 0.7649190847556465,
+    "hi": 0.765380915244353
+   },
+   "floorWip": null,
+   "floorState": "notSettled",
+   "floorGrowth": {
+    "mean": 0.000019745978265373654,
+    "se": 0.00008974312390719669,
+    "n": 200,
+    "lo": -0.00015722353302819825,
+    "hi": 0.00019671548955894555
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": null,
+   "reasons": [
+    "Over the 4000 measured rounds, drift could change the floor by more than 5%."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=literal",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.765217,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.514,
+   "throughput": {
+    "mean": 0.7104175,
+    "se": 0.0003407477275332817,
+    "n": 200,
+    "lo": 0.7097455603996099,
+    "hi": 0.7110894396003902
+   },
+   "floorWip": {
+    "mean": 7,
+    "se": 0,
+    "n": 200,
+    "lo": 7,
+    "hi": 7
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.054775100175631246,
+    "se": 0.00036883772650525933,
+    "n": 200,
+    "lo": 0.054047768327079075,
+    "hi": 0.05550243202418342
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0548 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=none",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.765217,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 29.229,
+   "throughput": {
+    "mean": 0.7445587500000002,
+    "se": 0.00034009668989847506,
+    "n": 200,
+    "lo": 0.7438880942173228,
+    "hi": 0.7452294057826775
+   },
+   "floorWip": {
+    "mean": 6.99946875,
+    "se": 0.00031219928999095186,
+    "n": 200,
+    "lo": 6.9988531066685615,
+    "hi": 7.000084393331439
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 7.78263329891458e-7,
+    "se": 4.5752408069783785e-7,
+    "n": 200,
+    "lo": -1.2395412634358328e-7,
+    "hi": 0.0000016804807861264993
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.02051534032189627,
+    "se": 0.0003717525876789598,
+    "n": 200,
+    "lo": 0.01978226049472535,
+    "hi": 0.02124842014906719
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0205 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.765217,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 20.713,
+   "throughput": {
+    "mean": 0.7607562499999999,
+    "se": 0.00028118578273011584,
+    "n": 200,
+    "lo": 0.7602017639470751,
+    "hi": 0.7613107360529248
+   },
+   "floorWip": {
+    "mean": 11.800433750000003,
+    "se": 0.020058573891230107,
+    "n": 200,
+    "lo": 11.760879120472644,
+    "hi": 11.839988379527362
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.00006560551488159471,
+    "se": 0.000014459918377357508,
+    "n": 200,
+    "lo": 0.00003709118891237481,
+    "hi": 0.0000941198408508146
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.004300540429877525,
+    "se": 0.0003139027200757209,
+    "n": 200,
+    "lo": 0.003681538008890167,
+    "hi": 0.004919542850864884
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0043 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=0.15|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.765217,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 25.382,
+   "throughput": {
+    "mean": 0.7644287499999995,
+    "se": 0.00018696848869884924,
+    "n": 200,
+    "lo": 0.7640600563259689,
+    "hi": 0.7647974436740302
+   },
+   "floorWip": null,
+   "floorState": "notSettled",
+   "floorGrowth": {
+    "mean": 0.00005886487914780495,
+    "se": 0.000043370914759706276,
+    "n": 200,
+    "lo": -0.000026660665932589602,
+    "hi": 0.0001443904242281995
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.0006420566716910419,
+    "se": 0.0001833129485106738,
+    "n": 200,
+    "lo": 0.0002805715628679451,
+    "hi": 0.0010035417805141387
+   },
+   "customerWait": null,
+   "reasons": [
+    "Over the 4000 measured rounds, drift could change the floor by more than 5%.",
+    "The outside backlog keeps growing, by 0.0006 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0.2|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.733333,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.037,
+   "throughput": {
+    "mean": 0.6666687499999995,
+    "se": 0.00003324652379153515,
+    "n": 200,
+    "lo": 0.6666031893106514,
+    "hi": 0.6667343106893475
+   },
+   "floorWip": {
+    "mean": 5.926426249999999,
+    "se": 0.009155060247363301,
+    "n": 200,
+    "lo": 5.908372872010678,
+    "hi": 5.9444796279893195
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000004302279175142449,
+    "se": 0.000008204136031191497,
+    "n": 200,
+    "lo": -0.000011875917892382569,
+    "hi": 0.000020480476242667468
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.06666660819791302,
+    "se": 9.837702944053503e-19,
+    "n": 200,
+    "lo": 0.06666660819791302,
+    "hi": 0.06666660819791302
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0667 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1.1|error=0.2|stations=3|hand_off=none",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.733333,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.518,
+   "throughput": {
+    "mean": 0.6666724999999997,
+    "se": 0.000033596687890117204,
+    "n": 200,
+    "lo": 0.6666062488023798,
+    "hi": 0.6667387511976195
+   },
+   "floorWip": {
+    "mean": 3.9298787499999976,
+    "se": 0.009271476490357065,
+    "n": 200,
+    "lo": 3.9115958042763226,
+    "hi": 3.9481616957236727
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000004792776393298523,
+    "se": 0.000008225237340182985,
+    "n": 200,
+    "lo": -0.000011427031531719487,
+    "hi": 0.000021012584318316532
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.06666660819791302,
+    "se": 9.837702944053503e-19,
+    "n": 200,
+    "lo": 0.06666660819791302,
+    "hi": 0.06666660819791302
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0667 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=0.2|stations=3|hand_off=literal",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.733333,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.96,
+   "throughput": {
+    "mean": 0.6000212499999997,
+    "se": 0.000023761898632751408,
+    "n": 200,
+    "lo": 0.5999743925762177,
+    "hi": 0.6000681074237818
+   },
+   "floorWip": {
+    "mean": 4.729070000000001,
+    "se": 0.004148654259010265,
+    "n": 200,
+    "lo": 4.720889035433822,
+    "hi": 4.73725096456618
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000003614564288410265,
+    "se": 0.0000035961087946987743,
+    "n": 200,
+    "lo": -0.000003476804813187541,
+    "hi": 0.000010705933390008071
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.13333304155206455,
+    "se": 3.935081177621402e-17,
+    "n": 200,
+    "lo": 0.13333304155206446,
+    "hi": 0.13333304155206463
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1333 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|push_margin|error_mode=plan|load_at_plan=1.1|error=0.2|stations=3|hand_off=none",
+   "label": "push_margin",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.733333,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.71,
+   "throughput": {
+    "mean": 0.6000137499999998,
+    "se": 0.000025075107027933147,
+    "n": 200,
+    "lo": 0.5999643029867561,
+    "hi": 0.6000631970132435
+   },
+   "floorWip": {
+    "mean": 2.9284800000000013,
+    "se": 0.004543053521752471,
+    "n": 200,
+    "lo": 2.919521297354922,
+    "hi": 2.9374387026450806
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.0000014733413420838334,
+    "se": 0.000003701629758871159,
+    "n": 200,
+    "lo": -0.000005826110481039515,
+    "hi": 0.000008772793165207182
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.13333304155206455,
+    "se": 3.935081177621402e-17,
+    "n": 200,
+    "lo": 0.13333304155206446,
+    "hi": 0.13333304155206463
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1333 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=0.2|stations=3|hand_off=literal",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.733333,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 19.133,
+   "throughput": {
+    "mean": 0.73336125,
+    "se": 0.00006309882722751247,
+    "n": 200,
+    "lo": 0.7332368218752425,
+    "hi": 0.7334856781247574
+   },
+   "floorWip": {
+    "mean": 8.835975000000003,
+    "se": 0.032905214443349456,
+    "n": 200,
+    "lo": 8.77108735774374,
+    "hi": 8.900862642256266
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 9.91687561980477e-7,
+    "se": 0.000029787391777550524,
+    "n": 200,
+    "lo": -0.000057747744898989924,
+    "hi": 0.00005973112002295088
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": {
+    "mean": 12.049346068963382,
+    "se": 0.04487918385034428,
+    "n": 200,
+    "lo": 11.960846283269909,
+    "hi": 12.137845854656856
+   },
+   "reasons": []
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|arrival|error_mode=plan|load_at_plan=1.1|error=0.2|stations=3|hand_off=none",
+   "label": "arrival",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.733333,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 16.973,
+   "throughput": {
+    "mean": 0.73337125,
+    "se": 0.00006487273732268966,
+    "n": 200,
+    "lo": 0.7332433238021986,
+    "hi": 0.7334991761978015
+   },
+   "floorWip": {
+    "mean": 6.630847499999996,
+    "se": 0.03268778339664037,
+    "n": 200,
+    "lo": 6.566388622248476,
+    "hi": 6.695306377751517
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": -0.000003053228628326774,
+    "se": 0.000030240015399515737,
+    "n": 200,
+    "lo": -0.00006268521505545889,
+    "hi": 0.00005657875779880534
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": {
+    "mean": 9.042532568254279,
+    "se": 0.04457527268207402,
+    "n": 200,
+    "lo": 8.954632082079073,
+    "hi": 9.130433054429485
+   },
+   "reasons": []
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=0.2|stations=3|hand_off=literal",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.733333,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 9.384,
+   "throughput": {
+    "mean": 0.71041125,
+    "se": 0.0003402809653276565,
+    "n": 200,
+    "lo": 0.7097402308342441,
+    "hi": 0.711082269165756
+   },
+   "floorWip": {
+    "mean": 6.99981625,
+    "se": 0.0001302837729534054,
+    "n": 200,
+    "lo": 6.999559336103701,
+    "hi": 7.0000731638963
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 2.7133829820864366e-7,
+    "se": 1.9231646972996333e-7,
+    "n": 200,
+    "lo": -1.079013602749558e-7,
+    "hi": 6.505779566922431e-7
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.022890328749395547,
+    "se": 0.00036884603977793283,
+    "n": 200,
+    "lo": 0.02216298050743363,
+    "hi": 0.023617676991357466
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0229 jobs a round."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_7|error_mode=plan|load_at_plan=1.1|error=0.2|stations=3|hand_off=none",
+   "label": "conwip_7",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.733333,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 18.785,
+   "throughput": {
+    "mean": 0.7331449999999999,
+    "se": 0.00011578278484443087,
+    "n": 200,
+    "lo": 0.7329166814173828,
+    "hi": 0.7333733185826171
+   },
+   "floorWip": {
+    "mean": 6.212648750000002,
+    "se": 0.0200848826167426,
+    "n": 200,
+    "lo": 6.173042240817757,
+    "hi": 6.252255259182247
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 9.828483426780335e-7,
+    "se": 0.000016409283899904946,
+    "n": 200,
+    "lo": -0.00003137554109166595,
+    "hi": 0.000033341237777022015
+   },
+   "backlogState": "notSettled",
+   "backlogGrowth": {
+    "mean": 0.00012434234183389636,
+    "se": 0.00010357202606421329,
+    "n": 200,
+    "lo": -0.00007989715906895855,
+    "hi": 0.00032858184273675125
+   },
+   "customerWait": null,
+   "reasons": [
+    "Over the 4000 measured rounds, drift could change the outside backlog by more than 5%."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=0.2|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.733333,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 29.007,
+   "throughput": {
+    "mean": 0.7333437499999998,
+    "se": 0.00006579713903373871,
+    "n": 200,
+    "lo": 0.7332140009224956,
+    "hi": 0.7334734990775041
+   },
+   "floorWip": {
+    "mean": 8.717951250000002,
+    "se": 0.02735270418414997,
+    "n": 200,
+    "lo": 8.664012914879951,
+    "hi": 8.771889585120054
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000011120150851259424,
+    "se": 0.000024539527984483906,
+    "n": 200,
+    "lo": -0.00003727072396695932,
+    "hi": 0.00005951102566947817
+   },
+   "backlogState": "notSettled",
+   "backlogGrowth": {
+    "mean": 0.000007338827333676705,
+    "se": 0.00001431908400142564,
+    "n": 200,
+    "lo": -0.000020897779412087462,
+    "hi": 0.000035575434079440873
+   },
+   "customerWait": null,
+   "reasons": [
+    "Over the 4000 measured rounds, drift could change the outside backlog by more than 5%."
+   ]
+  },
+  {
+   "setting": "GuardRail",
+   "cellId": "e2b_steady_scv|conwip_12|error_mode=plan|load_at_plan=1.1|error=0.2|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.733333,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 18.483,
+   "throughput": {
+    "mean": 0.7333725,
+    "se": 0.00006525919523572183,
+    "n": 200,
+    "lo": 0.7332438117241136,
+    "hi": 0.7335011882758864
+   },
+   "floorWip": {
+    "mean": 6.587239999999998,
+    "se": 0.03007997499756726,
+    "n": 200,
+    "lo": 6.527923606238765,
+    "hi": 6.64655639376123
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 3.2082470755154673e-7,
+    "se": 0.00002746676234007595,
+    "n": 200,
+    "lo": -0.00005384242810239583,
+    "hi": 0.000054484077517498926
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": -0.0000016212277575767342,
+    "se": 0.000005393597225362845,
+    "n": 200,
+    "lo": -0.000012257165348448635,
+    "hi": 0.000009014709833295169
+   },
+   "customerWait": {
+    "mean": 9.084549299335183,
+    "se": 0.04754440961185659,
+    "n": 200,
+    "lo": 8.990793805126485,
+    "hi": 9.178304793543882
+   },
+   "reasons": []
+  },
+  {
+   "setting": "E3",
+   "cellId": "e3_tight_caps|conwip_8|load_at_plan=1|error=0|stations=3|hand_off=literal",
+   "label": "conwip_8",
+   "factors": {
+    "load": 1,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 28.286,
+   "throughput": {
+    "mean": 0.7291462499999996,
+    "se": 0.00033454892332511005,
+    "n": 200,
+    "lo": 0.7284865341701176,
+    "hi": 0.7298059658298816
+   },
+   "floorWip": {
+    "mean": 8,
+    "se": 0,
+    "n": 200,
+    "lo": 8,
+    "hi": 8
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.07081452456512653,
+    "se": 0.0003671005479908673,
+    "n": 200,
+    "lo": 0.07009061835654919,
+    "hi": 0.07153843077370388
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0708 jobs a round."
+   ]
+  },
+  {
+   "setting": "E3",
+   "cellId": "e3_tight_caps|conwip_8|load_at_plan=1|error=0|stations=3|hand_off=none",
+   "label": "conwip_8",
+   "factors": {
+    "load": 1,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 19.974,
+   "throughput": {
+    "mean": 0.75256125,
+    "se": 0.00033920677450020636,
+    "n": 200,
+    "lo": 0.7518923490915265,
+    "hi": 0.7532301509084735
+   },
+   "floorWip": {
+    "mean": 8,
+    "se": 0,
+    "n": 200,
+    "lo": 8,
+    "hi": 8
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.047322321210301325,
+    "se": 0.00037085942420747104,
+    "n": 200,
+    "lo": 0.046591002662392515,
+    "hi": 0.048053639758210136
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0473 jobs a round."
+   ]
+  },
+  {
+   "setting": "E3",
+   "cellId": "e3_tight_caps|conwip_10|load_at_plan=1|error=0|stations=3|hand_off=literal",
+   "label": "conwip_10",
+   "factors": {
+    "load": 1,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 20.83,
+   "throughput": {
+    "mean": 0.750145,
+    "se": 0.0003255569252185994,
+    "n": 200,
+    "lo": 0.7495030159967045,
+    "hi": 0.7507869840032954
+   },
+   "floorWip": {
+    "mean": 10,
+    "se": 0,
+    "n": 200,
+    "lo": 10,
+    "hi": 10
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.04982847894037367,
+    "se": 0.0003598735920698117,
+    "n": 200,
+    "lo": 0.04911882397246866,
+    "hi": 0.05053813390827868
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0498 jobs a round."
+   ]
+  },
+  {
+   "setting": "E3",
+   "cellId": "e3_tight_caps|conwip_10|load_at_plan=1|error=0|stations=3|hand_off=none",
+   "label": "conwip_10",
+   "factors": {
+    "load": 1,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 21.024,
+   "throughput": {
+    "mean": 0.7631899999999991,
+    "se": 0.00033100482772899193,
+    "n": 200,
+    "lo": 0.7625372729714683,
+    "hi": 0.76384272702853
+   },
+   "floorWip": {
+    "mean": 10,
+    "se": 0,
+    "n": 200,
+    "lo": 10,
+    "hi": 10
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.03671978448748653,
+    "se": 0.0003648507864673336,
+    "n": 200,
+    "lo": 0.03600031471013658,
+    "hi": 0.03743925426483648
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0367 jobs a round."
+   ]
+  },
+  {
+   "setting": "E3",
+   "cellId": "e3_tight_caps|conwip_12|load_at_plan=1|error=0|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 23.446,
+   "throughput": {
+    "mean": 0.7616699999999997,
+    "se": 0.0003233518316558234,
+    "n": 200,
+    "lo": 0.7610323643446688,
+    "hi": 0.7623076356553307
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.03829476019920374,
+    "se": 0.0003567852023171613,
+    "n": 200,
+    "lo": 0.0375911954006779,
+    "hi": 0.03899832499772958
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0383 jobs a round."
+   ]
+  },
+  {
+   "setting": "E3",
+   "cellId": "e3_tight_caps|conwip_12|load_at_plan=1|error=0|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.8,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 20.932,
+   "throughput": {
+    "mean": 0.7698737499999999,
+    "se": 0.00032734943938370254,
+    "n": 200,
+    "lo": 0.7692282312372491,
+    "hi": 0.7705192687627507
+   },
+   "floorWip": {
+    "mean": 11.99993375,
+    "se": 0.00006624999999999661,
+    "n": 200,
+    "lo": 11.999803107900497,
+    "hi": 12.000064392099503
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 9.828422489276406e-8,
+    "se": 9.828422489276408e-8,
+    "n": 200,
+    "lo": -9.55279636056705e-8,
+    "hi": 2.920964133911986e-7
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.03005018448454279,
+    "se": 0.00036082636040849853,
+    "n": 200,
+    "lo": 0.029338650699187122,
+    "hi": 0.030761718269898455
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0301 jobs a round."
+   ]
+  },
+  {
+   "setting": "E1",
+   "cellId": "e1_slack|push_plan|load_at_plan=0.5|error=0|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 0.5,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.4,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 6.595,
+   "throughput": {
+    "mean": 0.40000249999999965,
+    "se": 0.0000120183590715983,
+    "n": 200,
+    "lo": 0.39997880032208727,
+    "hi": 0.40002619967791203
+   },
+   "floorWip": {
+    "mean": 2.776345,
+    "se": 0.0011265700378810244,
+    "n": 200,
+    "lo": 2.7741234532077583,
+    "hi": 2.778566546792242
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 9.695691230980704e-7,
+    "se": 8.876911763405619e-7,
+    "n": 200,
+    "lo": -7.809190125618416e-7,
+    "hi": 0.0000027200572587579824
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": {
+    "mean": 6.9408674430147075,
+    "se": 0.0028190583227430655,
+    "n": 200,
+    "lo": 6.935308383423693,
+    "hi": 6.946426502605722
+   },
+   "reasons": []
+  },
+  {
+   "setting": "E1",
+   "cellId": "e1_slack|push_plan|load_at_plan=0.5|error=0|stations=3|hand_off=none",
+   "label": "push_plan",
+   "factors": {
+    "load": 0.5,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.4,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 6.172,
+   "throughput": {
+    "mean": 0.40000875000000014,
+    "se": 0.000008927665065266842,
+    "n": 200,
+    "lo": 0.3999911450353543,
+    "hi": 0.40002635496464595
+   },
+   "floorWip": {
+    "mean": 1.5774774999999994,
+    "se": 0.0011492421443200754,
+    "n": 200,
+    "lo": 1.5752112448064692,
+    "hi": 1.5797437551935296
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": -2.027943876746493e-7,
+    "se": 9.115854450694686e-7,
+    "n": 200,
+    "lo": -0.0000020004009751509326,
+    "hi": 0.000001594812199801634
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": {
+    "mean": 3.9437395626387173,
+    "se": 0.00286948151144689,
+    "n": 200,
+    "lo": 3.9380810707271605,
+    "hi": 3.949398054550274
+   },
+   "reasons": []
+  },
+  {
+   "setting": "E1",
+   "cellId": "e1_slack|arrival|load_at_plan=0.5|error=0|stations=3|hand_off=literal",
+   "label": "arrival",
+   "factors": {
+    "load": 0.5,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.4,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 6.949,
+   "throughput": {
+    "mean": 0.40000249999999965,
+    "se": 0.0000120183590715983,
+    "n": 200,
+    "lo": 0.39997880032208727,
+    "hi": 0.40002619967791203
+   },
+   "floorWip": {
+    "mean": 2.776345,
+    "se": 0.0011265700378810244,
+    "n": 200,
+    "lo": 2.7741234532077583,
+    "hi": 2.778566546792242
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 9.695691230980704e-7,
+    "se": 8.876911763405619e-7,
+    "n": 200,
+    "lo": -7.809190125618416e-7,
+    "hi": 0.0000027200572587579824
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": {
+    "mean": 6.9408674430147075,
+    "se": 0.0028190583227430655,
+    "n": 200,
+    "lo": 6.935308383423693,
+    "hi": 6.946426502605722
+   },
+   "reasons": []
+  },
+  {
+   "setting": "E1",
+   "cellId": "e1_slack|arrival|load_at_plan=0.5|error=0|stations=3|hand_off=none",
+   "label": "arrival",
+   "factors": {
+    "load": 0.5,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.4,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 6.67,
+   "throughput": {
+    "mean": 0.40000875000000014,
+    "se": 0.000008927665065266842,
+    "n": 200,
+    "lo": 0.3999911450353543,
+    "hi": 0.40002635496464595
+   },
+   "floorWip": {
+    "mean": 1.5774774999999994,
+    "se": 0.0011492421443200754,
+    "n": 200,
+    "lo": 1.5752112448064692,
+    "hi": 1.5797437551935296
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": -2.027943876746493e-7,
+    "se": 9.115854450694686e-7,
+    "n": 200,
+    "lo": -0.0000020004009751509326,
+    "hi": 0.000001594812199801634
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": {
+    "mean": 3.9437395626387173,
+    "se": 0.00286948151144689,
+    "n": 200,
+    "lo": 3.9380810707271605,
+    "hi": 3.949398054550274
+   },
+   "reasons": []
+  },
+  {
+   "setting": "E1",
+   "cellId": "e1_slack|conwip_7|load_at_plan=0.5|error=0|stations=3|hand_off=literal",
+   "label": "conwip_7",
+   "factors": {
+    "load": 0.5,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.4,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.12,
+   "throughput": {
+    "mean": 0.40000249999999965,
+    "se": 0.0000120183590715983,
+    "n": 200,
+    "lo": 0.39997880032208727,
+    "hi": 0.40002619967791203
+   },
+   "floorWip": {
+    "mean": 2.776345,
+    "se": 0.0011265700378810244,
+    "n": 200,
+    "lo": 2.7741234532077583,
+    "hi": 2.778566546792242
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 9.695691230980704e-7,
+    "se": 8.876911763405619e-7,
+    "n": 200,
+    "lo": -7.809190125618416e-7,
+    "hi": 0.0000027200572587579824
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": {
+    "mean": 6.9408674430147075,
+    "se": 0.0028190583227430655,
+    "n": 200,
+    "lo": 6.935308383423693,
+    "hi": 6.946426502605722
+   },
+   "reasons": []
+  },
+  {
+   "setting": "E1",
+   "cellId": "e1_slack|conwip_7|load_at_plan=0.5|error=0|stations=3|hand_off=none",
+   "label": "conwip_7",
+   "factors": {
+    "load": 0.5,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.4,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.331,
+   "throughput": {
+    "mean": 0.40000875000000014,
+    "se": 0.000008927665065266842,
+    "n": 200,
+    "lo": 0.3999911450353543,
+    "hi": 0.40002635496464595
+   },
+   "floorWip": {
+    "mean": 1.5774774999999994,
+    "se": 0.0011492421443200754,
+    "n": 200,
+    "lo": 1.5752112448064692,
+    "hi": 1.5797437551935296
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": -2.027943876746493e-7,
+    "se": 9.115854450694686e-7,
+    "n": 200,
+    "lo": -0.0000020004009751509326,
+    "hi": 0.000001594812199801634
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": {
+    "mean": 3.9437395626387173,
+    "se": 0.00286948151144689,
+    "n": 200,
+    "lo": 3.9380810707271605,
+    "hi": 3.949398054550274
+   },
+   "reasons": []
+  },
+  {
+   "setting": "E1",
+   "cellId": "e1_slack|conwip_12|load_at_plan=0.5|error=0|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 0.5,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.4,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.436,
+   "throughput": {
+    "mean": 0.40000249999999965,
+    "se": 0.0000120183590715983,
+    "n": 200,
+    "lo": 0.39997880032208727,
+    "hi": 0.40002619967791203
+   },
+   "floorWip": {
+    "mean": 2.776345,
+    "se": 0.0011265700378810244,
+    "n": 200,
+    "lo": 2.7741234532077583,
+    "hi": 2.778566546792242
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 9.695691230980704e-7,
+    "se": 8.876911763405619e-7,
+    "n": 200,
+    "lo": -7.809190125618416e-7,
+    "hi": 0.0000027200572587579824
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": {
+    "mean": 6.9408674430147075,
+    "se": 0.0028190583227430655,
+    "n": 200,
+    "lo": 6.935308383423693,
+    "hi": 6.946426502605722
+   },
+   "reasons": []
+  },
+  {
+   "setting": "E1",
+   "cellId": "e1_slack|conwip_12|load_at_plan=0.5|error=0|stations=3|hand_off=none",
+   "label": "conwip_12",
+   "factors": {
+    "load": 0.5,
+    "error": 0,
+    "handOff": "none"
+   },
+   "ordersPerRound": 0.4,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.371,
+   "throughput": {
+    "mean": 0.40000875000000014,
+    "se": 0.000008927665065266842,
+    "n": 200,
+    "lo": 0.3999911450353543,
+    "hi": 0.40002635496464595
+   },
+   "floorWip": {
+    "mean": 1.5774774999999994,
+    "se": 0.0011492421443200754,
+    "n": 200,
+    "lo": 1.5752112448064692,
+    "hi": 1.5797437551935296
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": -2.027943876746493e-7,
+    "se": 9.115854450694686e-7,
+    "n": 200,
+    "lo": -0.0000020004009751509326,
+    "hi": 0.000001594812199801634
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "customerWait": {
+    "mean": 3.9437395626387173,
+    "se": 0.00286948151144689,
+    "n": 200,
+    "lo": 3.9380810707271605,
+    "hi": 3.949398054550274
+   },
+   "reasons": []
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|push_plan|error_mode=success|load_at_plan=1.1|error=-0.2|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.64,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.942,
+   "throughput": {
+    "mean": 0.6312787499999996,
+    "se": 0.0004417948825856796,
+    "n": 200,
+    "lo": 0.6304075498338003,
+    "hi": 0.6321499501661988
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.16851602343272018,
+    "se": 0.0004904087011947085,
+    "n": 200,
+    "lo": 0.1675489589445897,
+    "hi": 0.16948308792085065
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.1685 jobs a round.",
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|conwip_12|error_mode=success|load_at_plan=1.1|error=-0.2|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.64,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 24.363,
+   "throughput": {
+    "mean": 0.59175875,
+    "se": 0.00036078317892952304,
+    "n": 200,
+    "lo": 0.5910473013666303,
+    "hi": 0.5924701986333697
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.288189001518375,
+    "se": 0.0004064789039906943,
+    "n": 200,
+    "lo": 0.2873874429157932,
+    "hi": 0.2889905601209568
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2882 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|push_plan|error_mode=success|load_at_plan=1.1|error=-0.15|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.68,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 7.63,
+   "throughput": {
+    "mean": 0.6713075000000001,
+    "se": 0.000438478661319067,
+    "n": 200,
+    "lo": 0.6704428392769508,
+    "hi": 0.6721721607230493
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.12854614830913433,
+    "se": 0.00047925374887587593,
+    "n": 200,
+    "lo": 0.12760108089860067,
+    "hi": 0.12949121571966798
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.1285 jobs a round.",
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|conwip_12|error_mode=success|load_at_plan=1.1|error=-0.15|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.68,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 24.938,
+   "throughput": {
+    "mean": 0.63272,
+    "se": 0.0003580006246309929,
+    "n": 200,
+    "lo": 0.6320140384418838,
+    "hi": 0.6334259615581161
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.24722705552747215,
+    "se": 0.000389834638774275,
+    "n": 200,
+    "lo": 0.2464583186871931,
+    "hi": 0.2479957923677512
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2472 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|push_plan|error_mode=success|load_at_plan=1.1|error=-0.1|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.72,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.286,
+   "throughput": {
+    "mean": 0.7118350000000002,
+    "se": 0.00042167797139261237,
+    "n": 200,
+    "lo": 0.7110034695019335,
+    "hi": 0.7126665304980669
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.08809767966579249,
+    "se": 0.000456907020324892,
+    "n": 200,
+    "lo": 0.08719667902559733,
+    "hi": 0.08899868030598765
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0881 jobs a round.",
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|conwip_12|error_mode=success|load_at_plan=1.1|error=-0.1|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.72,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 23.354,
+   "throughput": {
+    "mean": 0.6749350000000003,
+    "se": 0.0003725094852254299,
+    "n": 200,
+    "lo": 0.6742004276040056,
+    "hi": 0.675669572395995
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.20517501170140687,
+    "se": 0.00040287031492641074,
+    "n": 200,
+    "lo": 0.20438056907847185,
+    "hi": 0.20596945432434188
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.2052 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|push_plan|error_mode=success|load_at_plan=1.1|error=-0.05|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.76,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.604,
+   "throughput": {
+    "mean": 0.7522249999999998,
+    "se": 0.0004083188046504293,
+    "n": 200,
+    "lo": 0.7514198131938699,
+    "hi": 0.7530301868061298
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.047692648959384305,
+    "se": 0.00044327709590027227,
+    "n": 200,
+    "lo": 0.0468185259334216,
+    "hi": 0.048566771985347014
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0477 jobs a round.",
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|conwip_12|error_mode=success|load_at_plan=1.1|error=-0.05|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": -0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.76,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 23.294,
+   "throughput": {
+    "mean": 0.7178712500000001,
+    "se": 0.0003673507007947195,
+    "n": 200,
+    "lo": 0.7171468505010454,
+    "hi": 0.7185956494989547
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.16209076833004804,
+    "se": 0.0003977720331496947,
+    "n": 200,
+    "lo": 0.1613063792955684,
+    "hi": 0.16287515736452768
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1621 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|push_plan|error_mode=success|load_at_plan=1.1|error=0|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 10.746,
+   "throughput": {
+    "mean": 0.7913324999999999,
+    "se": 0.0003432547711827158,
+    "n": 200,
+    "lo": 0.7906556166192942,
+    "hi": 0.7920093833807056
+   },
+   "floorWip": null,
+   "floorState": "growing",
+   "floorGrowth": {
+    "mean": 0.008532933912527116,
+    "se": 0.00039441308017693636,
+    "n": 200,
+    "lo": 0.007755168586251155,
+    "hi": 0.009310699238803077
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The floor keeps growing, by 0.0085 jobs a round.",
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|conwip_12|error_mode=success|load_at_plan=1.1|error=0|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.8,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 22.764,
+   "throughput": {
+    "mean": 0.7616699999999997,
+    "se": 0.0003233518316558234,
+    "n": 200,
+    "lo": 0.7610323643446688,
+    "hi": 0.7623076356553307
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.11829494019921499,
+    "se": 0.0003567852023171613,
+    "n": 200,
+    "lo": 0.11759137540068916,
+    "hi": 0.11899850499774083
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.1183 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|push_plan|error_mode=success|load_at_plan=1.1|error=0.05|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.84,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 21.043,
+   "throughput": {
+    "mean": 0.7999975000000003,
+    "se": 0.00008748635931004684,
+    "n": 200,
+    "lo": 0.7998249807296887,
+    "hi": 0.8001700192703118
+   },
+   "floorWip": {
+    "mean": 11.380183749999997,
+    "se": 0.07210431131383478,
+    "n": 200,
+    "lo": 11.237997204894164,
+    "hi": 11.52237029510583
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": -0.000019600745443796604,
+    "se": 0.000059005562153928464,
+    "n": 200,
+    "lo": -0.00013595713068375616,
+    "hi": 0.00009675563979616295
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|conwip_12|error_mode=success|load_at_plan=1.1|error=0.05|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.05,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.84,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 22.198,
+   "throughput": {
+    "mean": 0.8064987500000004,
+    "se": 0.0003370052557446212,
+    "n": 200,
+    "lo": 0.805834190390128,
+    "hi": 0.8071633096098727
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.07344149008181189,
+    "se": 0.00036271453095682976,
+    "n": 200,
+    "lo": 0.07272623290680107,
+    "hi": 0.07415674725682271
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0734 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|push_plan|error_mode=success|load_at_plan=1.1|error=0.1|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.88,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 19.727,
+   "throughput": {
+    "mean": 0.8000149999999997,
+    "se": 0.00004105395395913046,
+    "n": 200,
+    "lo": 0.7999340434001789,
+    "hi": 0.8000959565998205
+   },
+   "floorWip": {
+    "mean": 7.128178750000002,
+    "se": 0.015636988704941877,
+    "n": 200,
+    "lo": 7.097343292878203,
+    "hi": 7.159014207121801
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": -0.00000723198748324922,
+    "se": 0.000013408365905253323,
+    "n": 200,
+    "lo": -0.00003367269801558881,
+    "hi": 0.00001920872304909037
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|conwip_12|error_mode=success|load_at_plan=1.1|error=0.1|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.1,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.88,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 20.608,
+   "throughput": {
+    "mean": 0.8529287500000008,
+    "se": 0.00030421235258421746,
+    "n": 200,
+    "lo": 0.8523288565594519,
+    "hi": 0.8535286434405497
+   },
+   "floorWip": {
+    "mean": 12,
+    "se": 0,
+    "n": 200,
+    "lo": 12,
+    "hi": 12
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0,
+    "se": 0,
+    "n": 200,
+    "lo": 0,
+    "hi": 0
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.027141398159462392,
+    "se": 0.0003251829826377522,
+    "n": 200,
+    "lo": 0.026500151554564852,
+    "hi": 0.02778264476435993
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0271 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|push_plan|error_mode=success|load_at_plan=1.1|error=0.15|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.92,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.648,
+   "throughput": {
+    "mean": 0.8000112499999997,
+    "se": 0.000024318441985518473,
+    "n": 200,
+    "lo": 0.7999632950970921,
+    "hi": 0.8000592049029074
+   },
+   "floorWip": {
+    "mean": 5.765946250000001,
+    "se": 0.00511031075348392,
+    "n": 200,
+    "lo": 5.755868940929084,
+    "hi": 5.776023559070917
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 9.9766459360404e-7,
+    "se": 0.000004672430270989189,
+    "n": 200,
+    "lo": -0.000008216163336715417,
+    "hi": 0.000010211492523923495
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|conwip_12|error_mode=success|load_at_plan=1.1|error=0.15|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.15,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.92,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 20.053,
+   "throughput": {
+    "mean": 0.8799000000000001,
+    "se": 0.00005281046036173215,
+    "n": 200,
+    "lo": 0.8797958600842661,
+    "hi": 0.8800041399157341
+   },
+   "floorWip": {
+    "mean": 8.681573750000002,
+    "se": 0.028404620262440658,
+    "n": 200,
+    "lo": 8.62556108242759,
+    "hi": 8.737586417572414
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000006170915541932216,
+    "se": 0.00002460136935770273,
+    "n": 200,
+    "lo": -0.00004234190775679157,
+    "hi": 0.000054683738840656
+   },
+   "backlogState": "notSettled",
+   "backlogGrowth": {
+    "mean": 0.000004928448120528012,
+    "se": 0.000010612025067457132,
+    "n": 200,
+    "lo": -0.000015998000706516017,
+    "hi": 0.00002585489694757204
+   },
+   "customerWait": null,
+   "reasons": [
+    "Over the 4000 measured rounds, drift could change the outside backlog by more than 5%."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|push_plan|error_mode=success|load_at_plan=1.1|error=0.2|stations=3|hand_off=literal",
+   "label": "push_plan",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.96,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 8.952,
+   "throughput": {
+    "mean": 0.8000025000000011,
+    "se": 0.000015650669868625875,
+    "n": 200,
+    "lo": 0.7999716375642234,
+    "hi": 0.8000333624357787
+   },
+   "floorWip": {
+    "mean": 5.1332225000000005,
+    "se": 0.001980466632935493,
+    "n": 200,
+    "lo": 5.129317106506831,
+    "hi": 5.13712789349317
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.0000030579939411246177,
+    "se": 0.0000017033105909303697,
+    "n": 200,
+    "lo": -3.008599714027139e-7,
+    "hi": 0.000006416847853651949
+   },
+   "backlogState": "growing",
+   "backlogGrowth": {
+    "mean": 0.08000018000001137,
+    "se": 8.853932649648155e-18,
+    "n": 200,
+    "lo": 0.08000018000001136,
+    "hi": 0.08000018000001138
+   },
+   "customerWait": null,
+   "reasons": [
+    "The outside backlog keeps growing, by 0.0800 jobs a round."
+   ]
+  },
+  {
+   "setting": "E2b.successForm",
+   "cellId": "e2b_capacity_error|conwip_12|error_mode=success|load_at_plan=1.1|error=0.2|stations=3|hand_off=literal",
+   "label": "conwip_12",
+   "factors": {
+    "load": 1.1,
+    "error": 0.2,
+    "handOff": "literal"
+   },
+   "ordersPerRound": 0.88,
+   "capacityPerRound": 0.96,
+   "seed": 20261110,
+   "replications": 200,
+   "seconds": 19.021,
+   "throughput": {
+    "mean": 0.879982499999999,
+    "se": 0.000020400358406546504,
+    "n": 200,
+    "lo": 0.8799422713863712,
+    "hi": 0.8800227286136268
+   },
+   "floorWip": {
+    "mean": 6.0644237500000004,
+    "se": 0.005787126209615405,
+    "n": 200,
+    "lo": 6.0530117904813086,
+    "hi": 6.075835709518692
+   },
+   "floorState": "settled",
+   "floorGrowth": {
+    "mean": 0.000008969836029364747,
+    "se": 0.000004652857431090625,
+    "n": 200,
+    "lo": -2.0539511759492687e-7,
+    "hi": 0.000018145067176324423
+   },
+   "backlogState": "settled",
+   "backlogGrowth": {
+    "mean": 1.6007813500488344e-9,
+    "se": 1.6007813500488359e-9,
+    "n": 200,
+    "lo": -1.5558893883016186e-9,
+    "hi": 4.757452088399288e-9
+   },
+   "customerWait": {
+    "mean": 6.8913733452928,
+    "se": 0.0065756735314217605,
+    "n": 200,
+    "lo": 6.878406404978964,
+    "hi": 6.9043402856066365
+   },
+   "reasons": []
+  }
+ ]
+}
