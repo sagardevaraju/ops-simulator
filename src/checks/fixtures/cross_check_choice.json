@@ -1,0 +1,26 @@
+{
+  "note": "The cross check's choices, item 42, committed before any TypeScript run of these cells and before their recorded values were read. The chooser had read the design and mapping notes, which quote a few gate figures, including cap 10 literal, and cell 1 is included because of that warning, not left out. Changing anything here after the first run voids the check.",
+  "recordFile": "probe/results/gate_model.json",
+  "recordSeed": 20261110,
+  "freshSeed": 20261031,
+  "replications": 200,
+  "confidence": 0.99,
+  "zCritical": 2.5758293035489004,
+  "metrics": ["throughput", "floor_wip", "floor_cycle_time", "customer_wait"],
+  "rule": "Fresh seed: for every cell and metric, the interval (TypeScript mean minus recorded mean) plus or minus zCritical x sqrt(seTs^2 + seRecord^2) must include zero. The two runs share no plant values, so they are treated as independent. No adjustment for the number of comparisons, and no second seed if one fails. Recorded seed: the same keys give the same plant values, so TypeScript means must equal the record within 1e-9, and the across replication growth flags must agree.",
+  "cells": [
+    { "cell": "e3_tight_caps|conwip_10|load_at_plan=1|error=0|stations=3|hand_off=literal", "why": "CONWIP, literal, standing backlog. The output the mapping notes say runs low on the recorded seed." },
+    { "cell": "other_lines|conwip_7|line=three_bottleneck_2|load_at_plan=1|error=0|stations=3|hand_off=none", "why": "CONWIP, none, an uneven line." },
+    { "cell": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1|error=-0.2|stations=3|hand_off=literal", "why": "Push, steady SCV form, a rate above capacity, where the floor should grow." },
+    { "cell": "scv_at_fixed_capacity|arrival|k=2|load_at_plan=0.9|hand_off=none", "why": "Release on arrival, k = 2, none." },
+    { "cell": "lumpy_release|push_plan_random|load_at_plan=0.7|error=0|stations=3|hand_off=literal", "orderPattern": "random", "why": "Push, random pacing and random orders, which reach plant streams 2 and 4. This cell name appears twice in the record, so orderPattern tells them apart." }
+  ],
+  "courseSimulationTolerance": {
+    "note": "The design leaves this tolerance as a build setting. Set here before any TypeScript run of the course check. Judgment, for Sagar to confirm. The engine's plant has SCV 0.95 and whole rounds, not the course's SCV 1, and in the Geo/Geo/1 form that moves WIP by up to the order rate per round, about 5% at most on this plant.",
+    "setting": "five stations, success chance 0.05, none, whole cards, random pacing for push, horizon 200,000, warm up 20,000",
+    "replications": 20,
+    "throughputRelative": 0.01,
+    "wipRelative": 0.05,
+    "cycleTimeRelative": 0.05
+  }
+}

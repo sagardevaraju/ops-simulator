@@ -12,7 +12,7 @@ SQLite types on Turso. Times are whole milliseconds since 1970, UTC. Ids are ran
 | `groups`, `id` | session_id, group_code, number*, version, summary JSON, last_seq*, last_hash*, flagged*, locked*, last_activity_at | session_id to `sessions` | Unique group_code. session_id |
 | `members`, `id` | group_id, nickname, token_hash, seat (1 to 3), stations* JSON, left_at*, last_chat_at* | group_id to `groups` | Unique token_hash. Unique (group_id, seat) where left_at is null. group_id |
 | `actions`, (group_id, seq), without rowid | action_id, payload JSON, hash (null on a server written marker), summary JSON (null likewise), flagged, created_at | group_id to `groups` | Unique (group_id, action_id) |
-| `decisions`, (group_id, attempt) | session_id*, method, value, prediction JSON, created_at | group_id to `groups`, session_id to `sessions` | (session_id, attempt) |
+| `decisions`, (group_id, attempt) | session_id*, method, value (cards, or for a rate a share of plan in parts per million, assumed under Sagar's instruction of 2026-10-31), prediction JSON, created_at | group_id to `groups`, session_id to `sessions` | (session_id, attempt) |
 | `chat_messages`, `id` autoincrement | group_id, member_id (null for the admin), text (up to 500), created_at | group_id to `groups`, member_id to `members` | (group_id, id). member_id |
 | `codes`, `code` | kind (`scenario`, `class`, `group`), target_id, expires_at (scenario codes only, null when kept. Null on class and group codes, which follow their session on read) | None, as the target varies by kind | target_id |
 | `scenarios`, `code` | settings JSON, versions JSON, keep, created_at, expires_at (null when kept) | None. A session holds its own copy | expires_at |
@@ -47,14 +47,15 @@ One versioned JSON object, used by share links, `scenarios.settings` and `sessio
 | `handPlaySeed`, `decisionSeed` | 0 to 4,294,967,295 | `decisionSeed` is for solo play. A session ignores it and draws its own attempt seeds |
 | `stations` | `[{ successPpm, k, breakdownStartPpm, breakdownLengthRounds }]` | Per station. See `docs/plant_spec.md` |
 | `breakdownWindows` | `[{ station, fromRound, rounds }]` | Admin windows |
-| `capacityError` | `{ lowPpm, highPpm }` or null | Gate |
-| `planCapacityPpm` | 0 to 1,000,000 | Gate |
-| `orders` | `{ pattern: "none" \| "steady" \| "random", ratePpm }` | Gate |
+| `capacityForm` | `plan` or `success` | `plan` by default. `success` scales the stations, for E2b and the robustness row. Assumed under Sagar's instruction of 2026-10-31 |
+| `capacityError` | `{ lowPpm, highPpm }` or null, signed, at least minus 999,999 | The planner's error range under the plan form, assumed under Sagar's instruction of 2026-10-31 |
+| `planCapacityPpm` | 0 to 1,000,000 | Ignored when `capacityError` is set, since each attempt derives its own plan figure. Assumed under Sagar's instruction of 2026-10-31 |
+| `orders` | `{ pattern: "none" \| "steady" \| "random", ratePpm, loadAtPlanPpm }` | With `capacityError`, `ratePpm` is set per attempt from `loadAtPlanPpm` and that attempt's plan figure. Assumed under Sagar's instruction of 2026-10-31 |
 | `releasePacing` | `even` or `random` | Gate |
 | `horizon`, `warmUp` | Up to 100,000 rounds, warm up below horizon. Measures game rounds `warmUp` + 1 to `horizon`, which is the gate's rounds `warmup` to `horizon` - 1 | The built in course robustness check skips the validator. See `docs/module_contract.md`, contradiction 3 |
 | `replications` | 1 to 10,000 | Inferred, gate sets the value |
 | `guidedRounds` | 0 to 20, default 2 | Upper limit inferred |
-| `decision` | `{ menu, objective: { floorWipLimit, customerWaitTarget }, predicted, baselines, timeBudget }` or null | Gate, and time budget by Nov 15 |
+| `decision` | `{ menu, objective: { floorWipLimit, outputShareMin, backlogGrowthMax }, settleGrowthMax, predicted, baselines, timeBudget }` or null | `customerWaitTarget` is dropped, since wait depends on the run length in most cells. Assumed under Sagar's instruction of 2026-10-31. Time budget by Nov 15 |
 
 The shared validator checks shape and limits. Warnings at or above 100% utilization and the tight cap dry run are browser only. Up to 100 cards, as in item 11.
 
@@ -68,7 +69,7 @@ The `{ code }` body comes with the status. The interface maps each code to one m
 | 401 | `missing_token`, `invalid_token`, `token_expired`, `invalid_instructor_code`, `invalid_admin_token` |
 | 403 | `wrong_seat`, `wrong_group`, `not_admin`, `rooms_off`, `removed_from_group`, `group_locked`, `cron_secret_required` |
 | 404 | `code_not_active`, `not_found` |
-| 409 | `group_full`, `sequence_conflict`, `wrong_version`, `already_committed`, `rewind_after_commit`, `session_limit_reached`, `session_full`, `session_ended`, `not_in_this_phase` |
+| 409 | `group_full`, `sequence_conflict`, `wrong_version`, `already_committed`, `rewind_after_commit`, `session_limit_reached`, `session_full`, `session_ended`, `not_in_this_phase`, `action_limit_reached` |
 | 429 | `rate_limited` |
 
 **Client only:** `server_unreachable`, `wrong_format` (a code box entry that cannot be a code), `seed_out_of_range`.

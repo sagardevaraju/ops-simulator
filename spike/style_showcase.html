@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Design showcase: Push and Pull Production Control Simulator</title>
+    <link rel="stylesheet" href="/src/ui/styles.css" />
+    <style>
+      /* Showcase only layout. Everything visual comes from /src/ui/styles.css. */
+      .masthead {
+        display: grid;
+        gap: var(--s-3);
+        padding-bottom: var(--s-6);
+      }
+      .masthead .row {
+        justify-content: space-between;
+      }
+      .specimen {
+        display: grid;
+        gap: var(--s-4);
+      }
+      .swatches {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+        gap: var(--s-2);
+      }
+      .swatch {
+        display: grid;
+        gap: var(--s-1);
+        font-family: var(--font-display);
+        font-size: var(--text-xs);
+        color: var(--muted);
+      }
+      .swatch i {
+        display: block;
+        height: 44px;
+        border-radius: var(--r-2);
+        border: 1px solid var(--border);
+      }
+      .floor-key {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s-2) var(--s-5);
+        font-size: var(--text-sm);
+        color: var(--muted);
+        align-items: center;
+      }
+      .floor-key svg {
+        vertical-align: middle;
+        margin-right: 0.3em;
+      }
+      .charts {
+        display: grid;
+        gap: var(--s-4);
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+      }
+      .footer {
+        margin-top: var(--s-12);
+        padding-top: var(--s-4);
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: var(--text-sm);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell stack-loose">
+      <header class="masthead">
+        <div class="row">
+          <span class="nameplate">Design showcase</span>
+          <div class="seg" role="radiogroup" aria-label="Theme">
+            <label><input type="radio" name="theme" value="system" checked />System</label>
+            <label><input type="radio" name="theme" value="light" />Day</label>
+            <label><input type="radio" name="theme" value="dark" />Night</label>
+          </div>
+        </div>
+        <h1>Push and Pull Production Control Simulator</h1>
+        <p class="lede">
+          The visual direction is shop floor signage: plates, nameplates, Andon lamps and crates, legible from across a room.
+          Every number on this page is a sample. Real results come from the engine.
+        </p>
+      </header>
+
+      <!-- Factory floor -->
+      <section class="section" aria-labelledby="floor-h">
+        <header>
+          <h2 id="floor-h">The factory floor</h2>
+          <p>Three stations, one line. A queue lies flat in rows of five, each row stepped back a full crate, so 12 reads as five, five and two before you see the badge.</p>
+        </header>
+        <span class="scroll-hint">The three stations fit the screen. Swipe left for raw stock and right for the dock.</span>
+        <div class="floor-scroll">
+          <svg class="floor" viewBox="0 84 960 312" role="img" aria-labelledby="floor-title floor-desc">
+            <title id="floor-title">Three station line with Station 2 down</title>
+            <desc id="floor-desc">
+              Raw stock feeds Station 1, the press, which holds one job. A queue of 12 jobs waits before Station 2, the robot arm, which is down with 2 rounds left.
+              Three jobs wait before Station 3, the packer. 41 jobs have shipped. Two of 20 cards are free.
+            </desc>
+            <defs>
+              <pattern id="hz" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="12" height="12" fill="var(--signal)" />
+                <rect width="6" height="12" fill="var(--hazard-dark)" />
+              </pattern>
+              <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="2" height="6" fill="var(--card-stock)" />
+              </pattern>
+              <symbol id="crate" viewBox="0 0 36 32">
+                <polygon points="0,10 10,0 36,0 26,10" fill="var(--crate-top)" stroke="var(--crate-edge)" stroke-width="1" stroke-linejoin="round" />
+                <polygon points="26,10 36,0 36,22 26,32" fill="var(--crate-edge)" stroke="var(--crate-edge)" stroke-width="1" stroke-linejoin="round" />
+                <rect x="0" y="10" width="26" height="22" fill="var(--crate)" stroke="var(--crate-edge)" stroke-width="1" />
+                <line x1="1" y1="17" x2="25" y2="17" stroke="var(--crate-edge)" stroke-width="1" opacity="0.55" />
+                <line x1="1" y1="25" x2="25" y2="25" stroke="var(--crate-edge)" stroke-width="1" opacity="0.55" />
+                <circle cx="13" cy="21" r="3.5" fill="none" stroke="var(--crate-mark)" stroke-width="1.6" />
+              </symbol>
+              <symbol id="card" viewBox="0 0 18 26">
+                <rect x="0.75" y="0.75" width="16.5" height="24.5" rx="2.5" fill="var(--card-stock)" stroke="var(--ink)" stroke-width="1.2" />
+                <circle cx="9" cy="5" r="2" fill="var(--bg)" />
+                <rect x="3" y="12" width="12" height="3" fill="var(--bg)" opacity="0.9" />
+                <rect x="3" y="18" width="8" height="2" fill="var(--bg)" opacity="0.6" />
+              </symbol>
+              <symbol id="card-move" viewBox="0 0 18 26">
+                <path d="M3 .75h14.25v24.5H.75V3z" fill="var(--card-stock-move)" stroke="var(--card-stock)" stroke-width="1.5" />
+                <circle cx="9" cy="5.5" r="2" fill="var(--bg)" stroke="var(--card-stock)" stroke-width="1" />
+                <rect x="3" y="12" width="12" height="9" fill="url(#hatch)" />
+              </symbol>
+              <!-- Andon lamp stack: red, amber, green, on their own bright tokens -->
+              <symbol id="lamps" viewBox="0 0 22 62">
+                <rect x="0" y="0" width="22" height="62" rx="4" fill="var(--lamp-housing)" />
+                <circle cx="11" cy="13" r="7" fill="var(--lamp-off)" />
+                <circle cx="11" cy="31" r="7" fill="var(--lamp-off)" />
+                <circle cx="11" cy="49" r="7" fill="var(--lamp-off)" />
+              </symbol>
+            </defs>
+
+            <!-- floor and lane. The painted lane is the one yellow on the floor that is not a signal, as on a real floor. -->
+            <rect y="84" width="960" height="320" fill="var(--floor-paint)" />
+            <rect x="0" y="300" width="960" height="104" fill="var(--sunken)" opacity="0.5" />
+            <line x1="0" y1="300" x2="960" y2="300" stroke="var(--border-strong)" stroke-width="1.5" />
+            <rect x="20" y="304" width="920" height="4" fill="var(--signal)" opacity="0.8" />
+
+            <!-- Raw stock -->
+            <g transform="translate(30 0)">
+              <use href="#crate" x="20" y="238" width="36" height="32" />
+              <use href="#crate" x="50" y="238" width="36" height="32" />
+              <use href="#crate" x="6" y="262" width="36" height="32" />
+              <use href="#crate" x="36" y="262" width="36" height="32" />
+              <use href="#crate" x="66" y="262" width="36" height="32" />
+              <rect x="2" y="292" width="104" height="8" rx="1" fill="var(--crate-edge)" />
+              <text class="label" x="54" y="326" text-anchor="middle">Raw stock</text>
+              <text class="label-muted" x="54" y="342" text-anchor="middle">always available</text>
+            </g>
+
+            <!-- Station 1, the press -->
+            <g transform="translate(150 0)">
+              <polygon points="0,250 14,236 124,236 110,250" fill="var(--steel-light)" />
+              <polygon points="110,250 124,236 124,286 110,300" fill="var(--steel-dark)" />
+              <rect x="0" y="250" width="110" height="50" fill="var(--steel)" />
+              <rect x="0" y="290" width="110" height="8" fill="url(#hz)" />
+              <rect x="8" y="150" width="14" height="100" fill="var(--steel-dark)" />
+              <rect x="88" y="150" width="14" height="100" fill="var(--steel-dark)" />
+              <rect x="8" y="150" width="94" height="18" fill="var(--steel-dark)" />
+              <polygon points="8,150 14,144 108,144 102,150" fill="var(--steel-light)" />
+              <rect x="44" y="168" width="22" height="36" fill="var(--steel-light)" />
+              <rect x="32" y="204" width="46" height="10" rx="2" fill="var(--steel-dark)" />
+              <use href="#crate" x="37" y="218" width="36" height="32" />
+              <use href="#card" x="68" y="212" width="14" height="20" />
+              <g class="lamps">
+                <circle cx="123" cy="233" r="11" fill="var(--lamp-run)" opacity="0.3" />
+                <use href="#lamps" x="112" y="184" width="22" height="62" />
+                <circle cx="123" cy="233" r="7" fill="var(--lamp-run)" />
+              </g>
+              <text class="label" x="55" y="326" text-anchor="middle">Station 1</text>
+              <text class="label-muted" x="55" y="342" text-anchor="middle">press, running</text>
+              <!-- card tray, on the floor lane below the nameplate -->
+              <g class="card-tray">
+                <rect x="-4" y="352" width="118" height="34" rx="4" fill="var(--sunken)" stroke="var(--border-strong)" />
+                <use href="#card" x="2" y="356" width="18" height="26" />
+                <use href="#card" x="24" y="356" width="18" height="26" />
+                <text class="label-muted" x="48" y="374">2 of 20 free</text>
+              </g>
+            </g>
+
+            <!-- Queue before Station 2: 12 jobs in rows of five, each row a full crate back -->
+            <g transform="translate(290 0)">
+              <polygon points="0,270 27,216 187,216 160,270" fill="var(--steel-light)" />
+              <polygon points="160,270 187,216 187,246 160,300" fill="var(--steel-dark)" />
+              <rect x="0" y="270" width="160" height="30" fill="var(--steel)" />
+              <use href="#crate" x="26" y="190" width="36" height="32" />
+              <use href="#crate" x="56" y="190" width="36" height="32" />
+              <use href="#crate" x="14" y="214" width="36" height="32" />
+              <use href="#crate" x="44" y="214" width="36" height="32" />
+              <use href="#crate" x="74" y="214" width="36" height="32" />
+              <use href="#crate" x="104" y="214" width="36" height="32" />
+              <use href="#crate" x="134" y="214" width="36" height="32" />
+              <use href="#crate" x="2" y="238" width="36" height="32" />
+              <use href="#crate" x="32" y="238" width="36" height="32" />
+              <use href="#crate" x="62" y="238" width="36" height="32" />
+              <use href="#crate" x="92" y="238" width="36" height="32" />
+              <use href="#crate" x="122" y="238" width="36" height="32" />
+              <g class="count-badge">
+                <rect x="70" y="150" width="46" height="28" rx="14" />
+                <text x="93" y="170">12</text>
+              </g>
+              <text class="label-muted" x="85" y="326" text-anchor="middle">waiting for Station 2</text>
+            </g>
+
+            <!-- Station 2, the robot arm, down -->
+            <g transform="translate(490 0)">
+              <polygon points="0,262 14,248 124,248 110,262" fill="var(--steel-light)" />
+              <polygon points="110,262 124,248 124,286 110,300" fill="var(--steel-dark)" />
+              <rect x="0" y="262" width="110" height="38" fill="var(--steel)" />
+              <rect x="0" y="290" width="110" height="8" fill="url(#hz)" />
+              <polygon points="44,196 50,190 72,190 66,196" fill="var(--steel-light)" />
+              <polygon points="66,196 72,190 72,256 66,262" fill="var(--steel)" />
+              <rect x="44" y="196" width="22" height="66" fill="var(--steel-dark)" />
+              <line x1="55" y1="200" x2="24" y2="166" stroke="var(--steel-light)" stroke-width="12" stroke-linecap="round" />
+              <line x1="24" y1="166" x2="10" y2="206" stroke="var(--steel-light)" stroke-width="10" stroke-linecap="round" />
+              <circle cx="55" cy="200" r="8" fill="var(--steel-dark)" />
+              <circle cx="24" cy="166" r="7" fill="var(--steel-dark)" />
+              <rect x="2" y="206" width="16" height="12" rx="2" fill="var(--steel-dark)" />
+              <use href="#crate" x="60" y="230" width="36" height="32" />
+              <g class="lamps">
+                <circle cx="123" cy="197" r="12" fill="var(--lamp-down)" opacity="0.35" />
+                <use href="#lamps" x="112" y="184" width="22" height="62" />
+                <circle cx="123" cy="197" r="7" fill="var(--lamp-down)" />
+              </g>
+              <text class="label" x="55" y="326" text-anchor="middle">Station 2</text>
+              <text class="label-muted" x="55" y="342" text-anchor="middle">robot arm</text>
+              <g class="down-tag">
+                <rect x="-4" y="352" width="118" height="22" rx="4" fill="var(--down-fill)" stroke="var(--down)" stroke-width="1.5" />
+                <text x="55" y="367" text-anchor="middle" fill="var(--down)" font-size="11" font-weight="700">Down, 2 rounds left</text>
+              </g>
+            </g>
+
+            <!-- Queue before Station 3: 3 jobs -->
+            <g transform="translate(630 0)">
+              <polygon points="0,270 27,216 117,216 90,270" fill="var(--steel-light)" />
+              <polygon points="90,270 117,216 117,246 90,300" fill="var(--steel-dark)" />
+              <rect x="0" y="270" width="90" height="30" fill="var(--steel)" />
+              <use href="#crate" x="2" y="238" width="36" height="32" />
+              <use href="#crate" x="32" y="238" width="36" height="32" />
+              <use href="#crate" x="62" y="238" width="36" height="32" />
+              <g class="count-badge">
+                <rect x="33" y="150" width="36" height="28" rx="14" />
+                <text x="51" y="170">3</text>
+              </g>
+              <text class="label-muted" x="50" y="326" text-anchor="middle">waiting for Station 3</text>
+            </g>
+
+            <!-- Station 3, the packer -->
+            <g transform="translate(750 0)">
+              <polygon points="0,250 14,236 124,236 110,250" fill="var(--steel-light)" />
+              <polygon points="110,250 124,236 124,286 110,300" fill="var(--steel-dark)" />
+              <rect x="0" y="250" width="110" height="50" fill="var(--steel)" />
+              <rect x="0" y="290" width="110" height="8" fill="url(#hz)" />
+              <path d="M10 250 V200 a8 8 0 0 1 8 -8 H92 a8 8 0 0 1 8 8 V250" fill="var(--steel-dark)" />
+              <rect x="22" y="206" width="66" height="44" fill="var(--sunken)" />
+              <use href="#crate" x="37" y="218" width="36" height="32" />
+              <rect x="30" y="192" width="50" height="8" rx="2" fill="var(--steel-light)" />
+              <g class="lamps">
+                <circle cx="123" cy="233" r="11" fill="var(--lamp-run)" opacity="0.3" />
+                <use href="#lamps" x="112" y="184" width="22" height="62" />
+                <circle cx="123" cy="233" r="7" fill="var(--lamp-run)" />
+              </g>
+              <text class="label" x="55" y="326" text-anchor="middle">Station 3</text>
+              <text class="label-muted" x="55" y="342" text-anchor="middle">packer, running</text>
+            </g>
+
+            <!-- Shipping dock: a roller door, and an outbound pallet waiting for the truck -->
+            <g transform="translate(884 0)">
+              <rect x="0" y="170" width="66" height="130" fill="var(--steel-dark)" />
+              <rect x="6" y="176" width="54" height="118" fill="var(--sunken)" />
+              <line x1="6" y1="196" x2="60" y2="196" stroke="var(--steel-dark)" stroke-width="3" />
+              <line x1="6" y1="216" x2="60" y2="216" stroke="var(--steel-dark)" stroke-width="3" />
+              <line x1="6" y1="236" x2="60" y2="236" stroke="var(--steel-dark)" stroke-width="3" />
+              <rect x="0" y="172" width="66" height="6" fill="url(#hz)" />
+              <use href="#crate" x="8" y="246" width="36" height="32" />
+              <use href="#crate" x="30" y="262" width="36" height="32" />
+              <rect x="4" y="292" width="62" height="8" rx="1" fill="var(--crate-edge)" />
+              <g class="count-badge">
+                <rect x="12" y="128" width="44" height="28" rx="14" />
+                <text x="34" y="148">41</text>
+              </g>
+              <text class="label" x="33" y="326" text-anchor="middle">Shipped</text>
+            </g>
+          </svg>
+        </div>
+        <!-- On a phone the drawing's text is too small, so the nameplates, tags and counts live here instead -->
+        <ul class="floor-labels" aria-label="Stations and queues">
+          <li><strong>Station 1</strong><span>press, running</span><span>2 of 20 cards free</span></li>
+          <li><strong>Station 2</strong><span>robot arm</span><span class="tag tag-down">Down, 2 rounds left</span></li>
+          <li><strong>Station 3</strong><span>packer, running</span></li>
+          <li><span class="count">12</span><span>waiting for Station 2</span></li>
+          <li><span class="count">3</span><span>waiting for Station 3</span></li>
+          <li><span class="count">41</span><span>shipped</span></li>
+        </ul>
+        <div class="floor-key">
+          <span><svg width="22" height="20" viewBox="0 0 36 32" aria-hidden="true"><use href="#crate" /></svg>one job</span>
+          <span><svg width="14" height="20" viewBox="0 0 18 26" aria-hidden="true"><use href="#card" /></svg>production card</span>
+          <span><svg width="14" height="20" viewBox="0 0 18 26" aria-hidden="true"><use href="#card-move" /></svg>move card, 2 card kanban only</span>
+          <span class="andon andon-run">running</span>
+          <span class="andon andon-amber">starved or blocked</span>
+          <span class="andon andon-down">down</span>
+          <span class="tag tag-sample">sample board</span>
+        </div>
+      </section>
+
+      <!-- Type and color -->
+      <section class="section" aria-labelledby="type-h">
+        <header>
+          <h2 id="type-h">Type, numbers and the method colors</h2>
+          <p>Archivo for anything that must be read from a distance. Atkinson Hyperlegible Next for sentences.</p>
+        </header>
+        <div class="grid-2">
+          <div class="specimen">
+            <p class="display">Commit before you learn how far off the plan was</p>
+            <h3>Output and floor WIP, predicted against measured</h3>
+            <p>
+              You are told the plan figure for capacity, and that the plan may be up to 20% off in either direction.
+              Orders arrive at 1.1 times plan. Pick a release rate or a card cap, predict two numbers, then see how far off the plan was.
+            </p>
+            <div class="row">
+              <span class="numeral"><span id="spec-capacity"></span><span class="unit"> jobs per round</span></span>
+              <span class="numeral"><span id="spec-wip"></span><span class="unit"> jobs on the floor</span></span>
+              <span class="numeral"><span id="spec-score"></span><span class="unit"> score</span></span>
+              <span class="tag tag-sample">sample</span>
+            </div>
+          </div>
+          <div class="specimen">
+            <div class="row">
+              <span class="chip chip-push"><i class="marker marker-push"></i>Push, release rate</span>
+              <span class="chip chip-conwip"><i class="marker marker-conwip"></i>CONWIP, card cap</span>
+              <span class="chip chip-kanban"><i class="marker marker-kanban"></i>Kanban, cards per loop</span>
+              <span class="chip chip-mrp"><i class="marker marker-mrp"></i>MRP, schedule</span>
+            </div>
+            <div class="row">
+              <span class="tag tag-measured">measured</span>
+              <span class="tag tag-arithmetic">arithmetic</span>
+              <span class="tag tag-exploratory">exploratory</span>
+              <span class="tag tag-sample">sample</span>
+              <span class="tag tag-down">failed its test</span>
+            </div>
+            <div class="swatches">
+              <div class="swatch"><i style="background: var(--signal)"></i>signal</div>
+              <div class="swatch"><i style="background: var(--ink)"></i>ink</div>
+              <div class="swatch"><i style="background: var(--push)"></i>push</div>
+              <div class="swatch"><i style="background: var(--conwip)"></i>CONWIP</div>
+              <div class="swatch"><i style="background: var(--kanban)"></i>kanban</div>
+              <div class="swatch"><i style="background: var(--mrp)"></i>MRP</div>
+              <div class="swatch"><i style="background: var(--run)"></i>run</div>
+              <div class="swatch"><i style="background: var(--amber)"></i>amber</div>
+              <div class="swatch"><i style="background: var(--down)"></i>down</div>
+              <div class="swatch"><i style="background: var(--crate)"></i>crate</div>
+              <div class="swatch"><i style="background: var(--card-stock)"></i>card</div>
+              <div class="swatch"><i style="background: var(--steel)"></i>steel</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Buttons -->
+      <section class="section" aria-labelledby="btn-h">
+        <header>
+          <h2 id="btn-h">Buttons and controls</h2>
+          <p>One signal yellow action per screen. Everything else is a plate button with a bottom edge that presses in. <span class="tag tag-sample">sample</span></p>
+        </header>
+        <div class="row">
+          <button class="btn btn-primary btn-lg">Commit and reveal</button>
+          <button class="btn">Run again on a new plan figure</button>
+          <button class="btn btn-quiet">Rewind one round</button>
+          <button class="btn btn-danger">End session</button>
+          <button class="btn" disabled>Check round</button>
+          <button class="btn btn-primary is-loading" aria-busy="true" aria-disabled="true" tabindex="-1">Reveal</button>
+          <button class="btn btn-sm">Copy share link</button>
+        </div>
+        <div class="row">
+          <div class="seg-host">
+            <div class="seg" role="radiogroup" aria-label="Lever">
+              <label><input type="radio" name="lever-demo" value="rate" checked aria-label="Push, release rate" /><i class="marker marker-push"></i><span class="full">Push, release rate</span><span class="short">Push rate</span></label>
+              <label><input type="radio" name="lever-demo" value="cap" aria-label="CONWIP, card cap" /><i class="marker marker-conwip"></i><span class="full">CONWIP, card cap</span><span class="short">Card cap</span></label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Commit and predict -->
+      <section class="section" aria-labelledby="commit-h">
+        <header>
+          <h2 id="commit-h">Commit and predict</h2>
+          <p>The form a player fills before learning how far off the plan was.</p>
+        </header>
+        <div class="grid-2">
+          <form class="plate stack" onsubmit="return false">
+            <header>
+              <h3>Your decision</h3>
+              <span class="tag tag-sample">sample values</span>
+            </header>
+            <dl class="facts plate-sunken">
+              <dt>Plan figure</dt>
+              <dd class="num" id="fact-plan"></dd>
+              <dt>Orders</dt>
+              <dd class="num" id="fact-orders"></dd>
+              <dt>Horizon</dt>
+              <dd class="num" id="fact-horizon"></dd>
+            </dl>
+
+            <fieldset class="field">
+              <legend class="field-label">Lever</legend>
+              <div class="seg" role="radiogroup">
+                <label><input type="radio" name="lever" value="rate" aria-label="Push, release rate" /><i class="marker marker-push"></i><span class="full">Push, release rate</span><span class="short">Push rate</span></label>
+                <label><input type="radio" name="lever" value="cap" checked aria-label="CONWIP, card cap" /><i class="marker marker-conwip"></i><span class="full">CONWIP, card cap</span><span class="short">Card cap</span></label>
+              </div>
+            </fieldset>
+
+            <div class="lever" data-lever="rate" style="--plan-frac: 0.66667">
+              <div class="lever-head">
+                <label for="rate">Release rate</label>
+                <output for="rate" id="rate-out"></output>
+              </div>
+              <div class="range-wrap">
+                <input type="range" id="rate" name="rate" min="0.60" max="1.20" step="0.05" value="0.90" data-plan="0.80" />
+                <span class="notch" aria-hidden="true"></span>
+              </div>
+              <div class="range-scale"><span>0.60</span><span class="plan">plan 1.00</span><span>1.20 of plan</span></div>
+            </div>
+
+            <div class="lever" data-lever="cap">
+              <div class="lever-head">
+                <label for="cap">Card cap</label>
+                <output for="cap" id="cap-out"></output>
+              </div>
+              <div class="range-wrap">
+                <input type="range" id="cap" name="cap" min="1" max="20" step="1" value="12" />
+              </div>
+              <div class="range-scale"><span>1</span><span>20 cards</span></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label for="p-out">Predict output</label>
+                <div class="input-unit">
+                  <input type="number" id="p-out" inputmode="decimal" min="0" max="1" step="0.01" />
+                  <span class="unit">jobs per round</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="p-wip">Predict floor WIP</label>
+                <div class="input-unit">
+                  <input type="number" id="p-wip" inputmode="decimal" min="0" max="100" step="0.1" aria-describedby="p-wip-hint" />
+                  <span class="unit">jobs</span>
+                </div>
+                <span class="hint" id="p-wip-hint"></span>
+              </div>
+            </div>
+            <p class="small muted">One of these is arithmetic for your lever and the other is a real guess. The reveal says which.</p>
+
+            <label class="choice">
+              <input type="checkbox" checked />
+              <span>Draw the baselines on the same machine luck<span class="hint" id="baselines-hint"></span></span>
+            </label>
+
+            <div class="row row-between">
+              <span class="andon andon-run">Group of 3, all present</span>
+              <button class="btn btn-primary btn-lg" type="submit">Commit and reveal</button>
+            </div>
+          </form>
+
+            <div class="plate stack">
+              <header>
+                <h3>Form controls</h3>
+                <span class="tag tag-sample">sample</span>
+              </header>
+              <div class="field">
+                <label for="code">Class or scenario code</label>
+                <input type="text" id="code" maxlength="6" placeholder="6 characters" value="K7R2PM" inputmode="text" autocomplete="off" spellcheck="false" autocapitalize="characters" />
+                <span class="hint">Codes are not case sensitive.</span>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="method">Method</label>
+                  <select id="method">
+                    <option>CONWIP</option>
+                    <option>1 card kanban</option>
+                    <option>2 card kanban</option>
+                    <option>MRP</option>
+                    <option>Push, fixed rate</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="horizon">Horizon</label>
+                  <div class="input-unit">
+                    <input type="text" id="horizon" class="num" inputmode="numeric" pattern="[0-9,]*" value="5,000" />
+                    <span class="unit">rounds</span>
+                  </div>
+                </div>
+              </div>
+              <div class="field">
+                <label for="seed">Seed</label>
+                <input type="text" id="seed" inputmode="numeric" value="20261110" aria-invalid="true" aria-describedby="seed-err" />
+                <span class="error-text" id="seed-err">This seed is reserved for the recorded tests. Enter another, or leave it blank for a random one.</span>
+              </div>
+              <div class="stack-tight">
+                <label class="choice"><input type="radio" name="pace" checked /><span>Even release<span class="hint">evenly spaced at the release rate</span></span></label>
+                <label class="choice"><input type="radio" name="pace" /><span>Random release<span class="hint">not covered by the guard rail tests</span></span></label>
+              </div>
+              <div class="field">
+                <label for="note">Note to the admin <span class="hint">optional</span></label>
+                <textarea id="note" placeholder="Why did your group pick this?">We think the plan is optimistic, so a cap keeps the floor bounded if we are right.</textarea>
+              </div>
+            </div>
+        </div>
+      </section>
+
+      <!-- Reveal: results. Every number here comes from the one sample model in style_showcase.ts. -->
+      <section class="section" aria-labelledby="results-h">
+        <header>
+          <h2 id="results-h">The reveal</h2>
+          <p>How far off the plan was, your result against your prediction, and the baselines on the same machine luck. No ranking between groups.</p>
+        </header>
+        <div class="plate stack">
+          <header class="reveal-lead">
+            <span class="numeral numeral-xl" id="reveal-error"></span>
+            <div class="stack-tight">
+              <h3 id="reveal-heading"></h3>
+              <span class="muted small" id="reveal-note"></span>
+            </div>
+            <div class="row">
+              <span class="tag tag-measured">measured</span>
+              <span class="tag tag-sample">sample numbers, from one consistent model</span>
+            </div>
+          </header>
+          <table class="results stackable">
+            <caption class="visually-hidden">Your choice and four baselines on the same machine luck: output, share of ceiling, floor WIP, customer wait and whether each met the objective</caption>
+            <thead>
+              <tr>
+                <th scope="col">Choice</th>
+                <th scope="col" class="num">Output<span class="unit">jobs per round</span></th>
+                <th scope="col" class="num">Share of ceiling<span class="unit" id="ceiling-unit"></span></th>
+                <th scope="col" class="num">Floor WIP<span class="unit">jobs</span></th>
+                <th scope="col" class="num">Customer wait<span class="unit">order to shipment, rounds, or growth per round</span></th>
+                <th scope="col">Objective</th>
+              </tr>
+            </thead>
+            <tbody id="reveal-rows"></tbody>
+          </table>
+          <div class="verdict">
+            <span class="score" id="reveal-score"></span>
+            <div class="stack-tight">
+              <strong class="andon andon-run" id="reveal-verdict"></strong>
+              <span class="small muted">Score is 100 minus your mean absolute percent error across the two predictions. Speed never counts. Only your group sees this.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Guard rail panel -->
+      <section class="section" aria-labelledby="rail-h">
+        <header>
+          <h2 id="rail-h">The guard rail</h2>
+          <p>What the same size mistake costs on the other lever, for every plan from 20% low to 20% high.</p>
+        </header>
+        <div class="plate stack">
+          <header>
+            <div class="row">
+              <h3>Same mistake, each lever</h3>
+              <span class="tag tag-measured">replicated on a new seed</span>
+              <span class="tag tag-sample">sample numbers</span>
+            </div>
+          </header>
+          <div class="notice">
+            <span class="andon andon-run" aria-hidden="true"></span>
+            <span>
+              A cap's main value is its guard rail. Replicated on a new seed around output 0.75, with orders at 1.1 times plan, so a low plan also means fewer orders.
+              The ceiling is what could ship at that plan: orders or capacity, whichever is less.
+              Sample curves from the design's table. The game reads a file generated by the frozen engine.
+            </span>
+          </div>
+          <div class="legend">
+            <span style="--series: var(--push)"><i class="swatch"></i><i class="marker marker-push"></i>release rate, push at plan</span>
+            <span style="--series: var(--conwip)"><i class="swatch swatch-dashed"></i><i class="marker marker-conwip"></i>card cap, 12</span>
+            <span><i class="band" style="color: var(--push)"></i><i class="band" style="color: var(--conwip)"></i>shaded: 95% intervals, 200 replications</span>
+            <span style="--series: var(--ink)"><i class="swatch swatch-plan"></i><span id="plan-legend">this plan</span></span>
+            <span class="muted">plus means the plan was high</span>
+          </div>
+          <div class="charts">
+            <div class="chart">
+              <div class="chart-title"><span>Output</span><span class="unit">share of the ceiling</span></div>
+              <div class="chart-readout" id="chart-output-readout">Hover or touch the chart to read a value.</div>
+              <span class="visually-hidden" id="chart-output-live" aria-live="polite"></span>
+              <div class="chart-box" id="chart-output" role="img" aria-label="Output as a share of the ceiling against the planner's error, for a release rate at plan and a card cap of 12"></div>
+              <details class="chart-table"><summary>Show as table</summary><div data-table-for="chart-output"></div></details>
+            </div>
+            <div class="chart">
+              <div class="chart-title"><span>Floor WIP</span><span class="unit">jobs, or grows</span></div>
+              <div class="chart-readout" id="chart-wip-readout">Hover or touch the chart to read a value.</div>
+              <span class="visually-hidden" id="chart-wip-live" aria-live="polite"></span>
+              <div class="chart-box" id="chart-wip" role="img" aria-label="Floor WIP in jobs against the planner's error, for a release rate at plan and a card cap of 12, shaded where the floor grows without limit"></div>
+              <details class="chart-table"><summary>Show as table</summary><div data-table-for="chart-wip"></div></details>
+            </div>
+          </div>
+          <p>
+            On this plant, a plan 20% high would cost a rate at plan its whole floor: output stays at 0.99 of the ceiling but the floor grows without limit
+            <span class="tag tag-measured">measured</span>. The same 20% on cap 12 ships 0.95 of the ceiling
+            <span class="tag tag-measured">measured</span> with 12.0 jobs on the floor <span class="tag tag-arithmetic">arithmetic</span>.
+            A plan 20% low leaves both levers short of capacity, since orders fall with the plan: the rate ships 0.91 of the ceiling and holds less floor work,
+            and the cap ships all of it <span class="tag tag-measured">measured</span>.
+          </p>
+          <div class="row">
+            <span class="muted small">Attempts so far</span>
+            <span class="chip"><i class="marker marker-conwip"></i><span id="attempt-1">1: cap 12</span></span>
+            <span class="chip chip-pending"><i class="marker marker-push"></i>2: next plan</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- States -->
+      <section class="section" aria-labelledby="states-h">
+        <header>
+          <h2 id="states-h">Loading, empty and failure</h2>
+          <p>Every screen has all three. None shows raw error text. <span class="tag tag-sample">sample</span></p>
+        </header>
+        <div class="grid-3">
+          <div class="plate stack">
+            <header><h3>Loading</h3></header>
+            <div class="loading-note">
+              <svg class="gear" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="currentColor" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9.4 5.4-1.6-.5a7.5 7.5 0 0 0 0-1.8l1.6-.5a1 1 0 0 0 .6-1.3l-1-2.4a1 1 0 0 0-1.3-.5l-1.5.7a7.6 7.6 0 0 0-1.3-1.3l.7-1.5a1 1 0 0 0-.5-1.3l-2.4-1a1 1 0 0 0-1.3.6l-.5 1.6a7.5 7.5 0 0 0-1.8 0l-.5-1.6a1 1 0 0 0-1.3-.6l-2.4 1a1 1 0 0 0-.5 1.3l.7 1.5a7.6 7.6 0 0 0-1.3 1.3l-1.5-.7a1 1 0 0 0-1.3.5l-1 2.4a1 1 0 0 0 .6 1.3l1.6.5a7.5 7.5 0 0 0 0 1.8l-1.6.5a1 1 0 0 0-.6 1.3l1 2.4a1 1 0 0 0 1.3.5l1.5-.7a7.6 7.6 0 0 0 1.3 1.3l-.7 1.5a1 1 0 0 0 .5 1.3l2.4 1a1 1 0 0 0 1.3-.6l.5-1.6a7.5 7.5 0 0 0 1.8 0l.5 1.6a1 1 0 0 0 1.3.6l2.4-1a1 1 0 0 0 .5-1.3l-.7-1.5a7.6 7.6 0 0 0 1.3-1.3l1.5.7a1 1 0 0 0 1.3-.5l1-2.4a1 1 0 0 0-.6-1.3z" />
+              </svg>
+              <span>Running 200 replications, 64 done</span>
+            </div>
+            <progress max="200" value="64" aria-label="64 of 200 replications"></progress>
+            <div class="stack-tight" aria-hidden="true">
+              <span class="skeleton" style="height: 1.25rem; width: 60%"></span>
+              <span class="skeleton" style="height: 1rem"></span>
+              <span class="skeleton" style="height: 1rem; width: 85%"></span>
+              <span class="skeleton" style="height: 7rem"></span>
+            </div>
+          </div>
+          <div class="empty">
+            <h3>No attempts yet</h3>
+            <p>Commit a decision against a plan figure that may be off to see the reveal, the baselines and the guard rail.</p>
+            <button class="btn btn-primary">Start the first attempt</button>
+          </div>
+          <div class="failure">
+            <h3><span class="andon andon-down" aria-hidden="true"></span>The room cannot be reached</h3>
+            <p>Your board is saved on this device and nothing is lost. Check the connection, then try again. If the room stays down, the admin can collect typed decisions instead.</p>
+            <div class="btn-group">
+              <button class="btn btn-primary">Try again</button>
+              <button class="btn">Continue alone</button>
+            </div>
+            <details>
+              <summary>What the browser reported</summary>
+              <pre>GET /api/rooms/K7R2PM/state, no response after 8 seconds</pre>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        Fonts: Archivo and Atkinson Hyperlegible Next, both under the SIL Open Font License 1.1, bundled in src/ui/fonts with their licenses.
+        The floor drawing is original work for this project. Nothing on this page loads from a third party.
+      </footer>
+    </main>
+    <script type="module" src="./style_showcase.ts"></script>
+  </body>
+</html>

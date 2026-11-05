@@ -1,0 +1,187 @@
+{
+ "note": "The course simulation check as it first ran on 2026-11-03, against the course's continuous equations with tolerances set in advance in cross_check_choice.json: 1% on throughput, 5% on WIP and cycle time. Kept as it ran. The review found the comparison mostly measures the equations' own gap from the engine's discrete plant, so the check now compares with exact chains, and these equations are shown beside them as approximations.",
+ "commit": "2843e3e",
+ "passed": 29,
+ "cases": [
+  {
+   "name": "CONWIP 13: throughput",
+   "expected": "0.765 within 1%",
+   "actual": "0.770",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 13: WIP",
+   "expected": "13.000 within 5%",
+   "actual": "13.000",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 13: cycle time, W + 4",
+   "expected": "17.000 within 5%",
+   "actual": "16.886",
+   "pass": true
+  },
+  {
+   "name": "push 0.6208: throughput",
+   "expected": "0.621 within 1%",
+   "actual": "0.619",
+   "pass": true
+  },
+  {
+   "name": "push 0.6208: WIP, 5r / (1 - r)",
+   "expected": "8.186 within 5%",
+   "actual": "7.943",
+   "pass": true
+  },
+  {
+   "name": "push 0.6208: cycle time, 5 / (1 - r)",
+   "expected": "13.186 within 5%",
+   "actual": "12.823",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 14: throughput",
+   "expected": "0.778 within 1%",
+   "actual": "0.783",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 14: WIP",
+   "expected": "14.000 within 5%",
+   "actual": "14.000",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 14: cycle time, W + 4",
+   "expected": "18.000 within 5%",
+   "actual": "17.885",
+   "pass": true
+  },
+  {
+   "name": "push 0.6984: throughput",
+   "expected": "0.698 within 1%",
+   "actual": "0.697",
+   "pass": true
+  },
+  {
+   "name": "push 0.6984: WIP, 5r / (1 - r)",
+   "expected": "11.578 within 5%",
+   "actual": "11.156",
+   "pass": true
+  },
+  {
+   "name": "push 0.6984: cycle time, 5 / (1 - r)",
+   "expected": "16.578 within 5%",
+   "actual": "16.005",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 16: throughput",
+   "expected": "0.800 within 1%",
+   "actual": "0.805",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 16: WIP",
+   "expected": "16.000 within 5%",
+   "actual": "16.000",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 16: cycle time, W + 4",
+   "expected": "20.000 within 5%",
+   "actual": "19.882",
+   "pass": true
+  },
+  {
+   "name": "push 0.7760: throughput",
+   "expected": "0.776 within 1%",
+   "actual": "0.775",
+   "pass": true
+  },
+  {
+   "name": "push 0.7760: WIP, 5r / (1 - r)",
+   "expected": "17.321 within 5%",
+   "actual": "16.725",
+   "pass": true
+  },
+  {
+   "name": "push 0.7760: cycle time, 5 / (1 - r), the course's 22.32",
+   "expected": "22.321 within 5%",
+   "actual": "21.588",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 18: throughput",
+   "expected": "0.818 within 1%",
+   "actual": "0.823",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 18: WIP",
+   "expected": "18.000 within 5%",
+   "actual": "18.000",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 18: cycle time, W + 4",
+   "expected": "22.000 within 5%",
+   "actual": "21.879",
+   "pass": true
+  },
+  {
+   "name": "push 0.8536: throughput",
+   "expected": "0.854 within 1%",
+   "actual": "0.852",
+   "pass": true
+  },
+  {
+   "name": "push 0.8536: WIP, 5r / (1 - r)",
+   "expected": "29.153 within 5%",
+   "actual": "27.665",
+   "pass": false
+  },
+  {
+   "name": "push 0.8536: cycle time, 5 / (1 - r)",
+   "expected": "34.153 within 5%",
+   "actual": "32.498",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 19: throughput",
+   "expected": "0.826 within 1%",
+   "actual": "0.831",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 19: WIP",
+   "expected": "19.000 within 5%",
+   "actual": "19.000",
+   "pass": true
+  },
+  {
+   "name": "CONWIP 19: cycle time, W + 4",
+   "expected": "23.000 within 5%",
+   "actual": "22.878",
+   "pass": true
+  },
+  {
+   "name": "push 0.9312: throughput",
+   "expected": "0.931 within 1%",
+   "actual": "0.930",
+   "pass": true
+  },
+  {
+   "name": "push 0.9312: WIP, 5r / (1 - r)",
+   "expected": "67.674 within 5%",
+   "actual": "64.694",
+   "pass": true
+  },
+  {
+   "name": "push 0.9312: cycle time, 5 / (1 - r)",
+   "expected": "72.674 within 5%",
+   "actual": "69.562",
+   "pass": true
+  }
+ ]
+}

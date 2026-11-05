@@ -1,0 +1,1464 @@
+{
+ "checkedBySagar": false,
+ "method": "conwip",
+ "traces": [
+  {
+   "name": "literal, 1 cards",
+   "cards": 1,
+   "handOff": "literal",
+   "start": "every card holds a job in Station 1's pile, as in the probes",
+   "source": "probe/slide_rules.py conwip(1)",
+   "checkedBySagar": false,
+   "rows": [
+    {
+     "round": 1,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 2,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 3,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 4,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 5,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 6,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 7,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 8,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    }
+   ]
+  },
+  {
+   "name": "literal, 2 cards",
+   "cards": 2,
+   "handOff": "literal",
+   "start": "every card holds a job in Station 1's pile, as in the probes",
+   "source": "probe/slide_rules.py conwip(2)",
+   "checkedBySagar": false,
+   "rows": [
+    {
+     "round": 1,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 2,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 3,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 4,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 5,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 6,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 7,
+     "shipped": 2,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 8,
+     "shipped": 2,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    }
+   ]
+  },
+  {
+   "name": "literal, 3 cards",
+   "cards": 3,
+   "handOff": "literal",
+   "start": "every card holds a job in Station 1's pile, as in the probes",
+   "source": "probe/slide_rules.py conwip(3)",
+   "checkedBySagar": false,
+   "rows": [
+    {
+     "round": 1,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 2,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 2,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 3,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 4,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 5,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 6,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 7,
+     "shipped": 2,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 8,
+     "shipped": 3,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    }
+   ]
+  },
+  {
+   "name": "literal, 4 cards",
+   "cards": 4,
+   "handOff": "literal",
+   "start": "every card holds a job in Station 1's pile, as in the probes",
+   "source": "probe/slide_rules.py conwip(4)",
+   "checkedBySagar": false,
+   "rows": [
+    {
+     "round": 1,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 2,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 2,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 3,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 4,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 5,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 6,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 7,
+     "shipped": 2,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 8,
+     "shipped": 3,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 1
+      }
+     },
+     "free": 0
+    }
+   ]
+  },
+  {
+   "name": "literal, 5 cards",
+   "cards": 5,
+   "handOff": "literal",
+   "start": "every card holds a job in Station 1's pile, as in the probes",
+   "source": "probe/slide_rules.py conwip(5)",
+   "checkedBySagar": false,
+   "rows": [
+    {
+     "round": 1,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 4,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 2,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 3,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 2,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 4,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 5,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 6,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 7,
+     "shipped": 2,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 8,
+     "shipped": 3,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    }
+   ]
+  },
+  {
+   "name": "literal, 6 cards",
+   "cards": 6,
+   "handOff": "literal",
+   "start": "every card holds a job in Station 1's pile, as in the probes",
+   "source": "probe/slide_rules.py conwip(6)",
+   "checkedBySagar": false,
+   "rows": [
+    {
+     "round": 1,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 5,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 0,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 2,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 4,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 3,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 4,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 2,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 5,
+     "shipped": 0,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 6,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 7,
+     "shipped": 2,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 8,
+     "shipped": 3,
+     "stations": {
+      "1": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    }
+   ]
+  },
+  {
+   "name": "literal, 7 cards",
+   "cards": 7,
+   "handOff": "literal",
+   "start": "slide 33",
+   "source": "probe/slide_rules.py conwip(7)",
+   "checkedBySagar": false,
+   "rows": [
+    {
+     "round": 1,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 2,
+     "shipped": 2,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 3,
+     "shipped": 3,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 4,
+     "shipped": 3,
+     "stations": {
+      "1": {
+       "inbound": 2,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 5,
+     "shipped": 4,
+     "stations": {
+      "1": {
+       "inbound": 2,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 6,
+     "shipped": 5,
+     "stations": {
+      "1": {
+       "inbound": 2,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 7,
+     "shipped": 6,
+     "stations": {
+      "1": {
+       "inbound": 2,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 8,
+     "shipped": 7,
+     "stations": {
+      "1": {
+       "inbound": 2,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    }
+   ]
+  },
+  {
+   "name": "literal, 8 cards",
+   "cards": 8,
+   "handOff": "literal",
+   "start": "slide 33",
+   "source": "probe/slide_rules.py conwip(8)",
+   "checkedBySagar": false,
+   "rows": [
+    {
+     "round": 1,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 4,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 2,
+     "shipped": 2,
+     "stations": {
+      "1": {
+       "inbound": 4,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 3,
+     "shipped": 3,
+     "stations": {
+      "1": {
+       "inbound": 4,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 4,
+     "shipped": 3,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 5,
+     "shipped": 4,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 6,
+     "shipped": 5,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 7,
+     "shipped": 6,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 8,
+     "shipped": 7,
+     "stations": {
+      "1": {
+       "inbound": 3,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    }
+   ]
+  },
+  {
+   "name": "literal, 9 cards",
+   "cards": 9,
+   "handOff": "literal",
+   "start": "slide 33",
+   "source": "probe/slide_rules.py conwip(9)",
+   "checkedBySagar": false,
+   "rows": [
+    {
+     "round": 1,
+     "shipped": 1,
+     "stations": {
+      "1": {
+       "inbound": 5,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 0
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 2,
+     "shipped": 2,
+     "stations": {
+      "1": {
+       "inbound": 5,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 0,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 3,
+     "shipped": 3,
+     "stations": {
+      "1": {
+       "inbound": 5,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 0
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 4,
+     "shipped": 3,
+     "stations": {
+      "1": {
+       "inbound": 4,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 5,
+     "shipped": 4,
+     "stations": {
+      "1": {
+       "inbound": 4,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 6,
+     "shipped": 5,
+     "stations": {
+      "1": {
+       "inbound": 4,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 7,
+     "shipped": 6,
+     "stations": {
+      "1": {
+       "inbound": 4,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    },
+    {
+     "round": 8,
+     "shipped": 7,
+     "stations": {
+      "1": {
+       "inbound": 4,
+       "machine": 1
+      },
+      "2": {
+       "inbound": 1,
+       "machine": 1
+      },
+      "3": {
+       "inbound": 1,
+       "machine": 1
+      }
+     },
+     "free": 0
+    }
+   ]
+  }
+ ]
+}

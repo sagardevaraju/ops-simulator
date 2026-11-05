@@ -1,0 +1,333 @@
+{
+ "checkedBySagar": false,
+ "source": "probe/results/gate_model.json",
+ "commit": "1d0289c39257e5e26dc4b0b7f3f3d2f9212e03d4",
+ "recordSeed": 20261110,
+ "cells": [
+  {
+   "cell": "e3_tight_caps|conwip_10|load_at_plan=1|error=0|stations=3|hand_off=literal",
+   "seed": 20261110,
+   "attempt": 0,
+   "replications": 200,
+   "method": "conwip",
+   "stations": 3,
+   "handOff": "literal",
+   "successPpm": [
+    800000,
+    800000,
+    800000
+   ],
+   "k": [
+    1,
+    1,
+    1
+   ],
+   "cards": 10,
+   "orders": {
+    "pattern": "steady",
+    "ratePpm": 800000
+   },
+   "releaseRatePpm": null,
+   "releasePacing": "even",
+   "horizon": 5000,
+   "warmUp": 1000,
+   "metrics": {
+    "throughput": {
+     "mean": 0.750145,
+     "se": 0.00032555692521859934,
+     "n": 200
+    },
+    "floor_wip": {
+     "mean": 10.0,
+     "se": 0.0,
+     "n": 200
+    },
+    "floor_cycle_time": {
+     "mean": 13.33104515471362,
+     "se": 0.00577290320635137,
+     "n": 200
+    },
+    "customer_wait": {
+     "mean": 197.23131711342594,
+     "se": 1.2559199830024237,
+     "n": 200
+    },
+    "backlog_growth": {
+     "mean": 0.0500337584396099,
+     "se": 0.000326339189783993,
+     "n": 200
+    },
+    "floor_growth": {
+     "mean": 0.0,
+     "se": 0.0,
+     "n": 200
+    }
+   },
+   "flags": {
+    "load_at_or_above_100pct": true,
+    "backlog_growing": true,
+    "floor_growing": false
+   }
+  },
+  {
+   "cell": "other_lines|conwip_7|line=three_bottleneck_2|load_at_plan=1|error=0|stations=3|hand_off=none",
+   "seed": 20261110,
+   "attempt": 0,
+   "replications": 200,
+   "method": "conwip",
+   "stations": 3,
+   "handOff": "none",
+   "successPpm": [
+    800000,
+    700000,
+    800000
+   ],
+   "k": [
+    1,
+    1,
+    1
+   ],
+   "cards": 7,
+   "orders": {
+    "pattern": "steady",
+    "ratePpm": 700000
+   },
+   "releaseRatePpm": null,
+   "releasePacing": "even",
+   "horizon": 5000,
+   "warmUp": 1000,
+   "metrics": {
+    "throughput": {
+     "mean": 0.68543875,
+     "se": 0.0004487087052849455,
+     "n": 200
+    },
+    "floor_wip": {
+     "mean": 6.99073,
+     "se": 0.0023585587754998668,
+     "n": 200
+    },
+    "floor_cycle_time": {
+     "mean": 10.19945947663549,
+     "se": 0.00787077433598236,
+     "n": 200
+    },
+    "customer_wait": {
+     "mean": 74.14463059846018,
+     "se": 1.8787530560940389,
+     "n": 200
+    },
+    "backlog_growth": {
+     "mean": 0.014706176544136034,
+     "se": 0.00044960398285326495,
+     "n": 200
+    },
+    "floor_growth": {
+     "mean": 1.3753438359589898e-05,
+     "se": 6.910478715828152e-06,
+     "n": 200
+    }
+   },
+   "flags": {
+    "load_at_or_above_100pct": true,
+    "backlog_growing": true,
+    "floor_growing": false
+   }
+  },
+  {
+   "cell": "e2b_steady_scv|push_plan|error_mode=plan|load_at_plan=1|error=-0.2|stations=3|hand_off=literal",
+   "seed": 20261110,
+   "attempt": 0,
+   "replications": 200,
+   "method": "push",
+   "stations": 3,
+   "handOff": "literal",
+   "successPpm": [
+    800000,
+    800000,
+    800000
+   ],
+   "k": [
+    1,
+    1,
+    1
+   ],
+   "cards": null,
+   "orders": {
+    "pattern": "steady",
+    "ratePpm": 1000000
+   },
+   "releaseRatePpm": 1000000,
+   "releasePacing": "even",
+   "horizon": 5000,
+   "warmUp": 1000,
+   "metrics": {
+    "throughput": {
+     "mean": 0.7929025,
+     "se": 0.0003724485647939665,
+     "n": 200
+    },
+    "floor_wip": {
+     "mean": 645.5897799999999,
+     "se": 0.9390433668922838,
+     "n": 200
+    },
+    "floor_cycle_time": {
+     "mean": 645.9850516395588,
+     "se": 0.9834094275734763,
+     "n": 200
+    },
+    "customer_wait": {
+     "mean": 645.9850516395588,
+     "se": 0.9834094275734763,
+     "n": 200
+    },
+    "backlog_growth": {
+     "mean": 0.0,
+     "se": 0.0,
+     "n": 200
+    },
+    "floor_growth": {
+     "mean": 0.20707551887971995,
+     "se": 0.00037274326645594843,
+     "n": 200
+    }
+   },
+   "flags": {
+    "load_at_or_above_100pct": true,
+    "backlog_growing": false,
+    "floor_growing": true
+   }
+  },
+  {
+   "cell": "scv_at_fixed_capacity|arrival|k=2|load_at_plan=0.9|hand_off=none",
+   "seed": 20261110,
+   "attempt": 0,
+   "replications": 200,
+   "method": "arrival",
+   "stations": 3,
+   "handOff": "none",
+   "successPpm": [
+    800000,
+    800000,
+    800000
+   ],
+   "k": [
+    2,
+    2,
+    2
+   ],
+   "cards": null,
+   "orders": {
+    "pattern": "steady",
+    "ratePpm": 360000
+   },
+   "releaseRatePpm": null,
+   "releasePacing": "even",
+   "horizon": 5000,
+   "warmUp": 1000,
+   "metrics": {
+    "throughput": {
+     "mean": 0.3600175,
+     "se": 3.0361618689510586e-05,
+     "n": 200
+    },
+    "floor_wip": {
+     "mean": 4.14379625,
+     "se": 0.012076000051898591,
+     "n": 200
+    },
+    "floor_cycle_time": {
+     "mean": 11.510679312249126,
+     "se": 0.03354457107663669,
+     "n": 200
+    },
+    "customer_wait": {
+     "mean": 11.510679312249126,
+     "se": 0.03354457107663669,
+     "n": 200
+    },
+    "backlog_growth": {
+     "mean": 0.0,
+     "se": 0.0,
+     "n": 200
+    },
+    "floor_growth": {
+     "mean": 6.626656664166042e-05,
+     "se": 2.9740201056336564e-05,
+     "n": 200
+    }
+   },
+   "flags": {
+    "load_at_or_above_100pct": false,
+    "backlog_growing": false,
+    "floor_growing": false
+   }
+  },
+  {
+   "cell": "lumpy_release|push_plan_random|load_at_plan=0.7|error=0|stations=3|hand_off=literal",
+   "seed": 20261110,
+   "attempt": 0,
+   "replications": 200,
+   "method": "push",
+   "stations": 3,
+   "handOff": "literal",
+   "successPpm": [
+    800000,
+    800000,
+    800000
+   ],
+   "k": [
+    1,
+    1,
+    1
+   ],
+   "cards": null,
+   "orders": {
+    "pattern": "random",
+    "ratePpm": 560000
+   },
+   "releaseRatePpm": 800000,
+   "releasePacing": "random",
+   "horizon": 5000,
+   "warmUp": 1000,
+   "metrics": {
+    "throughput": {
+     "mean": 0.56050875,
+     "se": 0.0005923172743173828,
+     "n": 200
+    },
+    "floor_wip": {
+     "mean": 4.77503375,
+     "se": 0.010407873191195575,
+     "n": 200
+    },
+    "floor_cycle_time": {
+     "mean": 8.51851066863283,
+     "se": 0.01259434411268994,
+     "n": 200
+    },
+    "customer_wait": {
+     "mean": 9.365236030639853,
+     "se": 0.0152432131908218,
+     "n": 200
+    },
+    "backlog_growth": {
+     "mean": 1.2503125781445364e-06,
+     "se": 1.9377666064199818e-05,
+     "n": 200
+    },
+    "floor_growth": {
+     "mean": -6.001500375093774e-05,
+     "se": 4.534094883965234e-05,
+     "n": 200
+    }
+   },
+   "flags": {
+    "load_at_or_above_100pct": false,
+    "backlog_growing": false,
+    "floor_growing": false
+   }
+  }
+ ]
+}

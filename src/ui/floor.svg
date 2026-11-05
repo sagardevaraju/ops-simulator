@@ -1,0 +1,194 @@
+          <svg class="floor" viewBox="0 84 960 312" role="img" aria-labelledby="floor-title floor-desc">
+            <title id="floor-title">Three station line with Station 2 down</title>
+            <desc id="floor-desc">
+              Raw stock feeds Station 1, the press, which holds one job. A queue of 12 jobs waits before Station 2, the robot arm, which is down with 2 rounds left.
+              Three jobs wait before Station 3, the packer. 41 jobs have shipped. Two of 20 cards are free.
+            </desc>
+            <defs>
+              <pattern id="hz" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="12" height="12" fill="var(--signal)" />
+                <rect width="6" height="12" fill="var(--hazard-dark)" />
+              </pattern>
+              <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="2" height="6" fill="var(--card-stock)" />
+              </pattern>
+              <symbol id="crate" viewBox="0 0 36 32">
+                <polygon points="0,10 10,0 36,0 26,10" fill="var(--crate-top)" stroke="var(--crate-edge)" stroke-width="1" stroke-linejoin="round" />
+                <polygon points="26,10 36,0 36,22 26,32" fill="var(--crate-edge)" stroke="var(--crate-edge)" stroke-width="1" stroke-linejoin="round" />
+                <rect x="0" y="10" width="26" height="22" fill="var(--crate)" stroke="var(--crate-edge)" stroke-width="1" />
+                <line x1="1" y1="17" x2="25" y2="17" stroke="var(--crate-edge)" stroke-width="1" opacity="0.55" />
+                <line x1="1" y1="25" x2="25" y2="25" stroke="var(--crate-edge)" stroke-width="1" opacity="0.55" />
+                <circle cx="13" cy="21" r="3.5" fill="none" stroke="var(--crate-mark)" stroke-width="1.6" />
+              </symbol>
+              <symbol id="card" viewBox="0 0 18 26">
+                <rect x="0.75" y="0.75" width="16.5" height="24.5" rx="2.5" fill="var(--card-stock)" stroke="var(--ink)" stroke-width="1.2" />
+                <circle cx="9" cy="5" r="2" fill="var(--bg)" />
+                <rect x="3" y="12" width="12" height="3" fill="var(--bg)" opacity="0.9" />
+                <rect x="3" y="18" width="8" height="2" fill="var(--bg)" opacity="0.6" />
+              </symbol>
+              <symbol id="card-move" viewBox="0 0 18 26">
+                <path d="M3 .75h14.25v24.5H.75V3z" fill="var(--card-stock-move)" stroke="var(--card-stock)" stroke-width="1.5" />
+                <circle cx="9" cy="5.5" r="2" fill="var(--bg)" stroke="var(--card-stock)" stroke-width="1" />
+                <rect x="3" y="12" width="12" height="9" fill="url(#hatch)" />
+              </symbol>
+              <!-- Andon lamp stack: red, amber, green, on their own bright tokens -->
+              <symbol id="lamps" viewBox="0 0 22 62">
+                <rect x="0" y="0" width="22" height="62" rx="4" fill="var(--lamp-housing)" />
+                <circle cx="11" cy="13" r="7" fill="var(--lamp-off)" />
+                <circle cx="11" cy="31" r="7" fill="var(--lamp-off)" />
+                <circle cx="11" cy="49" r="7" fill="var(--lamp-off)" />
+              </symbol>
+            </defs>
+
+            <!-- floor and lane. The painted lane is the one yellow on the floor that is not a signal, as on a real floor. -->
+            <rect y="84" width="960" height="320" fill="var(--floor-paint)" />
+            <rect x="0" y="300" width="960" height="104" fill="var(--sunken)" opacity="0.5" />
+            <line x1="0" y1="300" x2="960" y2="300" stroke="var(--border-strong)" stroke-width="1.5" />
+            <rect x="20" y="304" width="920" height="4" fill="var(--signal)" opacity="0.8" />
+
+            <!-- Raw stock -->
+            <g transform="translate(30 0)">
+              <use href="#crate" x="20" y="238" width="36" height="32" />
+              <use href="#crate" x="50" y="238" width="36" height="32" />
+              <use href="#crate" x="6" y="262" width="36" height="32" />
+              <use href="#crate" x="36" y="262" width="36" height="32" />
+              <use href="#crate" x="66" y="262" width="36" height="32" />
+              <rect x="2" y="292" width="104" height="8" rx="1" fill="var(--crate-edge)" />
+              <text class="label" x="54" y="326" text-anchor="middle">Raw stock</text>
+              <text class="label-muted" x="54" y="342" text-anchor="middle">always available</text>
+            </g>
+
+            <!-- Station 1, the press -->
+            <g transform="translate(150 0)">
+              <polygon points="0,250 14,236 124,236 110,250" fill="var(--steel-light)" />
+              <polygon points="110,250 124,236 124,286 110,300" fill="var(--steel-dark)" />
+              <rect x="0" y="250" width="110" height="50" fill="var(--steel)" />
+              <rect x="0" y="290" width="110" height="8" fill="url(#hz)" />
+              <rect x="8" y="150" width="14" height="100" fill="var(--steel-dark)" />
+              <rect x="88" y="150" width="14" height="100" fill="var(--steel-dark)" />
+              <rect x="8" y="150" width="94" height="18" fill="var(--steel-dark)" />
+              <polygon points="8,150 14,144 108,144 102,150" fill="var(--steel-light)" />
+              <rect x="44" y="168" width="22" height="36" fill="var(--steel-light)" />
+              <rect x="32" y="204" width="46" height="10" rx="2" fill="var(--steel-dark)" />
+              <use href="#crate" x="37" y="218" width="36" height="32" />
+              <use href="#card" x="68" y="212" width="14" height="20" />
+              <g class="lamps">
+                <circle cx="123" cy="233" r="11" fill="var(--lamp-run)" opacity="0.3" />
+                <use href="#lamps" x="112" y="184" width="22" height="62" />
+                <circle cx="123" cy="233" r="7" fill="var(--lamp-run)" />
+              </g>
+              <text class="label" x="55" y="326" text-anchor="middle">Station 1</text>
+              <text class="label-muted" x="55" y="342" text-anchor="middle">press, running</text>
+              <!-- card tray, on the floor lane below the nameplate -->
+              <g class="card-tray">
+                <rect x="-4" y="352" width="118" height="34" rx="4" fill="var(--sunken)" stroke="var(--border-strong)" />
+                <use href="#card" x="2" y="356" width="18" height="26" />
+                <use href="#card" x="24" y="356" width="18" height="26" />
+                <text class="label-muted" x="48" y="374">2 of 20 free</text>
+              </g>
+            </g>
+
+            <!-- Queue before Station 2: 12 jobs in rows of five, each row a full crate back -->
+            <g transform="translate(290 0)">
+              <polygon points="0,270 27,216 187,216 160,270" fill="var(--steel-light)" />
+              <polygon points="160,270 187,216 187,246 160,300" fill="var(--steel-dark)" />
+              <rect x="0" y="270" width="160" height="30" fill="var(--steel)" />
+              <use href="#crate" x="26" y="190" width="36" height="32" />
+              <use href="#crate" x="56" y="190" width="36" height="32" />
+              <use href="#crate" x="14" y="214" width="36" height="32" />
+              <use href="#crate" x="44" y="214" width="36" height="32" />
+              <use href="#crate" x="74" y="214" width="36" height="32" />
+              <use href="#crate" x="104" y="214" width="36" height="32" />
+              <use href="#crate" x="134" y="214" width="36" height="32" />
+              <use href="#crate" x="2" y="238" width="36" height="32" />
+              <use href="#crate" x="32" y="238" width="36" height="32" />
+              <use href="#crate" x="62" y="238" width="36" height="32" />
+              <use href="#crate" x="92" y="238" width="36" height="32" />
+              <use href="#crate" x="122" y="238" width="36" height="32" />
+              <g class="count-badge">
+                <rect x="70" y="150" width="46" height="28" rx="14" />
+                <text x="93" y="170">12</text>
+              </g>
+              <text class="label-muted" x="85" y="326" text-anchor="middle">waiting for Station 2</text>
+            </g>
+
+            <!-- Station 2, the robot arm, down -->
+            <g transform="translate(490 0)">
+              <polygon points="0,262 14,248 124,248 110,262" fill="var(--steel-light)" />
+              <polygon points="110,262 124,248 124,286 110,300" fill="var(--steel-dark)" />
+              <rect x="0" y="262" width="110" height="38" fill="var(--steel)" />
+              <rect x="0" y="290" width="110" height="8" fill="url(#hz)" />
+              <polygon points="44,196 50,190 72,190 66,196" fill="var(--steel-light)" />
+              <polygon points="66,196 72,190 72,256 66,262" fill="var(--steel)" />
+              <rect x="44" y="196" width="22" height="66" fill="var(--steel-dark)" />
+              <line x1="55" y1="200" x2="24" y2="166" stroke="var(--steel-light)" stroke-width="12" stroke-linecap="round" />
+              <line x1="24" y1="166" x2="10" y2="206" stroke="var(--steel-light)" stroke-width="10" stroke-linecap="round" />
+              <circle cx="55" cy="200" r="8" fill="var(--steel-dark)" />
+              <circle cx="24" cy="166" r="7" fill="var(--steel-dark)" />
+              <rect x="2" y="206" width="16" height="12" rx="2" fill="var(--steel-dark)" />
+              <use href="#crate" x="60" y="230" width="36" height="32" />
+              <g class="lamps">
+                <circle cx="123" cy="197" r="12" fill="var(--lamp-down)" opacity="0.35" />
+                <use href="#lamps" x="112" y="184" width="22" height="62" />
+                <circle cx="123" cy="197" r="7" fill="var(--lamp-down)" />
+              </g>
+              <text class="label" x="55" y="326" text-anchor="middle">Station 2</text>
+              <text class="label-muted" x="55" y="342" text-anchor="middle">robot arm</text>
+              <g class="down-tag">
+                <rect x="-4" y="352" width="118" height="22" rx="4" fill="var(--down-fill)" stroke="var(--down)" stroke-width="1.5" />
+                <text x="55" y="367" text-anchor="middle" fill="var(--down)" font-size="11" font-weight="700">Down, 2 rounds left</text>
+              </g>
+            </g>
+
+            <!-- Queue before Station 3: 3 jobs -->
+            <g transform="translate(630 0)">
+              <polygon points="0,270 27,216 117,216 90,270" fill="var(--steel-light)" />
+              <polygon points="90,270 117,216 117,246 90,300" fill="var(--steel-dark)" />
+              <rect x="0" y="270" width="90" height="30" fill="var(--steel)" />
+              <use href="#crate" x="2" y="238" width="36" height="32" />
+              <use href="#crate" x="32" y="238" width="36" height="32" />
+              <use href="#crate" x="62" y="238" width="36" height="32" />
+              <g class="count-badge">
+                <rect x="33" y="150" width="36" height="28" rx="14" />
+                <text x="51" y="170">3</text>
+              </g>
+              <text class="label-muted" x="50" y="326" text-anchor="middle">waiting for Station 3</text>
+            </g>
+
+            <!-- Station 3, the packer -->
+            <g transform="translate(750 0)">
+              <polygon points="0,250 14,236 124,236 110,250" fill="var(--steel-light)" />
+              <polygon points="110,250 124,236 124,286 110,300" fill="var(--steel-dark)" />
+              <rect x="0" y="250" width="110" height="50" fill="var(--steel)" />
+              <rect x="0" y="290" width="110" height="8" fill="url(#hz)" />
+              <path d="M10 250 V200 a8 8 0 0 1 8 -8 H92 a8 8 0 0 1 8 8 V250" fill="var(--steel-dark)" />
+              <rect x="22" y="206" width="66" height="44" fill="var(--sunken)" />
+              <use href="#crate" x="37" y="218" width="36" height="32" />
+              <rect x="30" y="192" width="50" height="8" rx="2" fill="var(--steel-light)" />
+              <g class="lamps">
+                <circle cx="123" cy="233" r="11" fill="var(--lamp-run)" opacity="0.3" />
+                <use href="#lamps" x="112" y="184" width="22" height="62" />
+                <circle cx="123" cy="233" r="7" fill="var(--lamp-run)" />
+              </g>
+              <text class="label" x="55" y="326" text-anchor="middle">Station 3</text>
+              <text class="label-muted" x="55" y="342" text-anchor="middle">packer, running</text>
+            </g>
+
+            <!-- Shipping dock: a roller door, and an outbound pallet waiting for the truck -->
+            <g transform="translate(884 0)">
+              <rect x="0" y="170" width="66" height="130" fill="var(--steel-dark)" />
+              <rect x="6" y="176" width="54" height="118" fill="var(--sunken)" />
+              <line x1="6" y1="196" x2="60" y2="196" stroke="var(--steel-dark)" stroke-width="3" />
+              <line x1="6" y1="216" x2="60" y2="216" stroke="var(--steel-dark)" stroke-width="3" />
+              <line x1="6" y1="236" x2="60" y2="236" stroke="var(--steel-dark)" stroke-width="3" />
+              <rect x="0" y="172" width="66" height="6" fill="url(#hz)" />
+              <use href="#crate" x="8" y="246" width="36" height="32" />
+              <use href="#crate" x="30" y="262" width="36" height="32" />
+              <rect x="4" y="292" width="62" height="8" rx="1" fill="var(--crate-edge)" />
+              <g class="count-badge">
+                <rect x="12" y="128" width="44" height="28" rx="14" />
+                <text x="34" y="148">41</text>
+              </g>
+              <text class="label" x="33" y="326" text-anchor="middle">Shipped</text>
+            </g>
+          </svg>

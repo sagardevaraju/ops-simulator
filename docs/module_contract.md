@@ -19,6 +19,8 @@ type State = {
   progress: number[]         // successes so far, by station
   downLeft: number[]         // rounds left down, by station
   pendingDown: number[]      // rounds from a hand play press, applied at the next round start
+  heldBy: number[]           // who holds the station down with an untimed hold, 0 for nobody
+  pendingHold: number[]      // a hold waiting for the next round start: holder, -1 for bring up, 0 for none
   // changed by modules through src/methods/shared.ts
   jobs: Record<number, Job>  // jobs on the floor
   zones: Record<string, number[]> // job ids, always ascending
@@ -44,7 +46,9 @@ type Summary = { round: number; wip: number; shipped: number } // wip counts eve
 type RuleEvent = { phase: "finish" | "start" | "transfer" | "release"; station: number; rule: string; zones: string[] }
 ```
 
-**Why the board is this shape (inferred):** job ids are given in line order, furthest along first, so "first in, first out" is the same as "lowest id first" on a serial line. A job moved out of a zone and back lands in the same place, so player move order cannot change the state. The hash list is, in order: round, params in ascending id order, nextJobId, shipped, progress, downLeft, pendingDown, zones and boxes in ascending id order (count, then contents), jobs by id (id, card type code, owner, arrival, released), and the backlog. Hashed as integers, a card type code is K 1, P 2, M 3, C 4, a null card is type 0 and owner 0, and a null backlog is a count of 4,294,967,295. Slide setup jobs have arrival and released 0.
+**Why the board is this shape (inferred):** job ids are given in line order, furthest along first, so "first in, first out" is the same as "lowest id first" on a serial line. A job moved out of a zone and back lands in the same place, so player move order cannot change the state. The hash list is, in order: round, params in ascending id order, nextJobId, shipped, progress, downLeft, pendingDown, zones and boxes in ascending id order (count, then contents), jobs by id (id, card type code, owner, arrival, released), and the backlog. Hashed as integers, a card type code is K 1, P 2, M 3, C 4, a null card is type 0 and owner 0, and a null backlog is a count of 4,294,967,295. Slide setup jobs have arrival and released 0. A board with stray cards appends them after the backlog. A board with any hold entry not 0 then appends 4,294,967,295, `heldBy` and `pendingHold`, with -1 hashed as 4,294,967,295, so every hash without a hold is unchanged.
+
+**Untimed hold (inferred, added 2026-11-03):** `{ kind: "hold"; station; down; by }`, where `by` is 1 solo and the seat in a group game. Like a press it waits for the next round start, which applies holds before the breakdown draw. A held station is down and draws no new outage, while `downLeft` counts down as usual. Refused: taking down a station held or about to be (`bad_target`), bringing up a station not held (`bad_target`) or held by someone else (`not_your_turn`). Bringing up a hold that has not taken effect cancels it.
 
 **Hooks:** `finish` receives `draw = { done: boolean }`, computed by the engine as in `docs/plant_spec.md`. `release` receives `draw = { value: number | null }` for random pacing, and `ordersWaiting: number | null`. `emit` takes a `RuleEvent`. Hooks are pure and do not mutate their input. They must not throw on a wrong board. `src/methods` cannot import running code from `src/core`, so shared moves live in `src/methods/shared.ts`. The engine fills in timestamps for new jobs and throws if `release` exceeds `ordersWaiting`. `invariant` checks conservation only, never whether a rule was followed. It reads the card total from `params`, so a lost card is caught.
 

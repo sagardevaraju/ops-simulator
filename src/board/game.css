@@ -1,0 +1,1289 @@
+/*
+  The hand play game screen. Tokens come from src/ui/styles.css. The stage fills the window and the
+  HUD floats over it as dark slate signage plates in both themes. Words on the floor scale with the
+  board through --u, the CSS pixels in one world unit, set by script whenever the board is fitted.
+*/
+
+.game {
+  --plate: #151c23;
+  --plate-edge: rgba(255, 255, 255, 0.09);
+  --plate-ink: #eef1ea;
+  --plate-muted: #c3ccd3;
+  --plate-sunk: rgba(255, 255, 255, 0.07);
+  --plate-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 12px 28px -14px rgba(0, 0, 0, 0.6);
+  --floor-ink: #1b2228;
+  --floor-glow: rgba(214, 209, 197, 0.95);
+  --u: 24px;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  overflow: hidden;
+  font-family: var(--font-display);
+  color: var(--plate-ink);
+  background: radial-gradient(130% 100% at 50% 35%, color-mix(in srgb, var(--bg) 80%, #fff) 0%, var(--bg) 55%, color-mix(in srgb, var(--bg) 82%, #000) 100%);
+}
+
+:root[data-theme="dark"] .game {
+  --floor-ink: #eef1ea;
+  --floor-glow: rgba(18, 26, 33, 0.95);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .game {
+    --floor-ink: #eef1ea;
+    --floor-glow: rgba(18, 26, 33, 0.95);
+  }
+}
+
+.game-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.game-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+/* ---------- HUD plates ---------- */
+
+.plate-hud {
+  background: color-mix(in srgb, var(--plate) 94%, transparent);
+  border: 1px solid var(--plate-edge);
+  border-radius: 6px;
+  box-shadow: var(--plate-shadow);
+  color: var(--plate-ink);
+}
+
+.hud-top,
+.hud-bottom {
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.hud-top > *,
+.hud-bottom > * {
+  pointer-events: auto;
+}
+
+.hud-top {
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+  gap: 16px;
+  padding: 20px 24px 0;
+}
+
+.hud-eyebrow {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--plate-muted);
+}
+
+.hud-level {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 18px 8px 8px;
+}
+
+.level-num {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--plate-sunk);
+  box-shadow: inset 0 0 0 1px var(--plate-edge);
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-stretch: 80%;
+}
+
+.hud-level-text {
+  display: grid;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+.hud-title {
+  font-size: 1.1875rem;
+  font-weight: 800;
+  font-stretch: 88%;
+}
+
+.hud-goal {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--plate-muted);
+}
+
+.hud-round {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 10px 16px 12px;
+}
+
+.hud-round-label {
+  font-size: 1rem;
+  font-weight: 700;
+  font-stretch: 88%;
+  color: var(--plate-muted);
+}
+
+.hud-round-label b {
+  color: var(--plate-ink);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.round-pips {
+  display: flex;
+  gap: 4px;
+}
+
+.round-pips i {
+  width: 18px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--plate-sunk);
+  box-shadow: inset 0 0 0 1px var(--plate-edge);
+}
+
+.round-pips i.is-done {
+  background: var(--plate-muted);
+}
+
+.round-pips i.is-now {
+  background: var(--plate-ink);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--plate-ink) 25%, transparent);
+}
+
+.hud-right {
+  justify-self: end;
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.hud-stat {
+  display: grid;
+  align-content: center;
+  padding: 6px 16px;
+  line-height: 1.05;
+}
+
+.hud-num {
+  font-size: 1.75rem;
+  font-weight: 800;
+  font-stretch: 80%;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-num small {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  font-stretch: 100%;
+  color: var(--plate-muted);
+}
+
+.hud-tools {
+  display: flex;
+  gap: 8px;
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  min-height: 56px;
+  font: 700 0.875rem/1 var(--font-display);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+}
+
+.tool-icon {
+  width: 56px;
+  justify-content: center;
+  padding: 0;
+}
+
+.tool svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tool:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--plate) 80%, #fff);
+}
+
+.tool:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.tool:disabled {
+  color: color-mix(in srgb, var(--plate-ink) 38%, transparent);
+  cursor: not-allowed;
+}
+
+.game :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---------- Bottom dock ---------- */
+
+.hud-bottom {
+  grid-row: 3;
+  align-self: end;
+  display: flex;
+  justify-content: center;
+  padding: 0 24px 24px;
+}
+
+.dock {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 10px 10px 20px;
+}
+
+.turn-order {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.turn-order .hud-eyebrow {
+  margin-right: 6px;
+}
+
+.token {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-stretch: 80%;
+  color: var(--plate-muted);
+  background: var(--plate-sunk);
+  box-shadow: inset 0 0 0 1px var(--plate-edge);
+}
+
+.token.is-now {
+  color: var(--signal-ink);
+  background: var(--signal);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--signal) 28%, transparent);
+}
+
+.token.is-done {
+  color: color-mix(in srgb, var(--plate-ink) 45%, transparent);
+}
+
+.token-arrow {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--plate-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dock-rule {
+  width: 1px;
+  align-self: stretch;
+  background: var(--plate-edge);
+}
+
+/* Secondary until the station has nothing left the rules call for, then it takes the signal. */
+.end-turn {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 12px 0 20px;
+  border-radius: 4px;
+  border: 1px solid var(--plate-edge);
+  border-bottom: 3px solid rgba(0, 0, 0, 0.45);
+  background: var(--plate-sunk);
+  color: var(--plate-ink);
+  font: 800 1.0625rem/1 var(--font-display);
+  font-stretch: 88%;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out);
+}
+
+.end-turn.is-ready {
+  background: var(--signal);
+  color: var(--signal-ink);
+  border-color: var(--signal-edge);
+}
+
+.end-turn:disabled {
+  color: color-mix(in srgb, var(--plate-ink) 40%, transparent);
+  cursor: not-allowed;
+}
+
+.game kbd {
+  background: transparent;
+  box-shadow: none;
+  font: 700 0.75rem/1 var(--font-display);
+  padding: 5px 7px 4px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-bottom-width: 2px;
+  color: inherit;
+  opacity: 0.8;
+}
+
+/* ---------- Words on the floor, scaled with the board ---------- */
+
+.world-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.world-labels > * {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+
+.floor-word,
+.floor-num {
+  white-space: nowrap;
+  color: var(--floor-ink);
+  font-weight: 800;
+  text-shadow: 0 0 8px var(--floor-glow), 0 0 2px var(--floor-glow);
+  translate: -50% 0;
+}
+
+.floor-word {
+  font-size: clamp(12px, calc(var(--u) * 0.58), 20px);
+  font-stretch: 90%;
+  padding: 0.12em 0.55em 0.18em;
+  border-radius: 3px;
+}
+
+.floor-word.is-active {
+  background: var(--signal);
+  color: var(--signal-ink);
+  text-shadow: none;
+}
+
+/* A count: one big numeral over a small word, centred on the front of what it counts. */
+.floor-num {
+  display: grid;
+  justify-items: center;
+  line-height: 1;
+}
+
+.floor-num b {
+  font-size: clamp(22px, calc(var(--u) * 1.2), 42px);
+  font-weight: 800;
+  font-stretch: 78%;
+  font-variant-numeric: tabular-nums;
+}
+
+.floor-num em {
+  font-style: normal;
+  font-size: 0.5em;
+  font-stretch: 100%;
+  font-weight: 700;
+}
+
+.floor-num-up {
+  translate: -50% -100%;
+}
+
+.floor-num small {
+  margin-top: 0.15em;
+  font-size: clamp(11px, calc(var(--u) * 0.44), 15px);
+  font-weight: 700;
+}
+
+/* ---------- Coach ---------- */
+
+.leader {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.leader line {
+  stroke: var(--floor-ink);
+  stroke-width: 2;
+  stroke-dasharray: 2 5;
+  stroke-linecap: round;
+}
+
+.coach {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  width: 352px;
+  padding: 14px 16px;
+  border-radius: 6px;
+  background: var(--plate);
+  color: var(--plate-ink);
+  border: 1px solid var(--plate-edge);
+  box-shadow: 0 22px 44px -20px rgba(0, 0, 0, 0.7);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+
+.coach-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--plate-muted);
+}
+
+.coach-chip {
+  padding: 2px 7px 1px;
+  border-radius: 3px;
+  border: 1.5px solid var(--signal);
+  color: var(--signal);
+  font-weight: 800;
+}
+
+.coach-said {
+  margin: 8px 0 0;
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--plate-muted);
+}
+
+.coach-said:empty {
+  display: none;
+}
+
+.coach-line {
+  margin: 6px 0 12px;
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.coach-steps {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--plate-edge);
+  list-style: none;
+}
+
+.coach-steps[hidden],
+.coach-rule[hidden] {
+  display: none;
+}
+
+.coach-steps li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--plate-muted);
+}
+
+.coach-steps li + li::before {
+  content: "";
+  width: 14px;
+  height: 1px;
+  margin: 0 8px;
+  background: var(--plate-edge);
+}
+
+.coach-steps i {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-style: normal;
+  font-size: 0.75rem;
+  font-weight: 800;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--plate-ink) 30%, transparent);
+}
+
+.coach-steps li.is-now {
+  color: var(--plate-ink);
+}
+
+.coach-steps li.is-now i {
+  background: var(--plate-ink);
+  color: var(--plate);
+  box-shadow: none;
+}
+
+.coach-steps li.is-done i {
+  background: color-mix(in srgb, var(--plate-ink) 18%, transparent);
+  color: var(--plate-ink);
+  box-shadow: none;
+}
+
+.coach.is-check {
+  border-left: 5px solid var(--tone);
+}
+
+.coach.is-check .coach-chip {
+  border-color: var(--tone);
+  color: var(--tone);
+}
+
+.coach-rule {
+  margin: 0 0 4px;
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--plate-muted);
+}
+
+.coach-rule b {
+  color: var(--plate-ink);
+}
+
+/* ---------- Round toast ---------- */
+
+.toast {
+  position: absolute;
+  bottom: 112px;
+  max-width: min(640px, calc(100% - 48px));
+  text-align: center;
+  line-height: 1.35;
+  left: 50%;
+  z-index: 4;
+  padding: 10px 18px;
+  font-size: 1rem;
+  font-weight: 700;
+  opacity: 0;
+  /* Centred through transform alone, so the centring and the lift can never fight. */
+  transform: translate(-50%, 6px);
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
+  pointer-events: none;
+}
+
+.toast.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.toast b {
+  font-weight: 800;
+}
+
+/* ---------- Overlays: intro, pause, level end ---------- */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, #0b1015 45%, transparent);
+  backdrop-filter: blur(3px);
+}
+
+.overlay[hidden] {
+  display: none;
+}
+
+.overlay-card {
+  width: min(560px, 100%);
+  padding: 28px 30px 26px;
+  border-radius: 8px;
+  background: var(--plate);
+  color: var(--plate-ink);
+  border: 1px solid var(--plate-edge);
+  box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.8);
+  display: grid;
+  gap: 14px;
+}
+
+.overlay-card h2 {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 800;
+  font-stretch: 88%;
+  color: var(--plate-ink);
+}
+
+.overlay-card p {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--plate-muted);
+}
+
+.overlay-card p b {
+  color: var(--plate-ink);
+}
+
+.overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.game-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 20px;
+  border-radius: 4px;
+  border: 1px solid var(--plate-edge);
+  border-bottom: 3px solid rgba(0, 0, 0, 0.45);
+  background: var(--plate-sunk);
+  color: var(--plate-ink);
+  font: 800 1rem/1 var(--font-display);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.game-btn.is-primary {
+  background: var(--signal);
+  color: var(--signal-ink);
+  border-color: var(--signal-edge);
+}
+
+.intro-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--plate-muted);
+}
+
+.intro-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.intro-key i {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.theme-seg {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--plate-sunk);
+  width: max-content;
+}
+
+.theme-seg button {
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--plate-muted);
+  font: 700 0.875rem/1 var(--font-display);
+  cursor: pointer;
+}
+
+.theme-seg button[aria-pressed="true"] {
+  background: var(--plate-ink);
+  color: var(--plate);
+}
+
+/* The tally on the level end card: shipped by the end of each round. */
+.end-tally {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 112px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--plate-edge);
+}
+
+.end-tally li {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
+  height: 100%;
+}
+
+.end-tally b {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.end-tally span {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--card-stock);
+}
+
+.end-axis {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--plate-muted);
+}
+
+.end-axis li {
+  flex: 1;
+  text-align: center;
+}
+
+/* ---------- Actions for keyboards and screen readers ---------- */
+
+.action-list {
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--plate);
+  border: 1px solid var(--plate-edge);
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.action-list:focus-within {
+  clip-path: none;
+  width: auto;
+  height: auto;
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool,
+  .coach,
+  .toast,
+  .end-turn {
+    transition: none;
+  }
+}
+
+/* ---------- Playtest additions ---------- */
+
+/* The floor gauge: full at the card cap, red if jobs without cards push it over. */
+.hud-stat.is-full .hud-num {
+  color: var(--lamp-amber);
+}
+
+.hud-stat.is-over {
+  border-color: var(--lamp-down);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lamp-down) 45%, transparent), var(--plate-shadow);
+}
+
+.hud-stat.is-over .hud-num {
+  color: var(--lamp-down);
+}
+
+.tool[hidden] {
+  display: none;
+}
+
+.coach-steps li.is-blocked {
+  color: var(--lamp-amber);
+}
+
+.coach-steps li.is-blocked i {
+  box-shadow: inset 0 0 0 1.5px var(--lamp-amber);
+  color: var(--lamp-amber);
+}
+
+.coach-action:empty {
+  display: none;
+}
+
+.coach-action {
+  margin-top: 12px;
+}
+
+/* A count that just changed gives one small pop. */
+.floor-num.is-pulse b {
+  animation: count-pop 520ms var(--ease-settle);
+}
+
+@keyframes count-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.end-tally li.is-flat span {
+  background: var(--lamp-amber);
+}
+
+.end-axis-title {
+  justify-self: center;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--plate-muted);
+}
+
+.end-clean {
+  color: var(--lamp-run) !important;
+  font-weight: 700;
+}
+
+.end-off {
+  color: var(--lamp-amber) !important;
+  font-weight: 700;
+}
+
+.hud-eyebrow,
+.tool {
+  white-space: nowrap;
+}
+
+/* Play the round sits in the dock beside End turn, as a quieter turn action. */
+.auto-turn {
+  gap: 10px;
+  padding: 0 16px;
+  font-size: 0.9375rem;
+}
+
+.auto-turn svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.auto-turn[hidden] {
+  display: none;
+}
+
+/* Still screenshots on a software renderer: no transitions, so a capture never lands mid fade. */
+.game.is-still *,
+.game.is-still *::before,
+.game.is-still *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (max-width: 1360px) {
+  .coach-line {
+    font-size: 1rem;
+  }
+}
+
+.coach-steps li.is-wrong {
+  color: var(--lamp-down);
+}
+
+.coach-steps li.is-wrong i {
+  box-shadow: inset 0 0 0 1.5px var(--lamp-down);
+  color: var(--lamp-down);
+}
+
+/* ---------- Modes: the picker, card boxes, take down switches and MRP's plan ---------- */
+
+.game {
+  --card-production: #e86fb8;
+}
+
+.world-labels > [hidden],
+.world-controls > [hidden] {
+  display: none;
+}
+
+/* The picker sits beside the chosen mode's rules, so the whole choice reads on one card. */
+.overlay-card.overlay-wide {
+  width: min(980px, 100%);
+  grid-template-columns: 320px 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.mode-pick {
+  display: grid;
+  gap: 10px;
+}
+
+.mode-tiles {
+  display: grid;
+  gap: 6px;
+}
+
+.mode-tile {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 10px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--plate-edge);
+  background: transparent;
+  color: var(--plate-ink);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.mode-tile:hover {
+  background: var(--plate-sunk);
+}
+
+.mode-tile.is-on {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--signal);
+}
+
+.mode-num {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--plate-sunk);
+  font-weight: 800;
+  font-stretch: 80%;
+  color: var(--plate-muted);
+}
+
+.mode-tile.is-on .mode-num {
+  background: var(--signal);
+  color: var(--signal-ink);
+}
+
+.mode-text {
+  display: grid;
+  gap: 3px;
+}
+
+.mode-text b {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  font-stretch: 90%;
+}
+
+.mode-text small {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--plate-muted);
+}
+
+.mode-about {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.mode-detail {
+  display: grid;
+  gap: 12px;
+}
+
+.mode-rules {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1.4em;
+  font-family: var(--font-body);
+  font-size: 0.9875rem;
+  line-height: 1.45;
+  color: var(--plate-muted);
+}
+
+.mode-rules li::marker {
+  color: var(--plate-ink);
+  font-weight: 800;
+}
+
+/* MRP's plan: one number under each round pip, this round's in ink. */
+.plan-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--plate-muted);
+}
+
+.plan-row[hidden] {
+  display: none;
+}
+
+.plan-row .plan-label {
+  margin-right: 4px;
+  font-weight: 700;
+}
+
+.plan-row i {
+  width: 18px;
+  font-style: normal;
+  text-align: center;
+}
+
+.plan-row i.is-now {
+  color: var(--signal);
+}
+
+/* A station's own free cards under kanban: a small plate on the floor in front of its machine. */
+.floor-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  translate: -50% 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--plate) 88%, transparent);
+  border: 1px solid var(--plate-edge);
+  font-size: clamp(11px, calc(var(--u) * 0.46), 15px);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--plate-muted);
+}
+
+.card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--plate-ink);
+}
+
+.card-chip i {
+  width: 1.15em;
+  height: 1.55em;
+  display: grid;
+  place-items: center;
+  border-radius: 2px;
+  border: 1.5px solid #fff;
+  font-style: normal;
+  font-size: 0.85em;
+  font-weight: 900;
+  color: #fff;
+  background: var(--card-stock);
+}
+
+.card-chip.card-P i {
+  background: var(--card-production);
+}
+
+.card-chip b {
+  font-variant-numeric: tabular-nums;
+}
+
+.card-chip em {
+  font-style: normal;
+  color: var(--plate-muted);
+}
+
+/* The rows of station card boxes sit in their own layer over the floor. */
+.world-controls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.station-row {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  will-change: transform;
+}
+
+.station-row .floor-chip {
+  translate: none;
+}
+
+
+
+
+
+/* The flag over a machine that is down, or about to change. Red is down, amber is next round. */
+.down-flag {
+  translate: -50% -100%;
+  padding: 5px 10px 4px;
+  border-radius: 4px;
+  font-size: clamp(12px, calc(var(--u) * 0.56), 18px);
+  font-weight: 800;
+  white-space: nowrap;
+  background: var(--lamp-down);
+  color: #1a0705;
+}
+
+/* About to go down: an outlined plate in the down colour, solid only once it is down. */
+.down-flag[data-status="goingDown"] {
+  background: var(--plate);
+  color: var(--lamp-down);
+  box-shadow: inset 0 0 0 2px var(--lamp-down);
+}
+
+.down-flag[data-status="comingUp"] {
+  background: var(--lamp-down);
+  color: #1a0705;
+  box-shadow: inset 0 -3px 0 var(--lamp-run);
+}
+
+.floor-chip[hidden] {
+  display: none;
+}
+
+.hud-num {
+  white-space: nowrap;
+}
+
+/* A station taken down: its name greys out too, so the state reads from the floor and not only the flag. */
+.floor-word.is-held {
+  color: color-mix(in srgb, var(--floor-ink) 45%, transparent);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+
+.mode-tile:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* ---------- The machine panel: the one place to take a machine down ---------- */
+
+.machine-panel {
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  z-index: 4;
+  width: 264px;
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px 14px;
+}
+
+.machine-panel[hidden] {
+  display: none;
+}
+
+.machine-panel-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.machine-panel-text {
+  display: grid;
+  gap: 3px;
+}
+
+.machine-panel-title {
+  font-size: 1rem;
+  font-weight: 800;
+  font-stretch: 90%;
+}
+
+.machine-panel-state {
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--plate-muted);
+}
+
+.machine-panel-close {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--plate-muted);
+  font: 700 1.25rem/1 var(--font-display);
+  cursor: pointer;
+}
+
+.machine-panel-close:hover {
+  background: var(--plate-sunk);
+  color: var(--plate-ink);
+}
+
+.machine-panel-btn {
+  width: 100%;
+  height: 44px;
+}
+
+.machine-panel-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* The selected machine's name gets a ring, so the panel and the floor point at the same machine. */
+.floor-word.is-selected {
+  box-shadow: 0 0 0 2px var(--plate-ink);
+}

@@ -1,6 +1,6 @@
 # Push and Pull Production Control Simulator
 
-Final project for Operations Excellence (Northwestern MEM, Prof. Michael Watson). Due Dec 7, 2026 at 4 PM, with a Nov 27 target. The design is `docs/design/push_pull_simulator_design.md`. Read it before any work. The Nov 10 lesson gate comes before any interface or server feature work.
+Final project for Operations Excellence (Northwestern MEM, Prof. Michael Watson). Due Dec 7, 2026 at 4 PM, with a Nov 27 target. The design is `docs/design/push_pull_simulator_design.md`. Read it before any work. The lesson gate ran on 2026-10-31 with a no go by the recorded rule, so the single claim is dropped. The mapping path and the guard rail lesson, "buy a cap for its guard rail, not its WIP saving", are in force, and the guard rail lesson stays exploratory until its recorded tests in `docs/guard_rail_tests.md` pass. See "Results" in `docs/gate_report.md`.
 
 ## What the words mean
 
