@@ -3,6 +3,9 @@
  * stations, round by round, in the literal order. Every outcome comes from the engine through src/board/session.ts, and Check round compares
  * the board with a clean copy played by the rules (src/board/checkRound.ts). This screen only shows
  * what the engine decided.
+ *
+ * Given a GroupLink (item 47, see src/ui/handPlay.ts), it plays a group's shared line, as the 3D
+ * board does: moves only on the player's own stations, and every move to the shared log.
  */
 import "../board/board.css";
 import { checkRound, type CheckResult } from "../board/checkRound";
@@ -12,7 +15,7 @@ import { releaseStep } from "../board/modeView";
 import { HandSession, MODE_IDS, type ModeId, type Outcome, type StepKind } from "../board/session";
 import { modeLesson } from "../board/summary";
 import { h, svg } from "./dom";
-import type { Screen } from "./screen";
+import type { GameBoard, GroupLink } from "./handPlay";
 
 type Step = { kind: StepKind; label: string; hint: string; disabled: boolean; pressed: boolean; needed: boolean };
 
@@ -25,10 +28,11 @@ function crateIcon(card: boolean): SVGElement {
   return icon;
 }
 
-export function handPlayFlatScreen(): Screen {
+export function handPlayFlatScreen(link?: GroupLink): GameBoard {
+  const group = link ?? null;
   const asked = new URLSearchParams(location.search).get("mode");
-  let mode: ModeId = MODE_IDS.find((m) => m === asked) ?? "conwip";
-  let session = new HandSession(mode);
+  let mode: ModeId = group?.mode ?? MODE_IDS.find((m) => m === asked) ?? "conwip";
+  let session = group ? new HandSession(mode, group.settings) : new HandSession(mode);
   let selected: number | null = null;
   const floor = createFloor((k) => {
     selected = selected === k ? null : k;
@@ -48,7 +52,27 @@ export function handPlayFlatScreen(): Screen {
   const statCardsLabel = h("dt", {}, COPY.statCards);
   const checkButton = h("button", { class: "btn", type: "button", onclick: () => runCheck() }, COPY.check);
   const rewindButton = h("button", { class: "btn", type: "button", onclick: () => doRewind() }, COPY.rewind);
-  const restartButton = h("button", { class: "btn btn-quiet", type: "button", onclick: () => restart() }, COPY.restart);
+  const restartButton = h("button", { class: "btn btn-quiet", type: "button", hidden: group !== null, onclick: () => restart() }, COPY.restart);
+
+  // ---------- A group's turns ----------
+
+  /** In a group, only the active station's player moves, and only once the board has caught up. */
+  const mineNow = () => !group || (group.ready() && group.stations().includes(session.active));
+  const ownStation = (k: number) => !group || (group.ready() && group.stations().includes(k));
+
+  /** Runs a move. In a group, what the engine applied goes to the shared log too. */
+  function played<T>(run: () => T): T {
+    if (!group) return run();
+    const from = session.game;
+    session.recorder = [];
+    try {
+      return run();
+    } finally {
+      const sent = session.recorder;
+      session.recorder = null;
+      if (sent.length > 0) group.sent(sent, from);
+    }
+  }
 
   const turnPlate = h("section", { class: "plate stack", "aria-labelledby": "hp-turn-h" });
   const messageLine = h("p", { class: "hp-message", role: "status", "aria-live": "polite" });
@@ -85,7 +109,8 @@ export function handPlayFlatScreen(): Screen {
       { class: "stack-tight page-head" },
       nameplate,
       h("h1", { tabindex: "-1" }, COPY.title),
-      h("div", { class: "hp-modes hp-break-row" }, seg("hp-mode", "Pick how to run the line", MODE_IDS.map((_, i) => i), MODE_IDS.indexOf(mode), (i) => MODE_COPY[MODE_IDS[i]!].name, (i) => switchMode(MODE_IDS[i]!))),
+      // A group's way to run the line is the instructor's pick, so the picker stays out of it.
+      group ? null : h("div", { class: "hp-modes hp-break-row" }, seg("hp-mode", "Pick how to run the line", MODE_IDS.map((_, i) => i), MODE_IDS.indexOf(mode), (i) => MODE_COPY[MODE_IDS[i]!].name, (i) => switchMode(MODE_IDS[i]!))),
       lede,
       h("details", {}, h("summary", {}, "How this way works, and the rules for each turn"), more, h("p", { class: "muted" }, COPY.howTurns), rules),
     ),
@@ -116,6 +141,7 @@ export function handPlayFlatScreen(): Screen {
       h(
         "div",
         { class: "hp-side" },
+        group?.side ?? null,
         h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-check-h" }, h("h2", { id: "hp-check-h" }, COPY.checkHeading), h("p", { class: "small muted" }, COPY.checkIntro), checkResult),
         h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-break-h", "aria-live": "polite" }, h("h2", { id: "hp-break-h" }, HOLD_WORDS.heading), holdText, holdButton),
         h("section", { class: "plate-sunken stack-tight", "aria-labelledby": "hp-tally-h" }, h("h2", { id: "hp-tally-h" }, COPY.tallyHeading), tally),
@@ -188,6 +214,17 @@ export function handPlayFlatScreen(): Screen {
 
   function drawTurn(): void {
     const k = session.active;
+    if (group && !mineNow()) {
+      // A teammate's turn: who is playing. The steps are theirs to follow.
+      const who = group.runner(k);
+      turnPlate.replaceChildren(
+        h("div", { class: "hp-turn-head" }, h("h2", { id: "hp-turn-h" }, COPY.turnHeading(k)), h("span", { class: "nameplate" }, COPY.turnSub(session.round))),
+        h("p", { class: "lede", "data-turn-who": "" }, !group.ready() ? "Loading your group's moves so far." : who ? `${who} is playing Station ${k}. Watch the floor.` : `Nobody runs Station ${k} right now. A teammate can join with your group code, or ask your instructor.`),
+        // Empty, the line would say it is this player's move, so it shows only with news in it.
+        ...(message ? [messageLine] : []),
+      );
+      return;
+    }
     const list = steps();
     // The next step in the literal order is the first one the rules still call for. Every step stays
     // pressable, as at the table, so a player can still go wrong and find it with Check round.
@@ -217,8 +254,9 @@ export function handPlayFlatScreen(): Screen {
         h(
           "div",
           { class: "btn-group" },
-          h("button", { class: "btn btn-quiet", type: "button", disabled: busy, onclick: () => autoPlay("turn") }, COPY.playTurn),
-          h("button", { class: "btn", type: "button", disabled: busy, "data-auto": "round", onclick: () => autoPlay("round") }, busy ? COPY.playing : COPY.playRound),
+          // In a group only a player who runs every station has the game play for them.
+          group && group.stations().length < 3 ? null : h("button", { class: "btn btn-quiet", type: "button", disabled: busy, onclick: () => autoPlay("turn") }, COPY.playTurn),
+          group && group.stations().length < 3 ? null : h("button", { class: "btn", type: "button", disabled: busy, "data-auto": "round", onclick: () => autoPlay("round") }, busy ? COPY.playing : COPY.playRound),
         ),
       ),
     );
@@ -284,7 +322,7 @@ export function handPlayFlatScreen(): Screen {
     statFloor.replaceChildren(String(s.nextJobId - 1 - s.shipped), h("span", { class: "unit" }, " jobs"));
     statCards.replaceChildren(...(session.hasCards ? [String(session.freeCards), h("span", { class: "unit" }, ` of ${session.releaseCards}`)] : [mode === "mrp" ? String(session.planFor(session.round)) : "1", h("span", { class: "unit" }, " planned")]));
     statCardsLabel.textContent = mode === "kanban1" ? "Free raw cards" : mode === "kanban2" ? "Free blue cards" : session.hasCards ? COPY.statCards : "New jobs this round";
-    rewindButton.disabled = busy || !session.canRewind();
+    rewindButton.disabled = busy || !session.canRewind() || (group !== null && !group.ready());
     rewindButton.textContent = session.canRewind() ? COPY.rewind : COPY.rewindNothing;
     checkButton.disabled = busy;
     restartButton.disabled = busy;
@@ -296,9 +334,10 @@ export function handPlayFlatScreen(): Screen {
       holdText.textContent = `Station ${k}: ${status === "held" ? "down until you bring it back up." : status === "goingDown" ? "goes down at the start of next round." : status === "comingUp" ? "down now, back up at the start of next round." : "running."}`;
       holdButton.textContent = status === "up" ? HOLD_WORDS.takeDown : status === "goingDown" ? HOLD_WORDS.cancel : status === "held" ? HOLD_WORDS.bringUp : HOLD_WORDS.comingUp;
       holdButton.dataset.status = status;
-      holdButton.disabled = busy || status === "comingUp";
+      holdButton.disabled = busy || status === "comingUp" || !ownStation(k);
+      if (group && !ownStation(k)) holdText.textContent += ` Only ${group.runner(k) ?? "its player"} can take it down or bring it up.`;
     }
-    nameplate.textContent = `Hand play, ${MODE_COPY[mode].name}`;
+    nameplate.textContent = group ? `Group hand play, ${MODE_COPY[mode].name}` : `Hand play, ${MODE_COPY[mode].name}`;
     // One line up top, so the turn panel stays near the floor. The rest waits behind the disclosure.
     lede.replaceChildren(h("p", { class: "lede" }, MODE_COPY[mode].intro[0]!));
     more.replaceChildren(...MODE_COPY[mode].intro.slice(1).map((line) => h("p", {}, line)));
@@ -365,12 +404,13 @@ export function handPlayFlatScreen(): Screen {
 
   function act(run: () => Outcome, animate = true): void {
     if (busy) return;
+    if (!mineNow()) return;
     perform(run, animate);
   }
 
   function perform(run: () => Outcome, animate = true): void {
     try {
-      message = outcomeWords(run(), mode);
+      message = outcomeWords(played(run), mode);
     } catch (error) {
       message = "That move didn't go through. The board is as it was before you pressed it.";
       console.warn(error);
@@ -385,7 +425,7 @@ export function handPlayFlatScreen(): Screen {
   }
 
   function doRewind(): void {
-    if (busy || !session.canRewind()) return;
+    if (busy || !session.canRewind() || (group && !group.ready())) return;
     perform(() => session.rewind(), false);
   }
 
@@ -408,12 +448,13 @@ export function handPlayFlatScreen(): Screen {
 
   function toggleHold(k: number): void {
     const status = session.holdStatus(k);
-    if (status === "comingUp") return;
-    act(() => (status === "up" ? session.hold(k) : session.release(k)), false);
+    if (status === "comingUp" || !ownStation(k) || busy) return;
+    // A machine is its station's to take down, on any turn.
+    perform(() => (status === "up" ? session.hold(k) : session.release(k)), false);
   }
 
   async function autoPlay(scope: "turn" | "round"): Promise<void> {
-    if (busy) return;
+    if (busy || (group && group.stations().length < 3) || !mineNow()) return;
     busy = true;
     check = null;
     const round = session.round;
@@ -422,7 +463,7 @@ export function handPlayFlatScreen(): Screen {
     draw(false);
     try {
       for (let guard = 0; guard < 60 && alive; guard++) {
-        const outcome = session.autoStep();
+        const outcome = played(() => session.autoStep());
         message = outcomeWords(outcome, mode);
         draw(true);
         const over = scope === "turn" ? session.active !== station || session.round !== round : session.round !== round;
@@ -442,6 +483,21 @@ export function handPlayFlatScreen(): Screen {
     title: "Hand play",
     nav: null,
     root,
+    get session() {
+      return session;
+    },
+    show(next, animate) {
+      session = next;
+      check = null;
+      draw(animate);
+    },
+    notify(text) {
+      message = text;
+      messageLine.textContent = text;
+    },
+    refresh() {
+      draw(false);
+    },
     destroy() {
       alive = false;
       floor.destroy();

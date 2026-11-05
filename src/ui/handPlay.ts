@@ -3,12 +3,18 @@
  * 1 card and 2 card kanban, MRP) and runs it on three stations by clicking the line itself. Every outcome comes from the engine through src/board/session.ts, Check round compares
  * the board with a clean copy (src/board/checkRound.ts), and the 3D board (src/board/three) only
  * draws what the engine decided. Where WebGL is missing, the flat board takes over.
+ *
+ * Item 47 plays the same screen as a group (src/ui/groupPlay.ts): given a GroupLink, each player
+ * moves only on their own stations, every move goes to the group's shared log, and a panel beside
+ * the board holds the group. Without one, this is solo play exactly as before.
  */
 import "../board/game.css";
 import { checkRound } from "../board/checkRound";
 import { checkWords, HOLD_WORDS, MODE_COPY, outcomeWords, STATION_NAMES } from "../board/copy";
 import { boardSetup, jobLook, releaseStep, transferLabel } from "../board/modeView";
 import { HandSession, MODE_IDS, type HoldStatus, type ModeId, type Outcome, type StepKind } from "../board/session";
+import type { HandGame } from "../core/replay";
+import type { ActionBody, RunSettings } from "../core/types";
 import { modeLesson, stationsTakenDown } from "../board/summary";
 import { PRODUCTION_PINK } from "../board/three/models";
 import { Stage, targetKey, webglAvailable, type BoardView, type Target } from "../board/three/stage";
@@ -54,6 +60,47 @@ function viewOf(session: HandSession): BoardView {
   return { zones, freeCards: session.freeCards, totalCards: session.totalCards, shipped: s.shipped, active: over ? null : session.active, status, held };
 }
 
+/** What a group game adds to the screen. See src/ui/groupPlay.ts. */
+export type GroupLink = {
+  mode: ModeId;
+  settings: RunSettings;
+  /** The panel beside the board: the group, its news and its chat. */
+  side: HTMLElement;
+  /** False until the group's log so far has been played, so nobody moves on an old board. */
+  ready(): boolean;
+  /** The stations this player runs now. */
+  stations(): readonly number[];
+  /** Who runs a station, in words: a teammate's name, or null when nobody does. */
+  runner(station: number): string | null;
+  /** The engine's actions one move recorded, and the game it started from. */
+  sent(actions: ActionBody[], from: HandGame): void;
+};
+
+/** The screen, plus what a group game needs to drive it from the shared log. */
+export type GameBoard = Screen & {
+  readonly session: HandSession;
+  /** Shows a session that moved on, or was rebuilt, from the shared log. */
+  show(session: HandSession, animate: boolean): void;
+  notify(text: string): void;
+  /** Redraws after the group's stations, names or readiness changed. */
+  refresh(): void;
+};
+
+/** The panel beside the board in a group game, on a wide enough window. */
+export const GROUP_SIDE_PX = 336;
+const sideOpen = () => innerWidth >= 1100;
+
+/** A group game on the same board solo play would pick here: the 3D board, or the flat one where it can't start. */
+export function groupGameBoard(link: GroupLink): GameBoard {
+  if (!webglAvailable()) return handPlayFlatScreen(link);
+  try {
+    return gameScreen(link);
+  } catch (error) {
+    console.warn("3D board could not start, using the flat board", error);
+    return handPlayFlatScreen(link);
+  }
+}
+
 export function handPlayScreen(): Screen {
   if (!webglAvailable()) return handPlayFlatScreen();
   try {
@@ -64,15 +111,16 @@ export function handPlayScreen(): Screen {
   }
 }
 
-function gameScreen(): Screen {
+function gameScreen(link?: GroupLink): GameBoard {
+  const group = link ?? null;
   const query = new URLSearchParams(location.search);
   const lite = query.get("quality") === "full" ? false : navigator.webdriver || query.get("quality") === "lite";
   const still = query.has("still");
   const slow = Math.max(1, Number(query.get("slow") ?? 1) || 1);
-  let mode: ModeId = modeFromAddress();
+  let mode: ModeId = group?.mode ?? modeFromAddress();
   /** The mode highlighted in the picker, which becomes the mode when the shift starts. */
   let picked: ModeId = mode;
-  let session = new HandSession(mode);
+  let session = group ? new HandSession(mode, group.settings) : new HandSession(mode);
   let said = "";
   let check: ReturnType<typeof checkRound> | null = null;
   let toastTimer = 0;
@@ -146,10 +194,14 @@ function gameScreen(): Screen {
   const autoBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-tool": "auto", onclick: () => void autoRound() }, icon(ICONS.auto), "Play the round");
   const checkBtn = h("button", { class: "plate-hud tool", type: "button", "data-tool": "check", onclick: () => runCheck() }, icon(ICONS.check), h("span", {}, "Check round"));
   const rewindBtn = h("button", { class: "plate-hud tool", type: "button", "data-tool": "rewind", onclick: () => rewind() }, icon(ICONS.rewind), h("span", {}, "Rewind"));
-  const pauseBtn = h("button", { class: "plate-hud tool tool-icon", type: "button", "aria-label": "Pause", "data-tool": "pause", onclick: () => setPaused(true) }, icon(ICONS.pause));
+  const pauseBtn = h("button", { class: "plate-hud tool tool-icon", type: "button", "aria-label": "Pause", "data-tool": "pause", hidden: group !== null, onclick: () => setPaused(true) }, icon(ICONS.pause));
+  // On a narrow window the group's panel folds away behind this button.
+  const sideBtn = h("button", { class: "plate-hud tool group-side-toggle", type: "button", "aria-expanded": "false", "data-tool": "group", hidden: group === null, onclick: () => toggleSide() }, h("span", {}, "Group and chat"));
 
   const tokens = [1, 2, 3].map((k) => h("span", { class: "token", "data-token": String(k) }, String(k)));
   const endTurnBtn = h("button", { class: "end-turn", type: "button", "data-action": "end", onclick: () => endTurn() }, "End turn", h("kbd", {}, "Space"));
+  /** In a group, whose turn it is, said in the dock beside the turn order. */
+  const turnWho = h("span", { class: "turn-who", "data-turn-who": "", hidden: group === null });
   const actions = h("div", { class: "action-list", role: "group", "aria-label": "Actions this turn" });
 
   // ---------- Overlays ----------
@@ -176,9 +228,14 @@ function gameScreen(): Screen {
         h("span", { class: "hud-eyebrow", id: "pick-h" }, "Pick how to run the line"),
         h("div", { class: "mode-tiles", role: "radiogroup", "aria-labelledby": "pick-h" }, pickerButtons),
       ),
-      h("div", { class: "mode-about" }, introTitle, introBody, h("div", { class: "overlay-actions" }, h("button", { class: "game-btn is-primary", type: "button", "data-start": "", onclick: () => begin() }, "Start the shift"))),
+      h("div", { class: "mode-about" }, introTitle, introBody, h("div", { class: "overlay-actions" }, h("button", { class: "game-btn is-primary", type: "button", "data-start": "", onclick: () => begin() }, group ? "Go to the line" : "Start the shift"))),
     ),
   );
+  if (group) {
+    // A group's way to run the line is the instructor's pick, so the picker stays out of it.
+    intro.querySelector(".mode-pick")?.remove();
+    intro.querySelector(".overlay-card")?.classList.add("is-group-intro");
+  }
   const pause = h(
     "div",
     { class: "overlay", "data-overlay": "pause", hidden: true },
@@ -212,11 +269,16 @@ function gameScreen(): Screen {
       h(
         "div",
         { class: "overlay-actions" },
-        // The level leads on to the decision game, so the two read as one game.
-        h("a", { class: "game-btn is-primary", href: "#/decide" }, "Next: plan a real shift"),
-        h("button", { class: "game-btn", type: "button", "data-switch": "", onclick: () => openPicker() }, "Try another way"),
-        h("button", { class: "game-btn", type: "button", onclick: () => restart() }, "Play it again"),
-        h("button", { class: "game-btn", type: "button", onclick: () => (ending.hidden = true) }, "Look at the line"),
+        ...(group
+          ? // In a group the instructor moves everyone on to the shared call, so the line is all there is to look at.
+            [h("button", { class: "game-btn is-primary", type: "button", onclick: () => (ending.hidden = true) }, "Look at the line")]
+          : [
+              // The level leads on to the decision game, so the two read as one game.
+              h("a", { class: "game-btn is-primary", href: "#/decide" }, "Next: plan a real shift"),
+              h("button", { class: "game-btn", type: "button", "data-switch": "", onclick: () => openPicker() }, "Try another way"),
+              h("button", { class: "game-btn", type: "button", onclick: () => restart() }, "Play it again"),
+              h("button", { class: "game-btn", type: "button", onclick: () => (ending.hidden = true) }, "Look at the line"),
+            ]),
       ),
     ),
   );
@@ -224,14 +286,14 @@ function gameScreen(): Screen {
   const heading = h("h1", { class: "visually-hidden", tabindex: "-1" });
   const root = h(
     "div",
-    { class: still ? "game is-still" : "game", "data-game": "" },
+    { class: `${still ? "game is-still" : "game"}${group ? " is-group" : ""}`, "data-game": "" },
     heading,
     h(
       "header",
       { class: "hud-top" },
       h("div", { class: "plate-hud hud-level" }, levelNum, h("div", { class: "hud-level-text" }, levelTitle, levelGoal)),
       h("div", { class: "plate-hud hud-round", role: "group", "aria-label": "Round" }, roundLabel, pips, planRow),
-      h("div", { class: "hud-right" }, floorStat, h("div", { class: "hud-tools" }, checkBtn, rewindBtn, pauseBtn)),
+      h("div", { class: "hud-right" }, floorStat, h("div", { class: "hud-tools" }, checkBtn, rewindBtn, pauseBtn, sideBtn)),
     ),
     stageEl,
     actions,
@@ -243,6 +305,7 @@ function gameScreen(): Screen {
         { class: "plate-hud dock" },
         h("div", { class: "turn-order", role: "group", "aria-label": "Turn order" }, h("span", { class: "hud-eyebrow" }, "Turns run", h("br"), "right to left"), tokens[0], arrow(), tokens[1], arrow(), tokens[2]),
         h("span", { class: "dock-rule", "aria-hidden": "true" }),
+        turnWho,
         endTurnBtn,
         autoBtn,
       ),
@@ -253,6 +316,7 @@ function gameScreen(): Screen {
     intro,
     pause,
     ending,
+    group?.side ?? null,
   );
   stageEl.append(labels, leader, coach);
 
@@ -276,7 +340,48 @@ function gameScreen(): Screen {
       if (arrived) pulse(shippedCount);
     },
   });
-  stage.setMargins({ top: 108, bottom: 104, left: 28, right: 28 });
+  /** The width the group's panel takes beside the board, 0 when it folds away. */
+  const sideWidth = () => (group && sideOpen() ? GROUP_SIDE_PX : 0);
+  stage.setMargins({ top: 108, bottom: 104, left: 28, right: 28 + sideWidth() });
+
+  // ---------- A group's turns ----------
+
+  /** In a group, only the active station's player moves, and only once the board has caught up. */
+  const mineNow = () => !group || (group.ready() && group.stations().includes(session.active));
+  const ownStation = (k: number) => !group || (group.ready() && group.stations().includes(k));
+
+  /** The player's next turn after the active one, in the order 3, 2, 1. */
+  function nextOwnTurn(): number | null {
+    const own = [...(group?.stations() ?? [])].sort((a, b) => b - a);
+    return own.find((k) => k < session.active) ?? own[0] ?? null;
+  }
+
+  function turnNotice(): void {
+    const k = session.active;
+    const who = group?.runner(k);
+    if (group && !group.ready()) notify("Hold on, the board is catching up with your group.");
+    else notify(who ? `It's ${who}'s turn at Station ${k}. Stations go 3, then 2, then 1.` : `Nobody runs Station ${k} right now, so the line waits there.`);
+  }
+
+  /** Runs a move. In a group, what the engine applied goes to the shared log too. */
+  function played<T>(run: () => T): T {
+    if (!group) return run();
+    const from = session.game;
+    session.recorder = [];
+    try {
+      return run();
+    } finally {
+      const sent = session.recorder;
+      session.recorder = null;
+      if (sent.length > 0) group.sent(sent, from);
+    }
+  }
+
+  function toggleSide(force?: boolean): void {
+    const open = force ?? !root.classList.contains("is-side-open");
+    root.classList.toggle("is-side-open", open);
+    sideBtn.setAttribute("aria-expanded", String(open));
+  }
 
   // ---------- The engine's steps for the active station ----------
 
@@ -401,9 +506,13 @@ function gameScreen(): Screen {
       panelTitle.textContent = `Station ${k}, the ${STATION_NAMES[k]}`;
       panelState.textContent =
         status === "held" ? "Down until you bring it back up." : status === "goingDown" ? "Goes down at the start of next round." : status === "comingUp" ? "Down now, back up at the start of next round." : session.isDown(k) ? "Broken down this round." : (session.state.zones[`machine.${k}`]?.length ?? 0) > 0 ? "Running, with a job in it." : "Running, waiting for work.";
+      if (group && !ownStation(k)) {
+        const who = group.runner(k);
+        panelState.textContent += who ? ` Only ${who} can take it down or bring it up.` : " Nobody runs this station right now.";
+      }
       panelBtn.textContent = holdLabel(status);
       panelBtn.dataset.status = status;
-      panelBtn.disabled = paused || autoplaying || status === "comingUp";
+      panelBtn.disabled = paused || autoplaying || status === "comingUp" || !ownStation(k);
       machinePanel.dataset.station = String(k);
     }
     for (const k of [1, 2, 3]) {
@@ -442,7 +551,8 @@ function gameScreen(): Screen {
     inUse.replaceChildren(String(onFloor), h("small", {}, cap !== null ? ` of ${cap} max` : onFloor === 1 ? " job" : " jobs"));
     floorStat.classList.toggle("is-full", cap !== null && onFloor === cap);
     floorStat.classList.toggle("is-over", cap !== null && (onFloor > cap || session.bareJobs() > 0));
-    autoBtn.hidden = session.round < 4 || over;
+    // In a group the round is played for you only when you run every station.
+    autoBtn.hidden = session.round < 4 || over || (group !== null && group.stations().length < 3);
     const offCap = releaseStep(session).wrong;
     // Playing on from a board over the cap would hide the mistake, so the round waits for a rewind.
     autoBtn.disabled = autoplaying || paused || offCap;
@@ -453,6 +563,12 @@ function gameScreen(): Screen {
     }
     drawFloorWords();
     plates.forEach((el, i) => {
+      if (group) {
+        const k = i + 1;
+        const holds = group.stations().includes(k);
+        el.textContent = holds ? `Station ${k}: You` : `Station ${k}: ${group.runner(k) ?? "Nobody"}`;
+        el.classList.toggle("is-mine", holds);
+      }
       el.classList.toggle("is-active", !over && session.active === i + 1);
       el.classList.toggle("is-selected", selected === i + 1);
       el.classList.toggle("is-held", session.heldBy(i + 1) > 0);
@@ -460,14 +576,20 @@ function gameScreen(): Screen {
     tokens.forEach((el, i) => {
       el.classList.toggle("is-now", !over && session.active === i + 1);
       el.classList.toggle("is-done", !over && session.active < i + 1);
+      if (group) el.classList.toggle("is-mine", group.stations().includes(i + 1));
     });
+    if (group) {
+      const who = group.runner(session.active);
+      turnWho.textContent = over ? "Shift over" : !group.ready() ? "Catching up" : mineNow() ? "Your turn" : who ? `${who}'s turn` : "Nobody's turn";
+      turnWho.classList.toggle("is-mine", !over && mineNow());
+    }
 
     const list = steps();
     const next = list.find((st) => st.needed);
     endTurnBtn.classList.toggle("is-ready", !over && !next);
-    endTurnBtn.disabled = over || paused || autoplaying;
+    endTurnBtn.disabled = over || paused || autoplaying || !mineNow();
     checkBtn.disabled = over || (session.turnEnds.length === 0 && session.pressed.size === 0 && session.presses.length === 0);
-    rewindBtn.disabled = !session.canRewind();
+    rewindBtn.disabled = !session.canRewind() || (group !== null && !group.ready());
 
     // The coach: one thing to do next, or Check round's finding.
     coach.classList.remove("is-check");
@@ -498,6 +620,20 @@ function gameScreen(): Screen {
         const r = check.round;
         coachAction.append(h("button", { class: "game-btn", type: "button", "data-fix": "", onclick: () => rewindTo(r) }, `Rewind to round ${r} to fix it`));
       }
+    } else if (group && !mineNow()) {
+      // A teammate's turn: who is playing, and when this player's own turn comes. The steps are theirs to follow.
+      const k = session.active;
+      const who = group.runner(k);
+      const mineNext = nextOwnTurn();
+      coachChip.textContent = `Station ${k}`;
+      coachEyebrowText.textContent = !group.ready() ? "Catching up" : who ? `${who}'s turn` : "Nobody on it";
+      coachSaid.textContent = "";
+      coachLine.textContent = !group.ready()
+        ? "Loading your group's moves so far."
+        : who
+          ? `${who} is playing Station ${k}. Watch the line.${mineNext !== null ? ` Your next turn is Station ${mineNext}.` : ""}`
+          : `Nobody runs Station ${k} right now. A teammate can join with your group code, or ask your instructor.`;
+      coachSteps.hidden = true;
     } else {
       coachChip.textContent = `Station ${session.active}`;
       coachEyebrowText.textContent = session.turn === 0 && session.pressed.size === 0 ? "Goes first" : "Your turn";
@@ -513,7 +649,7 @@ function gameScreen(): Screen {
     // Keyboard and screen reader actions mirror the clickable line.
     const k = session.active;
     const pass = transferLabel(mode, k);
-    const buttons: [string, string, () => Outcome][] = over
+    const buttons: [string, string, () => Outcome][] = over || !mineNow()
       ? []
       : [
           ["finish", `Finish the job at Station ${k}`, () => session.finish()],
@@ -574,7 +710,7 @@ function gameScreen(): Screen {
       coach.style.width = `${width}px`;
       w = width;
       hgt = coach.offsetHeight;
-      const maxX = innerWidth - w - 24;
+      const maxX = innerWidth - w - 24 - sideWidth();
       // A tall plate, such as a Check round finding, may go further down to stay clear of the counts.
       for (let y = safeTop; y <= safeTop + (hgt > 150 ? 200 : 120); y += 20) {
         for (let x = 24; x <= maxX; x += 12) {
@@ -661,13 +797,18 @@ function gameScreen(): Screen {
 
   // ---------- Actions ----------
 
-  function act(run: () => Outcome, animate = true): void {
+  function act(run: () => Outcome, animate = true, anyTurn = false): void {
     if (paused || !started || session.round > rounds() || autoplaying) return;
+    if (!anyTurn && !mineNow()) {
+      turnNotice();
+      draw(false);
+      return;
+    }
     confirm = null;
     const round = session.round;
     let outcome: Outcome;
     try {
-      outcome = run();
+      outcome = played(run);
     } catch (error) {
       notify("That move didn't go through. The line is as it was.");
       console.warn(error);
@@ -683,6 +824,7 @@ function gameScreen(): Screen {
 
   function endTurn(): void {
     if (paused || !started || session.round > rounds() || autoplaying) return;
+    if (!mineNow()) return turnNotice();
     const next = steps().find((st) => st.needed);
     if (next && confirm !== "end") {
       confirm = "end";
@@ -696,6 +838,7 @@ function gameScreen(): Screen {
   }
 
   function bringIn(): void {
+    if (!mineNow()) return turnNotice();
     const noCard = session.hasCards && session.freeCards === 0;
     const pastPlan = !session.hasCards && session.ruleReleaseCount() === 0;
     if ((noCard || pastPlan) && confirm !== "release") {
@@ -724,8 +867,9 @@ function gameScreen(): Screen {
   function toggleHold(k: number): void {
     if (paused || !started || session.round > rounds() || autoplaying) return;
     const status = session.holdStatus(k);
-    if (status === "comingUp") return;
-    act(() => (status === "up" ? session.hold(k) : session.release(k)), false);
+    if (status === "comingUp" || !ownStation(k)) return;
+    // A machine is its station's to take down, on any turn, as in a solo game.
+    act(() => (status === "up" ? session.hold(k) : session.release(k)), false, true);
     panelBtn.focus({ preventScroll: true });
   }
 
@@ -740,6 +884,8 @@ function gameScreen(): Screen {
   /** Plays the rest of the round by the rules, one engine step at a time, so the player can watch it. */
   async function autoRound(): Promise<void> {
     if (autoplaying || paused || !started || session.round > rounds()) return;
+    if (group && group.stations().length < 3) return;
+    if (!mineNow()) return turnNotice();
     autoplaying = true;
     check = null;
     confirm = null;
@@ -748,7 +894,7 @@ function gameScreen(): Screen {
     draw(false);
     try {
       for (let guard = 0; guard < 80 && session.round === round; guard++) {
-        const outcome = session.autoStep();
+        const outcome = played(() => session.autoStep());
         said = "";
         draw(true);
         if (outcome.kind === "roundOver" && session.round <= rounds()) showToast(round, session.state.shipped);
@@ -767,9 +913,15 @@ function gameScreen(): Screen {
   }
 
   function rewindTo(round: number): void {
-    let guard = 0;
-    while (session.round > round && guard++ < 50) session.rewind();
-    if (!session.roundUntouched()) session.rewind();
+    if (group) {
+      // One entry in the shared log, so teammates read one notice.
+      if (!group.ready()) return turnNotice();
+      played(() => session.rewindTo(round));
+    } else {
+      let guard = 0;
+      while (session.round > round && guard++ < 50) session.rewind();
+      if (!session.roundUntouched()) session.rewind();
+    }
     check = null;
     confirm = null;
     said = "";
@@ -796,7 +948,7 @@ function gameScreen(): Screen {
     const k = session.active;
     const mine = actionable().includes(targetKey(target));
     // A click on a machine opens its panel, unless it is the active machine's finish move, which comes first.
-    const finishing = target.kind === "machine" && mine && session.canFinish();
+    const finishing = target.kind === "machine" && mine && session.canFinish() && mineNow();
     selected = target.kind === "machine" && !finishing ? target.station : null;
     if (target.kind === "machine" && !finishing) {
       check = null;
@@ -808,6 +960,13 @@ function gameScreen(): Screen {
       check = null;
       confirm = null;
       notify(`It's Station ${k}'s turn. Stations go 3, then 2, then 1.`);
+      draw(false);
+      return;
+    }
+    if (!mineNow()) {
+      check = null;
+      confirm = null;
+      turnNotice();
       draw(false);
       return;
     }
@@ -824,7 +983,8 @@ function gameScreen(): Screen {
 
   function rewind(): void {
     if (!session.canRewind()) return;
-    const outcome = session.rewind();
+    if (group && !group.ready()) return turnNotice();
+    const outcome = played(() => session.rewind());
     check = null;
     said = "";
     confirm = null;
@@ -876,6 +1036,23 @@ function gameScreen(): Screen {
       h("ul", { class: "intro-key" }, key.map(([color, words]) => h("li", {}, h("i", { style: `background: ${color}` }), words))),
       h("p", {}, h("b", {}, "Your goal: "), c.goal.replace(/^Goal: /, "").replace(/^./, (ch) => ch.toLowerCase()), "."),
     );
+    if (group) introBody.append(h("p", { class: "group-hands", "data-group-hands": "" }, handsWords()));
+  }
+
+  /** Who runs what in a group, said once before the shift. */
+  function handsWords(): string {
+    if (!group) return "";
+    const own = [...group.stations()].sort((a, b) => a - b);
+    const list = (ks: number[]) => (ks.length === 1 ? `Station ${ks[0]}` : `Stations ${ks.slice(0, -1).join(", ")} and ${ks[ks.length - 1]}`);
+    if (own.length === 3) return "You run all three stations, so every turn is yours. Teammates who join later take some of them.";
+    // Each teammate once, with every station they run.
+    const byRunner = new Map<string, number[]>();
+    for (const k of [1, 2, 3].filter((n) => !own.includes(n))) {
+      const who = group.runner(k) ?? "Nobody";
+      byRunner.set(who, [...(byRunner.get(who) ?? []), k]);
+    }
+    const others = [...byRunner].map(([who, ks]) => `${who} runs ${list(ks)}.`);
+    return `${own.length > 0 ? `You run ${list(own)}.` : "You run no station right now."} ${others.join(" ")} Turns go 3, 2, 1, so watch the line while a teammate plays.`;
   }
 
   function pick(id: ModeId): void {
@@ -896,7 +1073,8 @@ function gameScreen(): Screen {
   }
 
   function begin(): void {
-    if (picked !== mode || session.turnEnds.length > 0 || session.pressed.size > 0 || session.presses.length > 0) {
+    // A group's game is the shared log's, so going to the line never starts it over.
+    if (!group && (picked !== mode || session.turnEnds.length > 0 || session.pressed.size > 0 || session.presses.length > 0)) {
       mode = picked;
       newGame();
     }
@@ -941,7 +1119,8 @@ function gameScreen(): Screen {
     }
     if (event.key === "Escape") {
       if (selected !== null && !paused) select(null);
-      else if (started && ending.hidden) setPaused(!paused);
+      // A group game never pauses, since the line is everyone's.
+      else if (started && ending.hidden && !group) setPaused(!paused);
       return;
     }
     if (event.code === "Space" && started && !paused && ending.hidden) {
@@ -956,24 +1135,66 @@ function gameScreen(): Screen {
     draw(false);
   };
   const onFit = () => placeLabels();
+  // The group's panel folds away on a narrow window, and the board takes the room back.
+  let sideShown = sideWidth();
+  const onSide = () => {
+    if (sideWidth() === sideShown) return;
+    sideShown = sideWidth();
+    stage.setMargins({ right: 28 + sideShown });
+  };
   window.addEventListener("keydown", onKey);
   window.addEventListener("themechange", onTheme);
   stageEl.addEventListener("stagefit", onFit);
   window.addEventListener("resize", onFit);
+  if (group) window.addEventListener("resize", onSide);
 
-  drawPicker();
-  draw(false);
+  const teardown = () => {
+    alive = false;
+    window.removeEventListener("keydown", onKey);
+    window.removeEventListener("themechange", onTheme);
+    window.removeEventListener("resize", onFit);
+    window.removeEventListener("resize", onSide);
+    window.clearTimeout(toastTimer);
+    stage.destroy();
+  };
+  try {
+    drawPicker();
+    draw(false);
+  } catch (error) {
+    // A group's board that can't start leaves nothing listening, since a key press there would send moves.
+    if (group) teardown();
+    throw error;
+  }
+  const sideClose = group ? h("button", { class: "game-btn group-side-close", type: "button", onclick: () => toggleSide(false) }, "Back to the line") : null;
+  if (sideClose) group?.side.prepend(sideClose);
   return {
     title: "Hand play",
     nav: "play",
     root,
+    get session() {
+      return session;
+    },
+    show(next, animate) {
+      session = next;
+      check = null;
+      confirm = null;
+      said = "";
+      // A rewind may take the line back from the end of the shift.
+      if (session.round <= rounds()) {
+        delete ending.dataset.shown;
+        ending.hidden = true;
+      }
+      if (!intro.hidden) drawPicker();
+      draw(animate);
+    },
+    notify,
+    refresh() {
+      if (!intro.hidden) drawPicker();
+      draw(false);
+    },
     destroy() {
-      alive = false;
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("themechange", onTheme);
-      window.removeEventListener("resize", onFit);
-      window.clearTimeout(toastTimer);
-      stage.destroy();
+      teardown();
+      sideClose?.remove();
     },
   };
 }

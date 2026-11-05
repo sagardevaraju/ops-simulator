@@ -1287,3 +1287,281 @@
 .floor-word.is-selected {
   box-shadow: 0 0 0 2px var(--plate-ink);
 }
+
+/* ---------- A group's game, item 47 (src/ui/groupPlay.ts) ----------
+  The same screen with the group's panel down the right side. The board, the HUD, the toast and the
+  overlays keep to the space left of it. On a narrow window the panel folds away behind a button. */
+
+.game.is-group {
+  --side: 336px;
+}
+
+.group-side {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  /* Above the overlays, so the chat still works while the intro or the ending is up. */
+  z-index: 12;
+  width: var(--side);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-family: var(--font-body);
+  background: color-mix(in srgb, var(--plate) 97%, transparent);
+  border-left: 1px solid var(--plate-edge);
+  box-shadow: -12px 0 28px -18px rgba(0, 0, 0, 0.6);
+}
+
+.game.is-group .hud-top,
+.game.is-group .hud-bottom {
+  padding-right: calc(var(--side) + 24px);
+}
+
+.game.is-group .toast {
+  left: calc((100% - var(--side)) / 2);
+}
+
+.game.is-group .overlay {
+  right: var(--side);
+}
+
+/* The picker is the instructor's in a group, so the intro is one column. */
+.overlay-card.overlay-wide.is-group-intro {
+  width: min(640px, 100%);
+  grid-template-columns: 1fr;
+}
+
+.group-hands {
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: var(--plate-sunk);
+  box-shadow: inset 3px 0 0 var(--signal);
+}
+
+.group-card,
+.group-news-card {
+  display: grid;
+  gap: 8px;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.group-name {
+  margin: 0;
+  font: 800 1.375rem/1.1 var(--font-display);
+  color: var(--plate-ink);
+}
+
+.game-btn.group-leave {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 0.8125rem;
+}
+
+.group-code-line,
+.group-footnote,
+.group-status {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--plate-muted);
+}
+
+.group-code-line .room-code {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  letter-spacing: 0.06em;
+  color: var(--plate-ink);
+}
+
+.group-members,
+.group-news {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.group-member {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: var(--plate-sunk);
+}
+
+.group-member.is-playing {
+  box-shadow: inset 3px 0 0 var(--signal);
+}
+
+.group-member-name {
+  font-weight: 700;
+  color: var(--plate-ink);
+}
+
+.group-member-hands {
+  grid-column: 1;
+  font-size: 0.8125rem;
+  color: var(--plate-muted);
+}
+
+.group-member-now {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  padding: 3px 8px;
+  border-radius: 3px;
+  font: 700 0.75rem/1.2 var(--font-display);
+  color: var(--signal-ink);
+  background: var(--signal);
+}
+
+.group-news li {
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--plate-ink);
+}
+
+.group-news li + li {
+  color: var(--plate-muted);
+}
+
+.group-news:empty::before {
+  content: "Nothing yet.";
+  font-size: 0.875rem;
+  color: var(--plate-muted);
+}
+
+.group-status {
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: var(--plate-sunk);
+  color: var(--plate-ink);
+}
+
+.group-sync {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--lamp-down) 18%, var(--plate));
+}
+
+.group-sync p {
+  margin: 0;
+}
+
+.group-side [hidden] {
+  display: none;
+}
+
+/* The group's chat sits flat in the panel, with its messages kept short so the box stays in view. */
+.group-side .chat {
+  padding: 12px;
+  background: var(--plate-sunk);
+  border-color: var(--plate-edge);
+  box-shadow: none;
+}
+
+.group-side .chat h2 {
+  margin: 0;
+  font: 800 1rem/1.2 var(--font-display);
+}
+
+.group-side .chat-list {
+  max-height: 14rem;
+}
+
+/* Whose turn, in the dock. The player's own stations carry a bar under their number. */
+.turn-who {
+  font: 800 1rem/1.1 var(--font-display);
+  color: var(--plate-muted);
+  white-space: nowrap;
+}
+
+.turn-who.is-mine {
+  color: var(--signal);
+}
+
+.turn-who[hidden] {
+  display: none;
+}
+
+.token.is-mine {
+  box-shadow: inset 0 -4px 0 var(--signal), inset 0 0 0 1px var(--plate-edge);
+}
+
+.token.is-now.is-mine {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--signal) 28%, transparent);
+}
+
+.floor-word.is-mine:not(.is-active) {
+  color: var(--signal);
+}
+
+.group-side-toggle,
+.group-side-close {
+  display: none;
+}
+
+@media (max-width: 1099px) {
+  .game.is-group {
+    --side: 0px;
+  }
+
+  .game.is-group .group-side-toggle:not([hidden]),
+  .game .group-side-close {
+    display: inline-flex;
+    justify-content: center;
+  }
+
+  .game .group-side {
+    width: min(360px, 100%);
+    transform: translateX(100%);
+    visibility: hidden;
+    transition: transform var(--dur-2) var(--ease-out), visibility var(--dur-2);
+  }
+
+  .game.is-group.is-side-open .group-side {
+    transform: none;
+    visibility: visible;
+  }
+}
+
+/* On the flat board the group's panel heads the side column, in the page's own colours. The page
+   footer already carries the room's footnote. */
+.hand-play .group-side {
+  --plate: var(--surface);
+  --plate-edge: var(--border);
+  --plate-ink: var(--ink);
+  --plate-muted: var(--muted);
+  --plate-sunk: var(--raised);
+  position: static;
+  z-index: auto;
+  width: auto;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.hand-play .group-footnote {
+  display: none;
+}
+
+.hand-play .hp-bar .btn[hidden],
+.hand-play .group-side [hidden] {
+  display: none;
+}
