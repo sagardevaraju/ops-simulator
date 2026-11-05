@@ -1,5 +1,5 @@
 /*
-  Push and Pull Production Control Simulator: design tokens and base components.
+  Hold the Line, a push and pull production control simulator: design tokens and base components.
   The direction is written up in docs/design_system.md ("Shop floor signage").
   Everything here is plain CSS on native elements. No framework, nothing loaded at runtime
   from a third party. Fonts are bundled from ./fonts with their OFL licenses beside them.
@@ -2311,7 +2311,7 @@ details[open] > summary::before {
   min-width: 0;
 }
 
-/* A phone keeps the mark, with Push and Pull as the link's name, and the switch stays centred. */
+/* A phone keeps the mark, with the site's name as the link's name, and the switch stays centred. */
 @media (max-width: 519px) {
   .brand-name {
     display: none;
@@ -2931,9 +2931,11 @@ table.cases tr.is-failing td {
   gap: 12px 16px;
 }
 
+/* The routes sit right under Play, so the words, Play and the routes read as one block from the top. Spare height falls below them. */
 .home-routes {
   grid-area: routes;
-  align-self: end;
+  align-self: start;
+  margin-top: 4px;
   display: grid;
   gap: 12px;
 }

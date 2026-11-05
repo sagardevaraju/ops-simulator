@@ -13,7 +13,8 @@ import type { Screen } from "../ui/screen";
 import { simulateScreen } from "../ui/simulate";
 import { testTabScreen } from "../ui/testTab";
 
-const SITE = "Push and Pull Production Control Simulator";
+// The site's name, by Sagar's decision of 2026-11-04. The meta description in index.html keeps the full project name.
+const SITE = "Hold the Line";
 const root = document.documentElement;
 
 // ---------- Theme ----------
@@ -53,7 +54,7 @@ function shell(): void {
           "div",
           { class: "app-header-inner" },
           // The brand left, the switch centred on the window, and an empty right side as wide as the brand's.
-          h("a", { class: "brand", href: "#/", "aria-label": "Push and Pull" }, h("span", { class: "brand-mark", "aria-hidden": "true" }), h("span", { class: "brand-name" }, "Push and Pull")),
+          h("a", { class: "brand", href: "#/", "aria-label": SITE }, h("span", { class: "brand-mark", "aria-hidden": "true" }), h("span", { class: "brand-name" }, SITE)),
           h("nav", { class: "app-nav", "aria-label": "Screens" }, navLinks),
           h("span", { class: "app-header-end", "aria-hidden": "true" }),
         ),

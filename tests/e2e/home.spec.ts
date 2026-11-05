@@ -33,8 +33,9 @@ async function expectHeader(page: Page, width: number): Promise<void> {
   for (const link of await nav.getByRole("link").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const box = (await nav.boundingBox())!;
   expect(Math.abs(box.x + box.width / 2 - width / 2), "the switch sits at the window's centre").toBeLessThanOrEqual(2);
-  await expect(page.getByRole("link", { name: "Push and Pull", exact: true })).toHaveAttribute("href", "#/");
-  await expect(page.locator(".app-header")).not.toContainText("Production Control Simulator");
+  await expect(page.getByRole("link", { name: "Hold the Line", exact: true })).toHaveAttribute("href", "#/");
+  if (width >= 520) await expect(page.locator(".brand-name")).toHaveText("Hold the Line");
+  await expect(page.locator(".app-header")).not.toContainText("Push and Pull");
 }
 
 const board = (page: Page, method: "push" | "conwip") => page.locator(`.home-board[data-method="${method}"]`);
@@ -46,7 +47,8 @@ for (const size of SIZES) {
     await open(page, "?still#/", size.width, "dark");
     await page.setViewportSize(size);
     await twoFrames(page);
-    await expect(page.locator("h1")).toHaveText("Push work in, or pull it through.");
+    await expect(page.locator("h1")).toHaveText("Starting more jobs doesn't get more jobs done.");
+    await expect(page).toHaveTitle("Hold the Line");
     await expect(page.locator("h1")).toHaveCount(1);
     // Nothing scrolls sideways at any size.
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -80,6 +82,12 @@ for (const size of SIZES) {
     // Play is the one yellow button, and it goes to hand play.
     const play = page.locator("[data-cta=play]");
     await expect(play).toHaveText("Play");
+    // Play stands alone, and the route cards sit about 24px under it on a laptop.
+    await expect(page.locator(".home-cta")).toHaveText("Play");
+    if (ONE_SCREEN.has(name)) {
+      const gap = (await page.locator(".home-routes").boundingBox())!.y - ((await play.boundingBox())!.y + (await play.boundingBox())!.height);
+      expect(Math.abs(gap - 24), "the routes sit 24px under Play").toBeLessThanOrEqual(4);
+    }
     expect(await play.getAttribute("href")).toMatch(/#\/play$/);
     await expect(page.locator("main .btn-primary")).toHaveCount(1);
     // One link per secondary route.
@@ -256,6 +264,7 @@ test("the header switch marks Plan on Plan a shift, never in yellow, and stays c
   await open(page, "#/decide", 1440, "dark");
   const nav = page.getByRole("navigation", { name: "Screens" });
   await expect(nav.getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveTitle("Plan a shift | Hold the Line");
   await expect(nav.locator("[aria-current]")).toHaveCount(1);
   const background = await nav.getByRole("link", { name: "Plan" }).evaluate((e) => getComputedStyle(e).backgroundColor);
   expect(background).not.toBe("rgb(255, 210, 63)");

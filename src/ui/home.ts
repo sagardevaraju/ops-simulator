@@ -149,9 +149,9 @@ export function homeScreen(): Screen {
     h(
       "div",
       { class: "home-intro page-head" },
-      h("h1", { tabindex: "-1" }, "Push work in, or pull it through."),
-      h("p", { class: "lede" }, "Same line and same luck, fed two ways. Push fills the floor, while pull caps it with cards and ships about as much."),
-      h("div", { class: "home-cta" }, h("a", { class: "btn btn-primary btn-lg", href: "#/play", "data-cta": "play" }, "Play"), h("span", { class: "muted" }, "Run the line by hand. About five minutes.")),
+      h("h1", { tabindex: "-1" }, "Starting more jobs doesn't get more jobs done."),
+      h("p", { class: "lede" }, "Same line and same luck, fed two ways. Push keeps starting jobs and its floor fills, while pull caps it with cards and ships about as much."),
+      h("div", { class: "home-cta" }, h("a", { class: "btn btn-primary btn-lg", href: "#/play", "data-cta": "play" }, "Play")),
     ),
     h(
       "nav",
