@@ -410,6 +410,21 @@ describe("the instructor's name", () => {
     expect(((await summary(session)).body as unknown as AdminOverview).instructorName).toBe("Prof Watson");
   });
 
+  it("a student tab in the instructor's browser still reads as the student, and a stale seat as the admin", async () => {
+    const reply = await h.post("session", { token: INSTRUCTOR_CODE, body: { settings: scenario({ guidedRounds: 0 }), instructorName: "Prof. SD" } });
+    const body = reply.body as { classCode: string; adminLink: string };
+    const session = { sessionId: "", classCode: body.classCode, adminToken: body.adminLink.split("#admin=")[1] ?? "" };
+    const ada = await join(session.classCode, "Ada");
+    await chat(ada, "Hi");
+    h.time.now += 1_000;
+    await adminChat(session, ada.groupId, "Hello");
+    const query = { groupId: ada.groupId, version: 0, seq: 0, chatId: 0 };
+    const both = await h.get("poll", { token: ada.playerToken, adminCookie: session.adminToken, query });
+    expect(changed(both).chat.map((m) => [m.nickname, m.mine])).toEqual([["Ada", true], ["Prof. SD", false]]);
+    const stale = await h.get("poll", { token: "an old token from last week", adminCookie: session.adminToken, query });
+    expect(changed(stale).chat.map((m) => [m.nickname, m.mine])).toEqual([["Ada", false], ["Prof. SD", true]]);
+  });
+
   it("takes up to 30 characters after trimming, keeps a blank as no name, and refuses anything else", async () => {
     const make = (instructorName: unknown) => h.post("session", { token: INSTRUCTOR_CODE, body: { settings: scenario(), instructorName } });
     expectRefused(await make("x".repeat(31)), "invalid_request");

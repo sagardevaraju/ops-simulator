@@ -476,6 +476,7 @@ export function adminViewScreen(loginToken?: string): Screen {
       transport,
       since: { groupId: g.groupId, version: 0, seq: 0, chatId: 0 },
       isActiveTurn: () => true,
+      asAdmin: true,
       onUpdate: (u) => panel.add(u.chat),
       onStopped: () => panel.setClosed("This chat has closed."),
     });

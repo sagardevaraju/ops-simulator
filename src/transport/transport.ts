@@ -139,7 +139,8 @@ export interface Transport {
   join(code: string, nickname: string): Promise<Result<Joined>>;
   leave(): Promise<Result<void>>;
   sendAction(action: Action): Promise<Result<{ seq: number; version: number }>>;
-  poll(since: Since): Promise<Result<PollUpdate>>;
+  /** asAdmin sends no player token, so the admin's screen reads as the admin even in a browser that holds a seat. */
+  poll(since: Since, asAdmin?: boolean): Promise<Result<PollUpdate>>;
   sendChat(text: string, groupId?: string): Promise<Result<{ messageId: number }>>;
   commit(decision: RoundCommit): Promise<Result<void>>;
   reveal(): Promise<Result<Revealed>>;

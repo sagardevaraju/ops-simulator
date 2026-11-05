@@ -122,6 +122,18 @@ export async function requirePlayer(request: Request, deps: Deps): Promise<Playe
   return player;
 }
 
+/**
+ * The asker as a live player of this group, or null. Poll asks this before the admin cookie, so a
+ * student tab in the instructor's own browser still reads the chat as that student.
+ */
+export async function playerIn(request: Request, deps: Deps, groupId: string): Promise<PlayerView | null> {
+  const token = bearerToken(request);
+  if (!token) return null;
+  const player = await findPlayer(deps.db, token);
+  if (!player || isExpired(player, deps.now()) || player.left_at !== null || player.group_id !== groupId) return null;
+  return player;
+}
+
 export type AdminView = SessionView & { group_id: string | null; version: number | null; last_seq: number | null };
 
 /** The admin's session from the cookie, with the named group only if that group is in this session. */

@@ -170,15 +170,15 @@ export class PollingTransport implements Transport {
     return this.send<{ seq: number; version: number }>("POST", "action", { action, versions: this.versions }, this.player());
   }
 
-  /** With no player token held, the browser's admin cookie is the credential. */
-  poll(since: Since) {
+  /** With no player token held, or asAdmin, the browser's admin cookie is the credential. */
+  poll(since: Since, asAdmin = false) {
     const query = new URLSearchParams({
       groupId: since.groupId,
       version: String(since.version),
       seq: String(since.seq),
       chatId: String(since.chatId),
     });
-    return this.send<PollUpdate>("GET", `poll?${query.toString()}`, undefined, this.player());
+    return this.send<PollUpdate>("GET", `poll?${query.toString()}`, undefined, asAdmin ? {} : this.player());
   }
 
   /** A player posts to their own group. The admin names a group, and the browser's admin cookie is the credential. */
@@ -269,6 +269,8 @@ export type PollLoopOptions = {
   since: Since;
   /** True on the group's active turn, which polls faster. */
   isActiveTurn(): boolean;
+  /** The admin's own poll of a group, which sends no player token. */
+  asAdmin?: boolean;
   onUpdate(update: Extract<PollUpdate, { changed: true }>): void;
   /** Polling has stopped for good: the session ended, or this player can no longer see it. */
   onStopped(reason: ErrorCode | "ended"): void;
@@ -319,7 +321,7 @@ export function createPollLoop(options: PollLoopOptions): PollLoop {
     // A hidden or idle tab schedules nothing. The visibility event or the next input restarts it.
     if (paused()) return;
     inFlight = true;
-    const result = await options.transport.poll({ ...since });
+    const result = await options.transport.poll({ ...since }, options.asAdmin);
     inFlight = false;
     if (!running) return;
     if (result.ok) {
