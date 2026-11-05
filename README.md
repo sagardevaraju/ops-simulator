@@ -44,13 +44,14 @@ The page is a placeholder until the build starts.
 | --- | --- |
 | `npm run dev` | Runs the site locally |
 | `npm run typecheck` | Type checks all code, tests and config files |
-| `npm run build` | Type checks and builds the site |
+| `npm run build` | Type checks and builds the site, then compiles the two function files to `.tmp/functions` as plain ESM. `npm run test:api` compiles them again and loads the output under Node |
 | `npm run preview` | Serves the built site |
 | `npm test` | Runs core, method and oracle tests |
 | `npm run test:coverage` | The same, with the 90% branch coverage check on core and methods |
 | `npm run lint` | Runs ESLint and checks import boundaries |
 | `npm run test:e2e` | Runs browser tests, after `npx playwright install`. It reports no tests until the first ones exist |
-| `npm run test:api` | Runs server tests. Moves to `vercel dev` with a development database when server work starts |
+| `npm run test:api` | Runs server tests through a local harness, on a throwaway libSQL file in `.tmp/`, with no server, account or network. Real hosting behavior waits for the hosting spike |
+| `npm run db:apply -- file:.tmp/dev.db` | Rebuilds a local database from `db/schema.sql`, deleting the old file, since there are no migrations yet. The target must be named, and a remote one also needs `--remote` and the same schema version |
 
 The load test script arrives with its item in the plan, and runs by hand only.
 

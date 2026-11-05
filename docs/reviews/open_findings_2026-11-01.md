@@ -76,3 +76,16 @@ None of these is fixed yet. The branch only merged the engine fixes.
 *   `docs/rule_table.md`: rule ids, and push and order rows. Ids live only in the modules until this is done, which is not acceptable as the end state.
 *   `docs/data_model.md`: a line for `server_failure`, a 500 that the client shows as `server_unreachable`.
 *   Engine: `shared.changeBox(-1)` ignores `strayCards`, which the kanban modules (items 25 and 33) must handle. Item 42's five station named settings are still owed.
+
+## D. Left open on `build/server` after Sagar chose to simplify, 2026-11-03
+
+The server aims at an honest class with an instructor watching, not one that resists every abuse. The admin's remove group, lock joins and fresh class code are the recovery. These stay open, to refine later:
+
+1.  **No limits by address.** One person can start many groups, up to the 30, or join and leave one group many times. The 20 groups per address and the 6 rows per address were removed with `groups.started_by` and `members.joined_from`.
+2.  **No cap on member rows per group.** Join and leave churn is bounded only by the 500 group rows per session and the nightly clear.
+3.  **The failed guess limit does not stop a guessing script,** since a correct code always passes. The free allowance and the dashboards are the real bound, as the design's risk table now says.
+4.  **The fake has no addresses, no admin cookie and no nightly clear,** and `adminManage` answers `not_found` there. Its header lists all eight differences.
+5.  **Unverified until real accounts exist:** Turso concurrency, Vercel loading the ESM functions, the rewrite to one dispatcher, and the cron time zone.
+6.  **Tests still write commit, reveal, lock and reassign straight into the database,** until those routes exist.
+7.  **No migrations.** `db/schema.sql` carries a version, the apply script rebuilds a local file from scratch, and it refuses a remote database built from another version.
+8.  **`spike/sync_test.html` is not written.**

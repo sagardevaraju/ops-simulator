@@ -818,7 +818,7 @@ The A/B test is at [Board Engine Comparison](https://claude.ai/artifact/SQ4tUdGM
 | No single claim survived the gate, which has now happened | The mapping path's outputs are recorded and building continues | Yes |
 | The guard rail failed its test | The app and deck say "failed its test", and keep "exploratory" until a test passes. `docs/guard_rail_tests.md` says what the deck may say on each outcome. The map and the arithmetic stand either way | Sagar to accept with the tests |
 | A Vercel pause takes down the whole app, possibly past Dec 7 | Usage guard, rooms off at 50%, build from source as the fallback | Yes, one link is his decision |
-| A limit is used up by forgotten tabs or a guessing script | Polling stops on hidden or idle tabs, rate limits on failed lookups, daily dashboard checks | Mitigated |
+| A limit is used up by forgotten tabs or a guessing script | Polling stops on hidden or idle tabs. The failed guess limit now only bounds the rows a guesser writes, since a correct code always passes, so it does not stop a script. The free allowance is the real bound, watched through daily dashboard checks, with rooms switched off at 50% | Partly mitigated |
 | Turso blocks the database at a limit | No batch outcomes stored, no writes on polls. Solo play has no dependency | Mitigated |
 | A model error is found late | Hand traces, equation and simulation checks, a correctness fix path after the freeze | Mitigated |
 | One group reads another's chat | Server side checks, direct API tests, chat ships only if they pass | Mitigated |
