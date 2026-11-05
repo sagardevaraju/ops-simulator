@@ -648,12 +648,12 @@ describe("creating a session", () => {
     expect(row?.["session_count"]).toBe(0);
   });
 
-  it("refuses a third session in one month, and counts afresh the next", async () => {
-    await create(INSTRUCTOR_CODE);
-    await create(INSTRUCTOR_CODE);
-    expectRefused(await create(INSTRUCTOR_CODE), "session_limit_reached");
+  it("has no monthly cap, and counts afresh each month", async () => {
+    for (let i = 0; i < 4; i++) expect((await create(INSTRUCTOR_CODE)).status).toBe(200);
+    expect((await h.db.read("SELECT session_count FROM settings"))[0]?.["session_count"]).toBe(4);
     h.time.now += 31 * 24 * HOUR;
     expect((await create(INSTRUCTOR_CODE)).status).toBe(200);
+    expect((await h.db.read("SELECT session_count FROM settings"))[0]?.["session_count"]).toBe(1);
   });
 
   it("refuses settings that fail the validator, and spends no session", async () => {
@@ -1399,7 +1399,7 @@ describe("end session on a session living on its read extension", () => {
 
 describe("the error table in docs/data_model.md", () => {
   it("matches the status map in the code, code for code", () => {
-    expect(SPEC_STATUS.size).toBe(27);
+    expect(SPEC_STATUS.size).toBe(26);
     expect(Object.fromEntries(SPEC_STATUS)).toEqual(ERROR_STATUS);
   });
 

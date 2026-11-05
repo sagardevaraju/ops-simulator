@@ -7,7 +7,6 @@ import { centralMonth, effectiveExpiry, isUniqueViolation, next3amCentral, type 
 import { readBody, Refusal, reply, type Deps } from "../http.js";
 import { requireRoomsOn } from "../limits.js";
 
-export const MAX_SESSIONS_PER_MONTH = 2;
 
 async function scenarioFrom(body: Record<string, unknown>, deps: Deps): Promise<Scenario> {
   const hasCode = typeof body["scenarioCode"] === "string";
@@ -24,8 +23,8 @@ async function scenarioFrom(body: Record<string, unknown>, deps: Deps): Promise<
 }
 
 /**
- * One batch: the session row goes in only while rooms are on and this month has a slot left, and
- * the slot is spent only if the session went in. A failed create spends nothing.
+ * One batch: the session row goes in only while rooms are on, and the month's count goes up only
+ * if the session went in. A failed create counts nothing.
  */
 export async function createSession(request: Request, deps: Deps): Promise<Response> {
   requireInstructor(request, deps);
@@ -42,7 +41,8 @@ export async function createSession(request: Request, deps: Deps): Promise<Respo
   // Attempts count from 1, since the plant key keeps attempt 0 for hand play.
   const seeds = JSON.stringify({ "1": deps.newSeed() });
   const phase = scenario.guidedRounds > 0 ? "guided" : "decision";
-  const slotFree = `EXISTS (SELECT 1 FROM settings WHERE id = 1 AND rooms_on = 1 AND (count_month <> ? OR session_count < ?))`;
+  // No monthly cap. The count below only records how many were made.
+  const roomsOn = "EXISTS (SELECT 1 FROM settings WHERE id = 1 AND rooms_on = 1)";
   const made = "EXISTS (SELECT 1 FROM sessions WHERE id = ?)";
   for (let tries = 0; ; tries++) {
     const classCode = deps.newCode();
@@ -51,8 +51,8 @@ export async function createSession(request: Request, deps: Deps): Promise<Respo
         {
           // last_activity_at starts at 0, since creating a session is not activity and must not earn an extra night.
           sql: `INSERT INTO sessions (id, class_code, scenario_copy, attempt_seeds, versions, admin_token_hash, guided_rounds, phase, instructor_name, last_activity_at, created_at, expires_at)
-                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ? WHERE ${slotFree}`,
-          args: [id, classCode, JSON.stringify(scenario), seeds, JSON.stringify(scenario.versions), hashToken(adminToken), scenario.guidedRounds, phase, instructorName, now, expiresAt, month, MAX_SESSIONS_PER_MONTH],
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ? WHERE ${roomsOn}`,
+          args: [id, classCode, JSON.stringify(scenario), seeds, JSON.stringify(scenario.versions), hashToken(adminToken), scenario.guidedRounds, phase, instructorName, now, expiresAt],
         },
         { sql: `INSERT INTO codes (code, kind, target_id, expires_at) SELECT ?, 'class', ?, NULL WHERE ${made}`, args: [classCode, id, id] },
         {
@@ -63,8 +63,7 @@ export async function createSession(request: Request, deps: Deps): Promise<Respo
         { sql: "SELECT 1 FROM sessions WHERE id = ?", args: [id] },
       ]);
       if ((results[3] ?? []).length === 0) {
-        await requireRoomsOn(deps.db);
-        throw new Refusal("session_limit_reached");
+        throw new Refusal("rooms_off");
       }
       return reply({ sessionId: id, classCode, adminLink: `/#admin=${adminToken}`, expiresAt, playUntil: null } satisfies SessionCreated);
     } catch (error) {

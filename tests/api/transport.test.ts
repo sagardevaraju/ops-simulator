@@ -169,11 +169,9 @@ describe.each([
     expect(session.adminLink).toMatch(/^\/#admin=/);
   });
 
-  it("refuses bad settings, rooms off and a third session", async () => {
+  it("refuses bad settings and rooms off, but not a third session", async () => {
     expect(await teacher.createSession(INSTRUCTOR_CODE, { settings: 7 as unknown as Scenario })).toEqual(refused("invalid_settings"));
-    await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario() });
-    await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario() });
-    expect(await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario() })).toEqual(refused("session_limit_reached"));
+    for (let i = 0; i < 3; i++) value(await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario() }));
     await world.roomsOff();
     expect(await teacher.createSession(INSTRUCTOR_CODE, { settings: scenario() })).toEqual(refused("rooms_off"));
   });
