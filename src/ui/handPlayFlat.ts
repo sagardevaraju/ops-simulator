@@ -463,7 +463,9 @@ export function handPlayFlatScreen(link?: GroupLink): GameBoard {
     const pause = reduced() ? 160 : 460;
     draw(false);
     try {
-      for (let guard = 0; guard < 60 && alive; guard++) {
+      // In a group the loop stops when the board is rebuilt from the log, or the turn is no longer this player's.
+      const playing = session;
+      for (let guard = 0; guard < 60 && alive && session === playing && mineNow(); guard++) {
         const outcome = played(() => session.autoStep());
         message = outcomeWords(outcome, mode);
         draw(true);

@@ -108,6 +108,20 @@ describe("a game played from the group's log", () => {
     expectSameGame(solo, group);
   });
 
+  it("a copy rebuilt partway through a turn plays the rest of it by the rules, as the board that started it would", () => {
+    // 1 card and 2 card are where a card freed by shipping could wrongly start a job on the same turn.
+    for (const mode of MODE_IDS) {
+      const player = new HandSession(mode);
+      const log: ActionBody[] = [];
+      while (player.round <= 10) {
+        const copy = teammate(mode, log);
+        const next = record(player, (s) => s.autoStep());
+        expect(record(copy, (s) => s.autoStep()), `${mode} round ${player.round}`).toEqual(next);
+        log.push(...next);
+      }
+    }
+  });
+
   it("refuses an entry for a station whose turn it is not, and a rewind past the board", () => {
     const copy = new HandSession();
     expect(() => copy.applyLogged({ kind: "finish", station: 2 })).toThrow();

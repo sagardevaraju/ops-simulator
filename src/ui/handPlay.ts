@@ -895,7 +895,9 @@ function gameScreen(link?: GroupLink): GameBoard {
     autoRounds++;
     draw(false);
     try {
-      for (let guard = 0; guard < 80 && session.round === round; guard++) {
+      // In a group the loop stops when the board is rebuilt from the log, or the turn is no longer this player's.
+      const playing = session;
+      for (let guard = 0; guard < 80 && session.round === round && session === playing && mineNow(); guard++) {
         const outcome = played(() => session.autoStep());
         said = "";
         draw(true);
@@ -1110,7 +1112,8 @@ function gameScreen(link?: GroupLink): GameBoard {
   }
 
   const onKey = (event: KeyboardEvent) => {
-    if (!intro.hidden && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    // A group's picker is the instructor's, so the arrow keys can't change the rules on show.
+    if (!intro.hidden && !group && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       // Arrow keys move through the picker, as in any radio group.
       const i = MODE_IDS.indexOf(picked);
       const next = MODE_IDS[(i + (event.key === "ArrowDown" ? 1 : MODE_IDS.length - 1)) % MODE_IDS.length]!;

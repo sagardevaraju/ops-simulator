@@ -468,17 +468,20 @@ export class HandSession {
     const mine = (station: number) => {
       if (station !== this.active) throw new EngineError("not_your_turn", `station ${station}, active ${this.active}`);
     };
+    // The steps already taken move autoStep's place in the turn on, as they did on the board that took them.
     switch (action.kind) {
       case "finish":
       case "start":
         mine(action.station);
         this.begin(action.kind);
         this.apply(action);
+        this.autoCursor = Math.max(this.autoCursor, action.kind === "finish" ? 1 : 2);
         return;
       case "move":
         mine(action.station);
         this.begin("transfer");
         this.apply(action);
+        this.autoCursor = 3;
         return;
       case "release":
         this.begin("release");
