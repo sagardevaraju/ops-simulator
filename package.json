@@ -2,6 +2,8 @@
   "name": "ops-simulator",
   "version": "0.0.0",
   "private": true,
+  "author": "Sagar Devaraju",
+  "license": "UNLICENSED",
   "type": "module",
   "description": "Teaching simulator of push and pull production control methods",
   "engines": {

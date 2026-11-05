@@ -78,3 +78,7 @@ These show that under the slide rules CONWIP's output is W/6 up to 6 cards. In 1
 ## Settings
 
 Copy `.env.example` to `.env.local` once the server work starts. Never commit real values.
+
+## Licence
+
+Copyright © 2026 Sagar Devaraju. All rights reserved. See `LICENSE`. The bundled fonts and libraries keep their own licences: the fonts are under the SIL Open Font License, with their texts in `src/ui/fonts/`.

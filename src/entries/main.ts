@@ -43,6 +43,7 @@ const main = h("main", { id: "main", class: "shell" });
 // The solo screens' promise. Group play sends things, so its screens say so here instead.
 const SOLO_FOOTNOTE = "Everything runs in your browser. Nothing is saved or sent anywhere.";
 const footnote = h("span", {}, SOLO_FOOTNOTE);
+const COPYRIGHT = "© 2026 Sagar Devaraju. All rights reserved.";
 
 function shell(): void {
   const app = document.querySelector("#app");
@@ -72,6 +73,7 @@ function shell(): void {
           "div",
           { class: "app-footer-inner" },
           footnote,
+          h("span", { class: "app-footer-copyright" }, COPYRIGHT),
         ),
       ),
     ),
