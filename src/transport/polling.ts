@@ -6,8 +6,8 @@
 import type { Action, Scenario, Versions } from "../core/types.js";
 import {
   isCodeFormat, newPlayerToken, normalizeCode,
-  type AdminCommand, type AdminManaged, type ErrorCode, type GroupSummary, type Joined, type JoinRequest, type JoinResponse, type LookupResult, type PollUpdate,
-  type Result, type Revealed, type SavedResult, type SessionCreated, type Since, type Transport,
+  type AdminCommand, type AdminManaged, type AdminOverview, type AdminSince, type ErrorCode, type Joined, type JoinRequest, type JoinResponse, type LookupResult, type PollUpdate,
+  type Result, type Revealed, type RoundCommit, type SavedResult, type SessionCreated, type Since, type Transport,
 } from "./transport.js";
 
 /** A seat the browser holds: its token and the code that gave it. */
@@ -174,26 +174,33 @@ export class PollingTransport implements Transport {
     return this.send<PollUpdate>("GET", `poll?${query.toString()}`, undefined, this.player());
   }
 
-  // The routes below belong to later items and answer not_found until they land.
-
+  /** A player posts to their own group. The admin names a group, and the browser's admin cookie is the credential. */
   sendChat(text: string, groupId?: string) {
-    return this.send<{ messageId: number }>("POST", "chat", { text, groupId }, this.player());
+    return this.send<{ messageId: number }>("POST", "chat", { text, groupId, versions: this.versions }, this.player());
   }
-  commit(decision: { method: string; value: number; prediction: number[] }) {
-    return this.done(this.send("POST", "commit", decision, this.player()));
+  commit(decision: RoundCommit) {
+    return this.done(this.send("POST", "commit", { ...decision, versions: this.versions }, this.player()));
   }
+  // The admin routes carry no token here. The browser sends the cookie admin/login set.
   reveal() {
     return this.send<Revealed>("POST", "reveal", {}, {});
   }
   adminLogin(token: string) {
     return this.done(this.send("POST", "admin/login", { token }, {}));
   }
-  adminSummary(sessionVersion: number) {
-    return this.send<GroupSummary[] | null>("POST", "admin/summary", { sessionVersion }, {});
+  adminSummary(since: AdminSince) {
+    return this.send<AdminOverview | null>("POST", "admin/summary", since, {});
   }
   adminManage(command: AdminCommand) {
     return this.send<AdminManaged>("POST", "admin/manage", command, {});
   }
+
+  setRooms(instructorCode: string, on: boolean) {
+    return this.done(this.send("POST", "settings", { roomsOn: on }, { bearer: instructorCode }));
+  }
+
+  // The routes below belong to later items and answer not_found until they land.
+
   saveResults(rows: SavedResult[]) {
     return this.send<{ id: string }>("POST", "results", { rows }, {});
   }
@@ -208,9 +215,6 @@ export class PollingTransport implements Transport {
   }
   deleteScenario(instructorCode: string, code: string) {
     return this.done(this.send("POST", "scenario", { delete: code }, { bearer: instructorCode }));
-  }
-  setRooms(instructorCode: string, on: boolean) {
-    return this.done(this.send("POST", "settings", { roomsOn: on }, { bearer: instructorCode }));
   }
 }
 

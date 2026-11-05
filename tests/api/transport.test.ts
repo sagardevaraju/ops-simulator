@@ -492,13 +492,36 @@ describe.each([
     const client = world.client();
     const settings = scenario();
     for (const call of [
-      client.status(), client.sendChat("hi"), client.commit({ method: "conwip", value: 1, prediction: [] }), client.reveal(),
-      client.adminLogin("x"), client.adminSummary(0), client.saveResults([]),
-      client.readResults("x"), client.deleteResults("x", "y"), client.saveScenario("x", settings, true), client.deleteScenario("x", "y"),
-      client.setRooms("x", true),
+      client.saveResults([]), client.readResults("x"), client.deleteResults("x", "y"), client.saveScenario("x", settings, true), client.deleteScenario("x", "y"),
     ]) {
       expect(await call).toEqual(refused("not_found"));
     }
+  });
+
+  it("status, chat and commit answer the same on both", async () => {
+    const { session, ada, adaJoined } = await start();
+    expect(value(await world.client().status())).toEqual({ roomsOn: true });
+
+    expect(value(await ada.sendChat("hello")).messageId).toBeGreaterThan(0);
+    expect(await ada.sendChat("again")).toEqual({ ok: false, code: "rate_limited", retryAfterMs: 1_000 });
+    world.advance(1_000);
+    expect(await ada.sendChat("   ")).toEqual(refused("invalid_request"));
+    expect(await ada.sendChat("x".repeat(501))).toEqual(refused("invalid_request"));
+    expect(value(await ada.sendChat("x".repeat(500))).messageId).toBeGreaterThan(0);
+    const chat = value(await ada.poll(sinceStart(adaJoined)));
+    expect(chat.changed && chat.chat.map((m) => [m.seat, m.nickname, m.text.length])).toEqual([[1, "Ada", 5], [1, "Ada", 500]]);
+
+    const prediction = [95, 1, 10];
+    const commit = { proposalSeq: 1, method: "conwip", value: 10, prediction };
+    expect(await ada.commit(commit)).toEqual(refused("not_in_this_phase"));
+    await world.setPhase(session.sessionId, "decision");
+    expect(await ada.commit(commit)).toEqual(refused("invalid_request"));
+    expect((await ada.sendAction(action(1, { kind: "propose", method: "conwip", value: 10, prediction }))).ok).toBe(true);
+    expect(await ada.commit({ ...commit, value: 11 })).toEqual(refused("invalid_request"));
+    expect(value(await ada.commit(commit))).toBeUndefined();
+    expect(await ada.commit(commit)).toEqual(refused("already_committed"));
+    const after = value(await ada.poll(sinceStart(adaJoined)));
+    expect(after.changed && after.actions.map((a) => [a.seq, a.kind, a.seat])).toEqual([[1, "propose", 1], [2, "committed", 1]]);
   });
 });
 

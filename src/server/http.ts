@@ -54,8 +54,8 @@ export class Refusal extends Error {
 
 const JSON_HEADERS = { "content-type": "application/json", "cache-control": "no-store" };
 
-export function reply(value: unknown): Response {
-  return new Response(JSON.stringify(value), { status: 200, headers: JSON_HEADERS });
+export function reply(value: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(value), { status: 200, headers: { ...JSON_HEADERS, ...headers } });
 }
 
 export function refusalResponse(refusal: Refusal): Response {

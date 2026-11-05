@@ -158,6 +158,7 @@ export function homeScreen(): Screen {
       { class: "home-routes", "aria-label": "More ways in" },
       route("Plan a shift", "#/decide", "decide", "See what a wrong capacity guess costs you."),
       route("Run a simulation", "#/simulate", "simulate", "Watch two methods side by side on the same luck."),
+      h("p", { class: "home-class" }, h("a", { href: "#/join", "data-route": "join" }, "In a class? Join with a code")),
     ),
     stageEl,
     h(

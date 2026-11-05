@@ -16,6 +16,8 @@
  *   6. Calls run one at a time, so it cannot show a race between two sends.
  *   7. A join must carry a token, which polling.ts always sends. The server also accepts none.
  *   8. adminManage answers not_found. The world's removeGroup, lockJoins and newClassCode stand in.
+ *   9. No admin chat, reveal or summary, which need the cookie. The world's reveal stands in.
+ *  10. A commit or chat message moves only the group's version, as no session version is kept.
  * Routes that later items build answer not_found here too, as they do on the server for now.
  */
 import type { Action, Scenario, Versions } from "../core/types.js";
@@ -23,17 +25,17 @@ import { centralMonth, effectiveExpiry, next3amCentral, type ExpiryFields } from
 import type { TokenStore } from "./polling.js";
 import { memoryTokenStore, withCodeToken, withoutSeat } from "./polling.js";
 import {
-  actingStation, parseSince, playIsOver, playUntil, CODE_ALPHABET, CODE_LENGTH, cleanNickname, isCodeFormat, isRoomScenario, MAX_ACTIONS_PER_GROUP,
+  actingStation, parseSince, playIsOver, playUntil, CHAT_INTERVAL_MS, CODE_ALPHABET, CODE_LENGTH, cleanChat, cleanNickname, isRoundChoice, isRoundPrediction, isCodeFormat, isRoomScenario, MAX_ACTIONS_PER_GROUP,
   MAX_GROUP_ROWS_PER_SESSION, MAX_GROUPS_PER_SESSION, newPlayerToken, normalizeCode, parseClientAction, phaseAllows,
   POLL_PAGE_ACTIONS, POLL_PAGE_CHAT, sameAction, sameVersions, scenarioIsValid, SEATS_PER_GROUP,
   stationsAfterJoin,
   type AdminManaged, type ChatMessage, type ErrorCode, type GroupDecision, type Joined, type LookupResult, type Phase, type PollUpdate,
-  type Result, type ServerErrorCode, type SessionCreated, type Since, type Transport,
+  type Result, type RoundCommit, type ServerErrorCode, type SessionCreated, type Since, type Transport,
 } from "./transport.js";
 
 const MAX_SESSIONS = 2;
 
-type FakeMember = { token: string; seat: number; nickname: string; stations: number[]; left: boolean };
+type FakeMember = { token: string; seat: number; nickname: string; stations: number[]; left: boolean; lastChatAt?: number };
 type FakeGroup = {
   id: string; code: string; number: number; sessionId: string; version: number; flagged: number;
   locked: boolean; actions: Action[]; chat: ChatMessage[]; members: FakeMember[]; committed: Set<number>;
@@ -75,6 +77,7 @@ export class LocalFakeWorld {
   readonly scenarios = new Map<string, { settings: Scenario; expiresAt: number | null }>();
   roomsOn = true;
   sessionCount = 0;
+  nextChatId = 1;
   countMonth = "";
   private readonly faults: Fault[] = [];
 
@@ -245,7 +248,7 @@ class LocalFakeClient implements Transport {
   }
 
   status(): Promise<Result<{ roomsOn: boolean }>> {
-    return this.world.call(() => refuse("not_found"));
+    return this.world.call(() => yes({ roomsOn: this.world.roomsOn }));
   }
 
   lookup(code: string): Promise<Result<LookupResult>> {
@@ -461,12 +464,61 @@ class LocalFakeClient implements Transport {
     });
   }
 
+  /** A player's chat, with the server's length and rate limits. The admin's chat needs the cookie, which the fake has not. */
+  sendChat(raw: string, groupId?: string): Promise<Result<{ messageId: number }>> {
+    return this.world.call((): Result<{ messageId: number }> => {
+      const found = this.me();
+      if (!found.ok) return found;
+      const { member, group, session } = found.value;
+      if (groupId !== undefined && groupId !== group.id) return refuse("wrong_group");
+      const now = this.world.now();
+      if (session.phase === "ended" || playIsOver(session.playStartedAt, now)) return refuse("session_ended");
+      if (!sameVersions(session.scenario.versions, this.versions)) return refuse("wrong_version");
+      const text = cleanChat(raw);
+      if (text === null) return refuse("invalid_request");
+      if (!this.world.roomsOn) return refuse("rooms_off");
+      if (member.lastChatAt !== undefined && now - member.lastChatAt < CHAT_INTERVAL_MS) return { ok: false, code: "rate_limited", retryAfterMs: CHAT_INTERVAL_MS };
+      const id = this.world.nextChatId++;
+      group.chat.push({ id, seat: member.seat, nickname: member.nickname, text, createdAt: now });
+      member.lastChatAt = now;
+      group.version++;
+      session.lastActivityAt = now;
+      return yes({ messageId: id });
+    });
+  }
+
+  /** Commits the group's newest proposal, as the server does, and logs the committed marker. */
+  commit(raw: RoundCommit): Promise<Result<void>> {
+    const input = clone(raw);
+    return this.world.call((): Result<void> => {
+      const found = this.me();
+      if (!found.ok) return found;
+      const { member, group, session } = found.value;
+      if (!sameVersions(session.scenario.versions, this.versions)) return refuse("wrong_version");
+      if (!Number.isInteger(input.proposalSeq) || input.proposalSeq < 1 || !isRoundChoice(input.method, input.value) || !isRoundPrediction(input.method, input.value, input.prediction)) {
+        return refuse("invalid_request");
+      }
+      if (session.phase === "ended" || playIsOver(session.playStartedAt, this.world.now())) return refuse("session_ended");
+      if (session.phase !== "decision") return refuse("not_in_this_phase");
+      if (!this.world.roomsOn) return refuse("rooms_off");
+      if (group.committed.has(session.attempt)) return refuse("already_committed");
+      const lastMarker = Math.max(0, ...group.actions.filter((a) => a.kind === "committed").map((a) => a.seq));
+      const proposal = group.actions.find((a) => a.seq === input.proposalSeq);
+      if (!proposal || proposal.kind !== "propose" || proposal.seq <= lastMarker) return refuse("invalid_request");
+      if (proposal.method !== input.method || proposal.value !== input.value || JSON.stringify(proposal.prediction) !== JSON.stringify(input.prediction)) return refuse("invalid_request");
+      if (group.actions.some((a) => a.kind === "propose" && a.seq > input.proposalSeq)) return refuse("sequence_conflict");
+      this.world.recordCommit(group.id, session.attempt, { method: input.method, value: input.value, prediction: input.prediction });
+      group.actions.push({ kind: "committed", attempt: session.attempt, seq: group.actions.length + 1, actionId: `committed ${String(session.attempt)}`, seat: member.seat, round: 0, hash: null, summary: null, flagged: false });
+      group.version++;
+      session.lastActivityAt = this.world.now();
+      return yes(undefined);
+    });
+  }
+
   // Routes later items build.
   private notBuilt<T>(): Promise<Result<T>> {
     return this.world.call((): Result<T> => ({ ok: false, code: "not_found" as ErrorCode }));
   }
-  sendChat() { return this.notBuilt<{ messageId: number }>(); }
-  commit() { return this.notBuilt<void>(); }
   reveal() { return this.notBuilt<never>(); }
   adminLogin() { return this.notBuilt<void>(); }
   adminSummary() { return this.notBuilt<never>(); }

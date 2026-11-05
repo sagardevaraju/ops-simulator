@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-11-05, `cloud/group-round`, group play: join, a shared call, chat and the reveal
+
+Items 24, 26, 34 and 35, for the decision round only. Hand play in rooms, the scripted demo groups, saved results and the scenario builder are not built. A class joins at `#/join`, and the instructor runs it at `#/admin`. The home page has one quiet line to the join screen, and the header is unchanged. Any member suggests a call, any member commits the newest one, and the reveal runs Plan's comparison in each browser from the published seed. Chat goes through the combined poll. No schema change, so the database stays at version 2. `npm run room:local` serves the built site and the API on a throwaway local database. New choices are listed as items 8 to 12 under "Points for Sagar" in `docs/data_model.md`, inferred and not reviewed by him. Found in passing: Plan's own phone rules lose to its base rules in `styles.css`, so on a phone its lever cards stay side by side. The round works around it inside `.room` only, since Plan's look is locked.
+
 ## 2026-11-04, `build/modes`, five ways to run the line, and taking machines down
 
 The engine has 1 card kanban, 2 card kanban and MRP, checked round by round against the Python traces and the rule table's throughput figures. Hand play at `#/play` opens on a picker of Push, CONWIP, 1 card, 2 card and MRP. Any machine can be taken down and brought back up from a single machine panel. Reviewed by an Opus playtest and a Fable UI review, and their blockers and majors are fixed. Details, commits, test lines and what is not done are in `docs/handoff_modes.md`. Every choice not on the slides is ASSUMED under Sagar's instruction of 2026-10-31, not read by him, and every trace stays `checkedBySagar: false`.

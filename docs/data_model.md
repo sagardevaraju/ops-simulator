@@ -92,10 +92,10 @@ interface Transport {
   sendAction(action: Action): Promise<Result<{ seq: number; version: number }>>
   poll(since: { groupId: string; version: number; seq: number; chatId: number }): Promise<Result<PollUpdate>>
   sendChat(text: string, groupId?: string): Promise<Result<{ messageId: number }>> // groupId for the admin
-  commit(decision: { method: string; value: number; prediction: number[] }): Promise<Result<void>>
+  commit(decision: { proposalSeq: number; method: string; value: number; prediction: number[] }): Promise<Result<void>>
   reveal(): Promise<Result<Revealed>>
   adminLogin(token: string): Promise<Result<void>>
-  adminSummary(sessionVersion: number): Promise<Result<GroupSummary[] | null>> // null when unchanged
+  adminSummary(since: { version: number; stamp: number }): Promise<Result<AdminOverview | null>> // null when unchanged
   adminManage(command: AdminCommand): Promise<Result<void>>
   saveResults(rows: SavedResult[]): Promise<Result<{ id: string }>>
   readResults(instructorCode: string): Promise<Result<SavedResult[]>>
@@ -133,3 +133,11 @@ The nightly clear is not in this interface, because only the cron calls it.
 5.  **`saved_results`** has no versions column in the design's table, though "Rollout" requires one. Added.
 6.  **Duplicate retries:** a repeated (group, action id) returns the original sequence number, so a retry after a lost reply does nothing twice (inferred).
 7.  **Leaving:** `members.left_at` marks a player who left or was removed, so their chat stays attached until "End session".
+
+**Gaps filled by the live round (items 26, 34 and 35), inferred, not reviewed by Sagar. No column or table changed, so the schema stays at version 2:**
+
+8.  **A commit names its proposal.** The body carries the proposal's sequence number and repeats its method, value and prediction. The server refuses `invalid_request` when they differ or the proposal is not this attempt's, and `sequence_conflict` when a teammate proposed something newer, so nobody commits over an idea they have not seen. The `committed` marker's payload is `{ kind, attempt, seat, round: 0 }`, so teammates see who committed.
+9.  **The round's menu and prediction** are Plan's: push at 60% to 120% of plan in steps of 5 (stored in parts per million), or 1 to 20 cards. A prediction is `[shipped percent of plan, 1 or 0 for levels off, jobs on the floor or -1]`.
+10. **The admin summary** returns `AdminOverview`: the class code, phase, attempt, joins lock, pinned versions, and for each group with a player its number, nicknames, whether it committed (never what), last activity, last sequence, version, lock and out of sync flag. Its short reply compares the session version and a stamp, the latest `groups.last_activity_at`, so a proposal or chat message that changes no summary still refreshes the ages. An unchanged call is one read after the credential.
+11. **Chat** moves the group's version and `groups.last_activity_at`, not the session version. The once a second limit is checked in the insert itself, by the poster's last message (the admin's per group), and `members.last_chat_at` is kept as well. A retried message after a lost reply posts twice, since `chat_messages` has no client message id.
+12. **`admin/login`** sets `admin_token` as `HttpOnly; Secure; SameSite=Strict; Path=/api`, for as long as the session lives. **Reveal** works with rooms off, since polls still answer, and a repeat answers the same.

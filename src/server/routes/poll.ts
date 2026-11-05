@@ -23,8 +23,8 @@ export const CHAT_SQL = `SELECT c.id, c.text, c.created_at, m.seat, m.nickname
   FROM chat_messages c LEFT JOIN members m ON m.id = c.member_id
   WHERE c.group_id = ? AND c.id > ? ORDER BY c.id LIMIT ?`;
 export const MEMBERS_SQL = "SELECT seat, nickname, stations FROM members WHERE group_id = ? AND left_at IS NULL ORDER BY seat";
-const SEEDS_SQL = "SELECT attempt_seeds FROM sessions WHERE id = ?";
-const DECISIONS_SQL = `SELECT g.number, d.method, d.value, d.prediction
+export const SEEDS_SQL = "SELECT attempt_seeds FROM sessions WHERE id = ?";
+export const DECISIONS_SQL = `SELECT g.number, d.method, d.value, d.prediction
   FROM decisions d JOIN groups g ON g.id = d.group_id
   WHERE d.session_id = ? AND d.attempt = ? ORDER BY g.number`;
 
@@ -50,7 +50,7 @@ function toChat(row: Row): ChatMessage {
   };
 }
 
-function toRevealed(attempt: number, seedRow: Row | undefined, decisions: Row[]): Revealed {
+export function toRevealed(attempt: number, seedRow: Row | undefined, decisions: Row[]): Revealed {
   const seeds = JSON.parse(String(seedRow?.["attempt_seeds"])) as Record<string, number>;
   return {
     attempt,

@@ -951,9 +951,9 @@ describe("admin only access", () => {
     expect(await refusedBy(adminRequest({}))).toBe("missing_token");
   });
 
-  it("admin routes not built yet are not reachable, for a player or anyone else", async () => {
+  it("routes not built yet are not reachable, for a player or anyone else", async () => {
     const { ada } = await newGroup();
-    for (const route of ["admin/summary", "admin/login", "reveal", "commit", "chat", "results"]) {
+    for (const route of ["results", "scenario"]) {
       expectRefused(await h.post(route, { token: ada.playerToken }), "not_found");
     }
   });
