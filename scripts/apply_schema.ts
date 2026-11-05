@@ -5,8 +5,9 @@
  *
  * There are no migrations yet, because no real database exists. So a local file is deleted and
  * built again from scratch, which also clears a file left by an older schema. A remote database
- * needs --remote, and is refused if it was built from another schema version, since adding to it
- * in place could break it. The target must be named on the command line, so it never picks up a
+ * needs --remote, and must be empty. Turso refuses to set PRAGMA user_version, so a remote database
+ * can't record which schema built it, and adding to one in place could break it. The target must be
+ * named on the command line, so it never picks up a
  * production address from the environment by accident. Imports only the client, so plain node can run it.
  */
 import { readFileSync, rmSync } from "node:fs";
@@ -36,14 +37,13 @@ if (url.startsWith("file:")) {
 }
 const client = createClient(isLocal ? { url } : { url, authToken: process.env["TURSO_TOKEN"] ?? "" });
 if (!isLocal) {
-  const found = Number((await client.execute("PRAGMA user_version")).rows[0]?.["user_version"] ?? 0);
-  const tables = Number((await client.execute("SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table'")).rows[0]?.["n"] ?? 0);
-  if (tables > 0 && found !== wanted) {
-    console.error(`Refusing ${url}: it holds schema version ${String(found)}, and this is version ${String(wanted)}. There are no migrations yet.`);
+  const tables = Number((await client.execute("SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")).rows[0]?.["n"] ?? 0);
+  if (tables > 0) {
+    console.error(`Refusing ${url}: it already holds ${String(tables)} tables, and a remote database can't record its schema version. There are no migrations yet, so start from an empty database.`);
     process.exit(1);
   }
 }
-await client.executeMultiple(sql);
+await client.executeMultiple(isLocal ? sql : sql.replace(/^PRAGMA user_version = \d+;\s*$/m, ""));
 const tables = await client.execute("SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
 console.log(`Applied schema version ${String(wanted)} to ${url}, ${String(tables.rows[0]?.["n"])} tables.`);
 client.close();
