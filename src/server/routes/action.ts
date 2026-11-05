@@ -1,7 +1,7 @@
 /** The action route: appends one action to the group's ordered log. It never runs the engine. Server only. */
 import type { Action, ActionBody } from "../../core/types.js";
 import {
-  actingStation, MAX_ACTIONS_PER_GROUP, parseClientAction, phaseAllows, playIsOver, sameAction, sameVersions,
+  actingStation, isRoundChoice, isRoundPrediction, MAX_ACTIONS_PER_GROUP, parseClientAction, phaseAllows, playIsOver, sameAction, sameVersions,
 } from "../../transport/transport.js";
 import { requirePlayer, type PlayerView } from "../auth.js";
 import { isUniqueViolation, type Db } from "../db.js";
@@ -34,6 +34,10 @@ async function checkAllowed(action: Action, player: PlayerView, deps: Deps): Pro
   if (action.kind === "rewind" && (await hasCommitted(deps.db, player))) throw new Refusal("rewind_after_commit");
   if (!phaseAllows(action.kind, player.phase)) throw new Refusal("not_in_this_phase");
   if (action.kind === "propose" && (await hasCommitted(deps.db, player))) throw new Refusal("already_committed");
+  // A proposal must be one the round's menu offers, or nobody could commit it, nor the call before it.
+  if (action.kind === "propose" && !(isRoundChoice(action.method, action.value) && isRoundPrediction(action.method, action.value, action.prediction))) {
+    throw new Refusal("invalid_request");
+  }
   if (action.seq > MAX_ACTIONS_PER_GROUP) throw new Refusal("action_limit_reached");
   if (action.seq !== player.last_seq + 1) throw new Refusal("sequence_conflict");
 }

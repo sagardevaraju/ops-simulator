@@ -595,7 +595,7 @@ describe("versions are pinned per session", () => {
 describe("phases and commits", () => {
   it("hand play stops at the decision, and a propose waits for it", async () => {
     const { session, ada } = await newGroup();
-    const propose = { kind: "propose", method: "conwip", value: 5, prediction: [0.8, 3] };
+    const propose = { kind: "propose", method: "conwip", value: 5, prediction: [80, 1, 3] };
     expectRefused(await send(ada.playerToken, endTurn(1, propose)), "not_in_this_phase");
     await setPhase(session.sessionId, "decision");
     expectRefused(await send(ada.playerToken, endTurn(1)), "not_in_this_phase");
@@ -951,9 +951,9 @@ describe("admin only access", () => {
     expect(await refusedBy(adminRequest({}))).toBe("missing_token");
   });
 
-  it("admin routes not built yet are not reachable, for a player or anyone else", async () => {
+  it("routes not built yet are not reachable, for a player or anyone else", async () => {
     const { ada } = await newGroup();
-    for (const route of ["admin/summary", "admin/login", "reveal", "commit", "chat", "results"]) {
+    for (const route of ["results", "scenario"]) {
       expectRefused(await h.post(route, { token: ada.playerToken }), "not_found");
     }
   });

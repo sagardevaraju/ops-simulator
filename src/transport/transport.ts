@@ -50,7 +50,8 @@ export type JoinRequest = {
   heldToken?: string;
 };
 
-export type ChatMessage = { id: number; seat: number | null; nickname: string; text: string; createdAt: number };
+/** mine is true for the asker's own messages, so a seat freed and taken again never claims the last holder's words. seat is null for the admin's. */
+export type ChatMessage = { id: number; seat: number | null; nickname: string; text: string; createdAt: number; mine: boolean };
 export type GroupDecision = { groupNumber: number; method: string; value: number; prediction: number[] };
 /** Only this attempt's seed. */
 export type Revealed = { attempt: number; attemptSeed: number; decisions: GroupDecision[] };
@@ -86,8 +87,41 @@ export type AdminCommand =
 /** newClassCode answers with the new code. Other commands answer with null. */
 export type AdminManaged = { classCode: string | null };
 
-/** Owned by items 26 and 32, which build these routes. */
-export type GroupSummary = { groupId: string; number: number; summary: Summary | null; hash: number | null; flagged: boolean };
+/**
+ * One row of the admin overview, items 24 and 26. Only groups with a player in them are listed. No
+ * group code is sent, so the overview can be projected. lastActivityAt is the group's last action
+ * or chat message. flagged is the out of sync flag a teammate's hash check raises.
+ */
+export type GroupSummary = {
+  groupId: string;
+  number: number;
+  members: string[];
+  committed: boolean;
+  lastActivityAt: number;
+  lastSeq: number;
+  version: number;
+  locked: boolean;
+  flagged: boolean;
+  summary: Summary | null;
+  hash: number | null;
+};
+/** What the admin view shows. stamp is the latest activity of any group, so a new chat or proposal refreshes the ages. */
+export type AdminOverview = {
+  version: number;
+  stamp: number;
+  classCode: string;
+  phase: Phase;
+  attempt: number;
+  revealedAttempt: number | null;
+  joinsLocked: boolean;
+  playUntil: number | null;
+  versions: Versions;
+  groups: GroupSummary[];
+};
+/** The admin's last overview, so an unchanged one gets a short reply. Zeros ask for a full one. */
+export type AdminSince = { version: number; stamp: number };
+/** A commit names the proposal it commits, by its sequence number, and repeats its content. */
+export type RoundCommit = { proposalSeq: number; method: string; value: number; prediction: number[] };
 export type SavedResult = { label: string; decision: unknown; prediction: unknown; outcome: unknown; versions: Versions };
 
 export interface Transport {
@@ -99,10 +133,11 @@ export interface Transport {
   sendAction(action: Action): Promise<Result<{ seq: number; version: number }>>;
   poll(since: Since): Promise<Result<PollUpdate>>;
   sendChat(text: string, groupId?: string): Promise<Result<{ messageId: number }>>;
-  commit(decision: { method: string; value: number; prediction: number[] }): Promise<Result<void>>;
+  commit(decision: RoundCommit): Promise<Result<void>>;
   reveal(): Promise<Result<Revealed>>;
   adminLogin(token: string): Promise<Result<void>>;
-  adminSummary(sessionVersion: number): Promise<Result<GroupSummary[] | null>>;
+  /** null when nothing changed since. */
+  adminSummary(since: AdminSince): Promise<Result<AdminOverview | null>>;
   adminManage(command: AdminCommand): Promise<Result<AdminManaged>>;
   saveResults(rows: SavedResult[]): Promise<Result<{ id: string }>>;
   readResults(instructorCode: string): Promise<Result<SavedResult[]>>;
@@ -229,6 +264,47 @@ export const MAX_GROUP_ROWS_PER_SESSION = 500;
 /** One poll returns at most this many actions or chat messages, and says when more wait. */
 export const POLL_PAGE_ACTIONS = 500;
 export const POLL_PAGE_CHAT = 200;
+
+/** Chat, from "Server routes": up to 500 characters, and 1 message a second for each player. */
+export const MAX_CHAT_LENGTH = 500;
+export const CHAT_INTERVAL_MS = 1_000;
+
+/** Trimmed chat text, or null when empty or too long. JavaScript counts UTF-16 units, never fewer than SQLite's characters, so the schema's own check can't fail after this one passes. */
+export function cleanChat(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
+  return text.length >= 1 && text.length <= MAX_CHAT_LENGTH ? text : null;
+}
+
+/**
+ * The live round's menu, the same two levers as Plan (GAME in src/ui/gameModel.ts, which a test
+ * holds equal): push at a pace from 60% to 120% of the plan in steps of 5, stored as a share of the
+ * plan in parts per million, or CONWIP with 1 to 20 cards.
+ */
+export const ROUND_MENU = { paceMinPct: 60, paceMaxPct: 120, paceStepPct: 5, cardsMin: 1, cardsMax: 20 } as const;
+export const PACE_PPM_PER_PCT = 10_000;
+
+export function isRoundChoice(method: unknown, value: unknown): boolean {
+  if (typeof value !== "number" || !Number.isInteger(value)) return false;
+  if (method === "conwip") return value >= ROUND_MENU.cardsMin && value <= ROUND_MENU.cardsMax;
+  if (method !== "push" || value % (ROUND_MENU.paceStepPct * PACE_PPM_PER_PCT) !== 0) return false;
+  const pct = value / PACE_PPM_PER_PCT;
+  return pct >= ROUND_MENU.paceMinPct && pct <= ROUND_MENU.paceMaxPct;
+}
+
+/**
+ * A round's prediction: shipped as a percent of the plan (0 to 200), then 1 if the floor levels off
+ * or 0 if it keeps climbing, then the jobs waiting, or -1 when the group said it keeps climbing.
+ * With cards, the floor can't be more than the cards. The same limits as Plan's guess form.
+ */
+export function isRoundPrediction(method: string, value: number, p: unknown): p is number[] {
+  if (!Array.isArray(p) || p.length !== 3 || !p.every((n) => typeof n === "number" && Number.isFinite(n))) return false;
+  const [shipped, settles, floor] = p as [number, number, number];
+  if (shipped < 0 || shipped > 200) return false;
+  if (settles === 0) return floor === -1;
+  if (settles !== 1) return false;
+  return floor >= 0 && floor <= (method === "conwip" ? value : 500);
+}
 
 export function normalizeCode(code: string): string {
   return code.trim().toUpperCase();

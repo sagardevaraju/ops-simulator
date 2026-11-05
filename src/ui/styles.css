@@ -1007,6 +1007,7 @@ fieldset.field > legend {
 }
 
 input[type="text"],
+input[type="password"],
 input[type="number"],
 input[type="search"],
 input[type="email"],
@@ -2983,6 +2984,25 @@ table.cases tr.is-failing td {
   line-height: 1.45;
 }
 
+/* One quiet line for a class, under the two route cards, never a third card. */
+.home-class {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+}
+
+.home-class a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home-class a:hover {
+  color: var(--ink);
+}
+
 .home-stage {
   grid-area: stage;
   min-height: 0;
@@ -3794,4 +3814,266 @@ table.compare tr.is-you {
 
 .grid-2 .plate > h2 {
   font-size: var(--text-lg);
+}
+
+/* ---------- Group play: the join screen, the live round and the admin view ----------
+   Both screens carry .decide, so they take Plan's ground, plates and controls. Phones come first:
+   one column, with the chat under the round, from 375px up. */
+
+.room-entry {
+  max-width: 36rem;
+}
+
+.room-entry input[type="text"],
+.room-entry input[type="password"] {
+  width: 100%;
+}
+
+.room-code-input input {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.room-switch {
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--border);
+}
+
+/* A plate or notice with its own display rule still hides when told to. */
+.room [hidden],
+.admin [hidden] {
+  display: none;
+}
+
+.room-head {
+  display: grid;
+  gap: var(--s-1);
+  margin-bottom: var(--s-4);
+}
+
+.room > .room-host > .notice {
+  margin-bottom: var(--s-4);
+}
+
+.room-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  gap: var(--s-6);
+  align-items: start;
+}
+
+.room-col,
+.room-main,
+.room-table-host {
+  min-width: 0;
+}
+
+.room-aside {
+  position: sticky;
+  top: var(--s-4);
+  min-width: 0;
+}
+
+.room-group-head {
+  align-items: center;
+}
+
+.room-group-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-lg);
+}
+
+.room-code {
+  font-family: var(--font-display);
+  letter-spacing: 0.08em;
+}
+
+.room-members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.room-members .chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.room-proposal {
+  font-size: var(--text-lg);
+}
+
+.room-why {
+  padding: var(--s-3) var(--s-4);
+  border-left: 3px solid var(--border-strong);
+  background: var(--raised);
+  border-radius: var(--r-1);
+}
+
+.room-goal {
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--border);
+}
+
+.room .field[hidden] {
+  display: none;
+}
+
+/* The chat: messages in a box that scrolls on its own, the box under them */
+.chat-notice {
+  color: var(--muted);
+}
+
+.chat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-2);
+  max-height: 22rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-list:empty {
+  display: none;
+}
+
+.chat-msg {
+  display: grid;
+  gap: 2px;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-2);
+  background: var(--raised);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chat-msg.is-instructor {
+  border-left: 3px solid var(--signal);
+}
+
+.chat-who {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.chat-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-2);
+}
+
+.chat-form[hidden] {
+  display: none;
+}
+
+.chat-form input {
+  width: 100%;
+  min-width: 0;
+}
+
+/* The admin view */
+.admin-code {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(2.5rem, 6vw + 1rem, 4.5rem);
+  line-height: 1;
+  letter-spacing: 0.12em;
+  overflow-wrap: anywhere;
+}
+
+.admin-join {
+  overflow-wrap: anywhere;
+}
+
+.admin-controls {
+  flex-wrap: wrap;
+}
+
+.admin-table td,
+.admin-table th {
+  vertical-align: middle;
+}
+
+.admin-row-actions {
+  white-space: nowrap;
+}
+
+.admin-row-actions .btn + .btn {
+  margin-left: var(--s-2);
+}
+
+.admin-yes {
+  color: var(--run);
+  font-weight: 600;
+}
+
+.admin-link input {
+  width: 100%;
+  margin-top: var(--s-2);
+  font-size: var(--text-sm);
+}
+
+/* Projector mode: big type, and nothing private on the wall: no chat, no admin link, no controls but the reveal */
+.admin.is-projector .admin-private {
+  display: none;
+}
+
+.admin.is-projector {
+  font-size: 1.25rem;
+}
+
+.admin.is-projector .admin-code {
+  font-size: clamp(4rem, 9vw + 1rem, 8rem);
+}
+
+.admin.is-projector .admin-table {
+  font-size: var(--text-xl);
+}
+
+@media (max-width: 1000px) {
+  .room-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .room-aside {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Plan's own phone rules sit above its base rules and lose to them, so the room restates them here. */
+  .room .lever-cards,
+  .room .result-line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .room .result-guess {
+    grid-column: 1;
+  }
+
+  .room-entry .seg {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-row-actions {
+    white-space: normal;
+  }
+
+  .admin-row-actions .btn + .btn {
+    margin-left: 0;
+    margin-top: var(--s-2);
+  }
 }

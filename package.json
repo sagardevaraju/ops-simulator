@@ -19,6 +19,7 @@
     "lint": "eslint . && depcruise src api",
     "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.web.json && tsc -p tsconfig.server.json && tsc -p tsconfig.tests.json && tsc -p tsconfig.spike.json",
     "db:apply": "node --experimental-strip-types --no-warnings scripts/apply_schema.ts",
+    "room:local": "node --experimental-strip-types --no-warnings scripts/local_server.ts",
     "build:functions": "tsc -p tsconfig.functions.json"
   },
   "devDependencies": {

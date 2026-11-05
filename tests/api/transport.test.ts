@@ -242,7 +242,7 @@ describe.each([
 
   it("checks the phase and the commit", async () => {
     const { session, ada, adaJoined } = await start();
-    const propose = { kind: "propose", method: "conwip", value: 4, prediction: [1] };
+    const propose = { kind: "propose", method: "conwip", value: 4, prediction: [90, 0, -1] };
     expect(await ada.sendAction(action(1, propose))).toEqual(refused("not_in_this_phase"));
     await world.setPhase(session.sessionId, "decision");
     expect(await ada.sendAction(action(1))).toEqual(refused("not_in_this_phase"));
@@ -492,13 +492,44 @@ describe.each([
     const client = world.client();
     const settings = scenario();
     for (const call of [
-      client.status(), client.sendChat("hi"), client.commit({ method: "conwip", value: 1, prediction: [] }), client.reveal(),
-      client.adminLogin("x"), client.adminSummary(0), client.saveResults([]),
-      client.readResults("x"), client.deleteResults("x", "y"), client.saveScenario("x", settings, true), client.deleteScenario("x", "y"),
-      client.setRooms("x", true),
+      client.saveResults([]), client.readResults("x"), client.deleteResults("x", "y"), client.saveScenario("x", settings, true), client.deleteScenario("x", "y"),
     ]) {
       expect(await call).toEqual(refused("not_found"));
     }
+  });
+
+  it("after leaving, the class code starts a new group, even once the seat was reloaded by its group code", async () => {
+    const { session, ada, adaJoined } = await start();
+    expect(value(await ada.join(adaJoined.groupCode, "Ada")).seat).toBe(1);
+    value(await ada.leave());
+    const again = value(await ada.join(session.classCode, "Ada"));
+    expect(again.groupId).not.toBe(adaJoined.groupId);
+  });
+
+  it("status, chat and commit answer the same on both", async () => {
+    const { session, ada, adaJoined } = await start();
+    expect(value(await world.client().status())).toEqual({ roomsOn: true });
+
+    expect(value(await ada.sendChat("hello")).messageId).toBeGreaterThan(0);
+    expect(await ada.sendChat("again")).toEqual({ ok: false, code: "rate_limited", retryAfterMs: 1_000 });
+    world.advance(1_000);
+    expect(await ada.sendChat("   ")).toEqual(refused("invalid_request"));
+    expect(await ada.sendChat("x".repeat(501))).toEqual(refused("invalid_request"));
+    expect(value(await ada.sendChat("x".repeat(500))).messageId).toBeGreaterThan(0);
+    const chat = value(await ada.poll(sinceStart(adaJoined)));
+    expect(chat.changed && chat.chat.map((m) => [m.seat, m.nickname, m.text.length])).toEqual([[1, "Ada", 5], [1, "Ada", 500]]);
+
+    const prediction = [95, 1, 10];
+    const commit = { proposalSeq: 1, method: "conwip", value: 10, prediction };
+    expect(await ada.commit(commit)).toEqual(refused("not_in_this_phase"));
+    await world.setPhase(session.sessionId, "decision");
+    expect(await ada.commit(commit)).toEqual(refused("invalid_request"));
+    expect((await ada.sendAction(action(1, { kind: "propose", method: "conwip", value: 10, prediction }))).ok).toBe(true);
+    expect(await ada.commit({ ...commit, value: 11 })).toEqual(refused("invalid_request"));
+    expect(value(await ada.commit(commit))).toBeUndefined();
+    expect(await ada.commit(commit)).toEqual(refused("already_committed"));
+    const after = value(await ada.poll(sinceStart(adaJoined)));
+    expect(after.changed && after.actions.map((a) => [a.seq, a.kind, a.seat])).toEqual([[1, "propose", 1], [2, "committed", 1]]);
   });
 });
 
@@ -684,7 +715,7 @@ describe("the poll loop", () => {
 
   it("asks only for what is new", async () => {
     const action1 = { seq: 4 } as Action;
-    const chat1 = { id: 8, seat: 1, nickname: "A", text: "x", createdAt: 0 };
+    const chat1 = { id: 8, seat: 1, nickname: "A", text: "x", createdAt: 0, mine: false };
     const answers: Result<PollUpdate>[] = [
       { ok: true, value: { changed: true, version: 6, more: false, actions: [action1], chat: [chat1], phase: "guided", attempt: 1, members: [], revealed: null } },
       unchanged,

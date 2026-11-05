@@ -10,7 +10,13 @@ import { join } from "../src/server/routes/join.js";
 import { sendAction } from "../src/server/routes/action.js";
 import { poll } from "../src/server/routes/poll.js";
 import { leave } from "../src/server/routes/leave.js";
-import { adminManage } from "../src/server/routes/admin.js";
+import { adminManage, adminSummary } from "../src/server/routes/admin.js";
+import { adminLogin } from "../src/server/routes/adminLogin.js";
+import { chat } from "../src/server/routes/chat.js";
+import { commit } from "../src/server/routes/commit.js";
+import { reveal } from "../src/server/routes/reveal.js";
+import { settings } from "../src/server/routes/settings.js";
+import { status } from "../src/server/routes/status.js";
 
 type Handler = (request: Request, deps: Deps) => Promise<Response>;
 
@@ -22,6 +28,13 @@ const routes: Record<string, { method: "GET" | "POST"; handler: Handler }> = {
   poll: { method: "GET", handler: poll },
   leave: { method: "POST", handler: leave },
   "admin/manage": { method: "POST", handler: adminManage },
+  "admin/summary": { method: "POST", handler: adminSummary },
+  "admin/login": { method: "POST", handler: adminLogin },
+  commit: { method: "POST", handler: commit },
+  reveal: { method: "POST", handler: reveal },
+  chat: { method: "POST", handler: chat },
+  status: { method: "POST", handler: status },
+  settings: { method: "POST", handler: settings },
 };
 
 function routeName(url: URL): string {

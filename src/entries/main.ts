@@ -5,10 +5,12 @@
 import "uplot/dist/uPlot.min.css";
 import "../ui/styles.css";
 import { h, svg } from "../ui/dom";
+import { adminViewScreen } from "../ui/adminView";
 import { experimentsScreen } from "../ui/experiments";
 import { decisionGameScreen } from "../ui/decisionGame";
 import { handPlayScreen } from "../ui/handPlay";
 import { homeScreen } from "../ui/home";
+import { liveRoundScreen } from "../ui/liveRound";
 import type { Screen } from "../ui/screen";
 import { simulateScreen } from "../ui/simulate";
 import { testTabScreen } from "../ui/testTab";
@@ -38,6 +40,9 @@ const NAV: { id: Screen["nav"]; href: string; label: string; icon: string }[] = 
 const navIcon = (d: string) => svg("svg", { class: "switch-icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d }));
 const navLinks = NAV.map((item) => h("a", { href: item.href, "data-nav": item.id ?? "" }, navIcon(item.icon), h("span", {}, item.label)));
 const main = h("main", { id: "main", class: "shell" });
+// The solo screens' promise. Group play sends things, so its screens say so here instead.
+const SOLO_FOOTNOTE = "Everything runs in your browser. Nothing is saved or sent anywhere.";
+const footnote = h("span", {}, SOLO_FOOTNOTE);
 
 function shell(): void {
   const app = document.querySelector("#app");
@@ -66,7 +71,7 @@ function shell(): void {
         h(
           "div",
           { class: "app-footer-inner" },
-          h("span", {}, "Everything runs in your browser. Nothing is saved or sent anywhere."),
+          footnote,
         ),
       ),
     ),
@@ -107,6 +112,11 @@ function screenFor(hash: string): Screen {
   if (parts[0] === "play" && parts.length === 1) return handPlayScreen();
   if (parts[0] === "decide" && parts.length === 1) return decisionGameScreen();
   if (parts[0] === "_checks" && parts.length === 1) return testTabScreen();
+  // Group play. Neither is in the header's switch, and the home page links to the join screen only.
+  if (parts[0] === "join" && parts.length === 1) return liveRoundScreen();
+  if (parts[0] === "admin" && parts.length === 1) return adminViewScreen();
+  // The session route's admin link, #admin=<token>. The screen swaps the token for a cookie and clears it from the address.
+  if (parts.length === 1 && parts[0]?.startsWith("admin=")) return adminViewScreen(parts[0].slice("admin=".length));
   return notFound();
 }
 
@@ -122,6 +132,7 @@ function route(): void {
   }
   current = next;
   main.replaceChildren(next.root);
+  footnote.textContent = next.footnote ?? SOLO_FOOTNOTE;
   document.title = next.nav === "home" ? SITE : `${next.title} | ${SITE}`;
   for (const link of navLinks) {
     if (link.dataset.nav === next.nav) link.setAttribute("aria-current", "page");
