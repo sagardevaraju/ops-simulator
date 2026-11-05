@@ -6,7 +6,7 @@
  */
 import type { Action, ActionBody } from "../../core/types.js";
 import { parseSince, POLL_PAGE_ACTIONS, POLL_PAGE_CHAT, type ChatMessage, type GroupDecision, type Phase, type PollUpdate, type Revealed, type Since } from "../../transport/transport.js";
-import { adminCookie, bearerToken, findAdmin, requirePlayer } from "../auth.js";
+import { adminCookie, bearerToken, findAdmin, playerIn, requirePlayer } from "../auth.js";
 import { isExpired, type Db, type Row, type Stmt } from "../db.js";
 import { Refusal, reply, type Deps } from "../http.js";
 
@@ -122,8 +122,9 @@ export async function poll(request: Request, deps: Deps): Promise<Response> {
   const since = readSince(new URL(request.url));
   const now = deps.now();
   const cookie = adminCookie(request);
-  let viewed: Viewed | null = null;
-  if (cookie) {
+  // A live seat in this group wins, and a stale one falls back to the cookie, so neither locks out the other.
+  let viewed: Viewed | null = cookie ? await playerIn(request, deps, since.groupId) : null;
+  if (cookie && !viewed) {
     const admin = await findAdmin(deps.db, cookie, since.groupId);
     const usable = admin && !isExpired(admin, now) && admin.group_id !== null;
     if (usable) viewed = { ...admin, version: Number(admin.version), last_seq: Number(admin.last_seq), member_id: null };

@@ -629,7 +629,12 @@ describe("polling.ts, what only it can do", () => {
       },
     });
     await t.poll({ groupId: "g", version: 1, seq: 2, chatId: 3 });
-    expect(seen).toEqual([{ url: "/api/poll?groupId=g&version=1&seq=2&chatId=3", auth: "Bearer secret_token" }]);
+    // The admin's own poll leaves the seat's token behind, so the cookie speaks for it.
+    await t.poll({ groupId: "g", version: 1, seq: 2, chatId: 3 }, true);
+    expect(seen).toEqual([
+      { url: "/api/poll?groupId=g&version=1&seq=2&chatId=3", auth: "Bearer secret_token" },
+      { url: "/api/poll?groupId=g&version=1&seq=2&chatId=3", auth: null },
+    ]);
   });
 });
 
