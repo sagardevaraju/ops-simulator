@@ -354,4 +354,9 @@ describe("vercel.json", () => {
     expect(keys).toContain("Content-Security-Policy");
     expect(keys).toContain("X-Content-Type-Options");
   });
+
+  it("caches the built assets for a year, since each build renames them, and not the page", () => {
+    const cache = config.headers.filter((x) => x.headers.some((y) => y.key === "Cache-Control"));
+    expect(cache).toEqual([{ source: "/assets/(.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] }]);
+  });
 });
