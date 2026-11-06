@@ -63,8 +63,11 @@ export const DEFAULT_SHARED: Shared = { ordersPpm: 600_000, breakdownPpm: 20_000
  * The home page's two boards, docs/design_home.md section 5: orders at 0.85 a round, faster than the
  * line can finish with these breakdowns, so push keeps filling its floor while CONWIP holds at its 12
  * cards. Both start warmed up, loop back at the loop round, and a still page shows the still round.
+ * Breakdowns come often enough to watch: each machine about once every 25 rounds for 3 rounds, so the
+ * line has one about every 11 rounds on the class's luck. Shorter breakdowns keep pull shipping about
+ * as much as push, within 5% over the loop, as the page says.
  */
-export const HERO_SHARED: Shared = { ordersPpm: 850_000, breakdownPpm: 20_000, breakdownRounds: 5 };
+export const HERO_SHARED: Shared = { ordersPpm: 850_000, breakdownPpm: 40_000, breakdownRounds: 3 };
 export const HERO = { warmRounds: 120, stillRound: 240, loopRound: 360, tickMs: 850 } as const;
 
 /** One of the home page's lines, on the class's luck, played to a round. */
