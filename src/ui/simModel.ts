@@ -31,15 +31,27 @@ export const SIM = {
   ordersStepPpm: 50_000,
   breakdownRoundsMin: 1,
   breakdownRoundsMax: 20,
+  /** A custom breakdown chance, as once every so many rounds a machine, in whole rounds. */
+  breakdownEveryMin: 2,
+  breakdownEveryMax: 1_000,
 } as const;
 
 /** Chances a machine breaks down at a round's start, per machine, in plain words. */
 export const BREAKDOWN_OPTIONS = [
   { id: "never", ppm: 0, label: "Never", words: "never" },
   { id: "rarely", ppm: 5_000, label: "Rarely", words: "about once every 200 rounds" },
-  { id: "sometimes", ppm: 20_000, label: "Sometimes", words: "about once every 50 rounds" },
   { id: "often", ppm: 50_000, label: "Often", words: "about once every 20 rounds" },
 ] as const;
+
+/** A custom chance from once every so many rounds, as the engine's parts per million. */
+export function breakdownPpmEvery(rounds: number): number {
+  return Math.round(PPM / rounds);
+}
+
+/** The rounds between breakdowns that a chance works out to, the custom box's number. */
+export function breakdownEvery(ppm: number): number {
+  return Math.round(PPM / ppm);
+}
 
 export type Shared = { ordersPpm: number; breakdownPpm: number; breakdownRounds: number };
 export type LineChoice = { method: string; params: Params };
