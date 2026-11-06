@@ -380,6 +380,23 @@ describe("the home page's two lines", () => {
     expect(Math.abs(push.state.shipped - capped.state.shipped) / capped.state.shipped).toBeLessThan(0.1);
   });
 
+  it("break down often enough to watch: somewhere on the line about once every 10 rounds", () => {
+    const line = heroLine("push", HERO.warmRounds);
+    const was = [false, false, false];
+    let starts = 0;
+    while (line.rounds < HERO.loopRound) {
+      line.step();
+      [1, 2, 3].forEach((k, i) => {
+        const down = line.wasDown(k);
+        if (down && !was[i]) starts++;
+        was[i] = down;
+      });
+    }
+    const every = (HERO.loopRound - HERO.warmRounds) / starts;
+    expect(every).toBeGreaterThan(8);
+    expect(every).toBeLessThan(14);
+  });
+
   it("play the same rounds every time, so the loop and the still frame are the engine's own", () => {
     const a = heroLine("push", HERO.stillRound);
     const b = new SimLine(defaultChoice("push"), HERO_SHARED, SIM.seed);
