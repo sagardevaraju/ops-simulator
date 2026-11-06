@@ -251,6 +251,20 @@
 
 /* ---------- Bottom dock ---------- */
 
+/* The site footer sits under the game, so the copyright rides in its own quiet corner. */
+.game-copyright {
+  position: absolute;
+  left: 24px;
+  bottom: 14px;
+  z-index: 2;
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--plate-muted);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
 .hud-bottom {
   grid-row: 3;
   align-self: end;
@@ -1319,6 +1333,11 @@
 .game.is-group .hud-top,
 .game.is-group .hud-bottom {
   padding-right: calc(var(--side) + 24px);
+}
+
+/* Group play's dock reaches the corner, so the copyright moves into the side panel. */
+.game.is-group .game-copyright {
+  display: none;
 }
 
 .game.is-group .toast {
