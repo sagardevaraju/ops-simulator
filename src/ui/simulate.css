@@ -1054,3 +1054,11 @@
     transform: translateX(24px);
   }
 }
+
+/* The dock fills the bottom left, so the copyright sits in the thin strip under the right side. */
+.sim .game-copyright {
+  left: auto;
+  right: 24px;
+  bottom: 5px;
+  font-size: 11px;
+}

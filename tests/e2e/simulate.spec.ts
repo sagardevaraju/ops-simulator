@@ -30,6 +30,27 @@ async function centreX(page: Page, selector: string): Promise<number> {
 }
 
 /** Runs at the fastest speed until the counter reaches at least the given round, then pauses. */
+/** The copyright line shows, inside the window, and clear of the dock, the boards and both side panels. */
+async function expectCopyrightClear(page: Page): Promise<void> {
+  const problems = await page.evaluate(() => {
+    const line = document.querySelector<HTMLElement>(".sim .game-copyright");
+    if (!line || line.getClientRects().length === 0) return ["no copyright line"];
+    const r = line.getBoundingClientRect();
+    const found: string[] = [];
+    if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) found.push("copyright runs off the screen");
+    for (const e of document.querySelectorAll<HTMLElement>(".sim-dock, .sim-board, .sim-rail, .sim-drawer, .sim-say")) {
+      const b = e.getBoundingClientRect();
+      // One line's board is the whole window's backdrop, as on Play. Compare's two boards are panels.
+      if (b.width === 0 || b.right <= 0 || b.left >= innerWidth || (b.width >= innerWidth - 2 && b.height >= innerHeight - 2)) continue;
+      const x = Math.min(r.right, b.right) - Math.max(r.left, b.left);
+      const y = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
+      if (x > 1 && y > 1) found.push(`copyright overlaps ${e.className}`);
+    }
+    return found;
+  });
+  expect(problems, "copyright").toEqual([]);
+}
+
 async function runTo(page: Page, target: number): Promise<void> {
   await page.getByRole("radio", { name: "Fastest" }).check({ force: true });
   await page.locator('[data-run="play"]').click();
@@ -220,6 +241,7 @@ for (const [width, height] of [
     await expect.poll(async () => Math.abs((await centreX(page, ".sim-round")) - width / 2)).toBeLessThan(2);
     await expectOneScreen(page);
     await expectNoOverlap(page);
+    await expectCopyrightClear(page);
     await shoot(page, `simulate-running-closed-${width}-dark`, info);
     // Compare, collapsed first: the two boards run the full width, so the round and the dock centre on the window.
     await openSettings(page);
@@ -233,6 +255,7 @@ for (const [width, height] of [
     expect(Math.abs((await centreX(page, ".sim-round")) - width / 2)).toBeLessThan(2);
     await expectOneScreen(page);
     await expectNoOverlap(page);
+    await expectCopyrightClear(page);
     await shoot(page, `simulate-compare-closed-${width}-dark`, info);
     // With Summary open the boards narrow to the space left of it, and the panel shows A and B side by side.
     await summaryHandle(page).click();
@@ -244,6 +267,7 @@ for (const [width, height] of [
     await expect(page.locator('[data-number="shipped"] .chip')).toHaveText(["Line A", "Line B"]);
     await expectOneScreen(page);
     await expectNoOverlap(page);
+    await expectCopyrightClear(page);
     expect(pageErrors(page)).toEqual([]);
   });
 }
