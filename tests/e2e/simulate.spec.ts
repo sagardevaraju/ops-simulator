@@ -283,6 +283,38 @@ test("orders at or above what the line can finish are flagged", async ({ page })
   await expect(page.locator("#sim-length")).toBeDisabled();
 });
 
+test("breakdowns take Never, Rarely, Often or a custom number of rounds, and the default is a custom 50", async ({ page }) => {
+  await open(page, "#/simulate", 1280, "dark");
+  const group = page.getByRole("radiogroup", { name: "How often a machine breaks down" });
+  await expect(group.getByRole("radio")).toHaveCount(4);
+  await expect(group.getByRole("radio", { name: /^Sometimes/ })).toHaveCount(0);
+  const custom = group.getByRole("radio", { name: /^Custom/ });
+  const every = page.getByRole("spinbutton", { name: "Once every" });
+  const hint = page.getByText(/^Each machine breaks down/);
+  await expect(custom).toBeChecked();
+  await expect(every).toHaveValue("50");
+  await expect(hint).toHaveText("Each machine breaks down about once every 50 rounds.");
+  await expect(page.getByText("The line can finish about 0.73 jobs a round with these breakdowns.")).toBeVisible();
+  // A new number applies as it is typed.
+  await every.fill("100");
+  await expect(hint).toHaveText("Each machine breaks down about once every 100 rounds.");
+  await expect(page.getByText("The line can finish about 0.73 jobs a round with these breakdowns.")).toBeHidden();
+  // A number out of range snaps to the nearest one allowed when the box loses focus.
+  await every.fill("1");
+  await every.blur();
+  await expect(every).toHaveValue("2");
+  await expect(hint).toHaveText("Each machine breaks down about once every 2 rounds.");
+  // A named choice hides the box, and Custom brings back the same number.
+  await group.getByRole("radio", { name: /^Often/ }).check({ force: true });
+  await expect(every).toBeHidden();
+  await expect(hint).toHaveText("Each machine breaks down about once every 20 rounds.");
+  await custom.check({ force: true });
+  await expect(every).toHaveValue("2");
+  await expectNoOverlap(page);
+  await expectNoOverflow(page);
+  expect(pageErrors(page)).toEqual([]);
+});
+
 test("Play runs the line by itself, Pause stops it, One round adds one, and Reset starts over", async ({ page }, info) => {
   await open(page, "#/simulate", 1440, "dark");
   await expect(page.locator('[data-run="play"]')).toContainText("Play");

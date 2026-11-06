@@ -25,6 +25,8 @@ import { setupOf, viewOf } from "./simBoard";
 import { COPYRIGHT } from "./copyright";
 import {
   BREAKDOWN_OPTIONS,
+  breakdownEvery,
+  breakdownPpmEvery,
   cellLook,
   cellNames,
   choiceSummary,
@@ -351,6 +353,9 @@ export function simulateScreen(): Screen {
   const firstId = methods[0]!.id;
   const otherId = methods.find((m) => m.id !== firstId)?.id ?? firstId;
   const draft: Draft = { view: "one", lines: [defaultChoice(firstId), defaultChoice(otherId)], shared: { ...DEFAULT_SHARED } };
+  /** The breakdown choice is Custom when the starting chance is none of the named ones, as the default is. */
+  let breaksCustom = !BREAKDOWN_OPTIONS.some((o) => o.ppm === draft.shared.breakdownPpm);
+  let customEvery = draft.shared.breakdownPpm > 0 ? breakdownEvery(draft.shared.breakdownPpm) : 50;
   let applied: Draft = clone(draft);
   let seed: number = SIM.seed;
   let lines: SimLine[] = [];
@@ -602,23 +607,68 @@ export function simulateScreen(): Screen {
         sharedChanged();
       },
     });
+    // Custom keeps its own number, so switching to Never and back brings the same one back.
+    const breaksChoice = () => (breaksCustom ? "custom" : (BREAKDOWN_OPTIONS.find((o) => o.ppm === draft.shared.breakdownPpm)?.id ?? "custom"));
+    const setBreaks = (ppm: number) => {
+      draft.shared = { ...draft.shared, breakdownPpm: ppm };
+      sharedChanged();
+      lengthBox.replaceChildren(lengthLever());
+      breaksHint.textContent = breaksWords();
+      everyRow.hidden = !breaksCustom;
+    };
     const breakdownSeg = h(
       "div",
       { class: "seg", role: "radiogroup", "aria-labelledby": "sim-breaks-label" },
-      BREAKDOWN_OPTIONS.map((o) => {
-        const input = h("input", { type: "radio", name: "sim-breaks", value: o.id, checked: s.breakdownPpm === o.ppm, "aria-label": o.ppm > 0 ? `${o.label}, ${o.words}` : o.label });
-        input.addEventListener("change", () => {
-          draft.shared = { ...draft.shared, breakdownPpm: o.ppm };
-          sharedChanged();
-          lengthBox.replaceChildren(lengthLever());
-          breaksHint.textContent = breaksWords();
-        });
-        return h("label", {}, input, o.label);
-      }),
+      [
+        ...BREAKDOWN_OPTIONS.map((o) => {
+          const input = h("input", { type: "radio", name: "sim-breaks", value: o.id, checked: breaksChoice() === o.id, "aria-label": o.ppm > 0 ? `${o.label}, ${o.words}` : o.label });
+          input.addEventListener("change", () => {
+            breaksCustom = false;
+            setBreaks(o.ppm);
+          });
+          return h("label", {}, input, o.label);
+        }),
+        (() => {
+          const input = h("input", { type: "radio", name: "sim-breaks", value: "custom", checked: breaksChoice() === "custom", "aria-label": "Custom, pick how many rounds between breakdowns" });
+          input.addEventListener("change", () => {
+            breaksCustom = true;
+            setBreaks(breakdownPpmEvery(customEvery));
+            everyInput.focus();
+          });
+          return h("label", {}, input, "Custom");
+        })(),
+      ],
     );
+    const clampEvery = (n: number) => Math.min(SIM.breakdownEveryMax, Math.max(SIM.breakdownEveryMin, Math.round(n)));
+    const everyInput = h("input", { type: "number", id: "sim-every", min: SIM.breakdownEveryMin, max: SIM.breakdownEveryMax, step: 1, value: customEvery, inputmode: "numeric", "aria-describedby": "sim-every-range" });
+    everyInput.addEventListener("input", () => {
+      const n = Number(everyInput.value);
+      if (everyInput.value === "" || !Number.isInteger(n) || n < SIM.breakdownEveryMin || n > SIM.breakdownEveryMax || n === customEvery) return;
+      customEvery = n;
+      setBreaks(breakdownPpmEvery(n));
+    });
+    everyInput.addEventListener("change", () => {
+      const n = Number(everyInput.value);
+      const fixed = everyInput.value === "" || !Number.isFinite(n) ? customEvery : clampEvery(n);
+      if (fixed !== customEvery) {
+        customEvery = fixed;
+        setBreaks(breakdownPpmEvery(fixed));
+      }
+      everyInput.value = String(fixed);
+    });
+    const everyRow = h(
+      "div",
+      { class: "sim-every", "data-breaks-custom": "" },
+      h("label", { for: "sim-every" }, "Once every"),
+      everyInput,
+      h("span", { "aria-hidden": "true" }, "rounds"),
+      h("span", { class: "small muted", id: "sim-every-range" }, `${SIM.breakdownEveryMin} to ${SIM.breakdownEveryMax.toLocaleString("en-US")}`),
+    );
+    everyRow.hidden = !breaksCustom;
     const breaksWords = () => {
+      if (draft.shared.breakdownPpm === 0) return "No machine breaks down by itself. You can still take one down.";
       const o = BREAKDOWN_OPTIONS.find((x) => x.ppm === draft.shared.breakdownPpm);
-      return o && o.ppm > 0 ? `Each machine breaks down ${o.words}.` : "No machine breaks down by itself. You can still take one down.";
+      return `Each machine breaks down ${!breaksCustom && o ? o.words : `about once every ${breakdownEvery(draft.shared.breakdownPpm)} rounds`}.`;
     };
     const breaksHint = h("p", { class: "hint small muted" }, breaksWords());
     const lengthLever = () =>
@@ -655,7 +705,7 @@ export function simulateScreen(): Screen {
         orders,
         capacityNote,
         capacityFlag,
-        h("div", { class: "field" }, h("span", { class: "field-label", id: "sim-breaks-label" }, "How often a machine breaks down"), breakdownSeg, breaksHint),
+        h("div", { class: "field" }, h("span", { class: "field-label", id: "sim-breaks-label" }, "How often a machine breaks down"), breakdownSeg, everyRow, breaksHint),
         lengthBox,
         sharedNote,
       ),
