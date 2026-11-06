@@ -22,6 +22,7 @@ import { liveChart, type LiveHandle, type LiveSeries } from "./charts";
 import { h, svg } from "./dom";
 import type { Screen } from "./screen";
 import { setupOf, viewOf } from "./simBoard";
+import { COPYRIGHT } from "./copyright";
 import {
   BREAKDOWN_OPTIONS,
   cellLook,
@@ -1179,6 +1180,7 @@ export function simulateScreen(): Screen {
     drawer,
     machinePanel,
     actions,
+    h("p", { class: "game-copyright" }, COPYRIGHT),
   );
   layoutSide();
 
