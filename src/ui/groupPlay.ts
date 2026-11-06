@@ -21,6 +21,7 @@ import { createSharedLog } from "./groupLog";
 import { groupGameBoard, type GameBoard } from "./handPlay";
 import { ROOM_FOOTNOTE, roomError } from "./rooms";
 import type { Screen } from "./screen";
+import { COPYRIGHT } from "./copyright";
 
 export type GroupPlayOptions = {
   transport: Pick<Transport, "sendAction">;
@@ -95,6 +96,7 @@ export function groupPlayScreen(options: GroupPlayOptions): GroupPlay {
     h("section", { class: "group-news-card", "aria-labelledby": "group-news-h" }, h("h2", { id: "group-news-h", class: "hud-eyebrow" }, "Latest moves"), news),
     options.chat,
     h("p", { class: "group-footnote" }, ROOM_FOOTNOTE),
+    h("p", { class: "group-footnote" }, COPYRIGHT),
   );
 
   function say(text: string): void {

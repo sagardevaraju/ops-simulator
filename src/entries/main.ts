@@ -14,6 +14,7 @@ import { liveRoundScreen } from "../ui/liveRound";
 import type { Screen } from "../ui/screen";
 import { simulateScreen } from "../ui/simulate";
 import { testTabScreen } from "../ui/testTab";
+import { COPYRIGHT } from "../ui/copyright";
 
 // The site's name, by Sagar's decision of 2026-11-04. The meta description in index.html keeps the full project name.
 const SITE = "Hold the Line";
@@ -43,7 +44,6 @@ const main = h("main", { id: "main", class: "shell" });
 // The solo screens' promise. Group play sends things, so its screens say so here instead.
 const SOLO_FOOTNOTE = "Everything runs in your browser. Nothing is saved or sent anywhere.";
 const footnote = h("span", {}, SOLO_FOOTNOTE);
-const COPYRIGHT = "© 2026 Sagar Devaraju. All rights reserved.";
 
 function shell(): void {
   const app = document.querySelector("#app");

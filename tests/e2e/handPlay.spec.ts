@@ -47,7 +47,7 @@ async function playRounds(page: Page, rounds: number): Promise<void> {
 /** No HUD plate, coach or floor word may cover another, and none may run off the screen. */
 async function expectCleanLayout(page: Page): Promise<void> {
   const problems = await page.evaluate(() => {
-    const els = [...document.querySelectorAll<HTMLElement>(".hud-top .plate-hud, .dock, .coach, .floor-word, .floor-num, .toast.is-on")].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).opacity !== "0");
+    const els = [...document.querySelectorAll<HTMLElement>(".hud-top .plate-hud, .dock, .coach, .floor-word, .floor-num, .toast.is-on, .game-copyright")].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).opacity !== "0");
     const found: string[] = [];
     const name = (e: Element) => `${e.className} "${(e.textContent ?? "").trim().slice(0, 24)}"`;
     for (const e of els) {

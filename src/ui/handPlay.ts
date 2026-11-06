@@ -21,6 +21,7 @@ import { Stage, targetKey, webglAvailable, type BoardView, type Target } from ".
 import { h, svg } from "./dom";
 import { handPlayFlatScreen } from "./handPlayFlat";
 import type { Screen } from "./screen";
+import { COPYRIGHT } from "./copyright";
 
 /** The mode in the address, so a link can open the picker on one way to run the line. */
 function modeFromAddress(): ModeId {
@@ -312,6 +313,7 @@ function gameScreen(link?: GroupLink): GameBoard {
     ),
     controls,
     machinePanel,
+    h("p", { class: "game-copyright" }, COPYRIGHT),
     toast,
     intro,
     pause,
