@@ -984,13 +984,18 @@ function gameScreen(link?: GroupLink): GameBoard {
   /** The coach's own room on an upright phone, which the board never gives up, whatever the coach says. */
   const coachRoom = () => (fit === "portrait" ? parseFloat(getComputedStyle(coach).minHeight) || 0 : 0);
 
-  /** The plates that stand over a phone's board, as boxes inside the stage, with the coach at its own room. */
+  /**
+   * The plates that stand over a phone's board, as boxes inside the stage. A coach that has grown
+   * past its room in play counts at its full height, so the words it would cover, such as the rack a
+   * turn asks for, step up clear of it. Check round's finding counts at the coach's room only, and
+   * the words under it wait out of sight.
+   */
   function phonePlates(): Box[] {
     const host = stageEl.getBoundingClientRect();
     const box = (r: DOMRect): Box => ({ left: r.left - host.left, right: r.right - host.left, top: r.top - host.top, bottom: r.bottom - host.top });
     const out = [...root.querySelectorAll(".hud-top .plate-hud, .dock")].filter((e) => e.getClientRects().length > 0).map((e) => box(e.getBoundingClientRect()));
     const c = box(coach.getBoundingClientRect());
-    out.push(fit === "portrait" ? { ...c, top: c.bottom - coachRoom() } : c);
+    out.push(fit === "portrait" && coach.classList.contains("is-check") ? { ...c, top: c.bottom - coachRoom() } : c);
     return out;
   }
 
