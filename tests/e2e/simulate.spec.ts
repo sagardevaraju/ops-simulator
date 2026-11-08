@@ -1176,3 +1176,129 @@ test.describe("on a phone held sideways", () => {
     expect(pageErrors(page)).toEqual([]);
   });
 });
+
+/** The height of each board's drawing, top to bottom. */
+async function stageHeights(page: Page): Promise<number[]> {
+  return page.locator(".sim-stage").evaluateAll((stages) => stages.map((s) => Math.round(s.getBoundingClientRect().height)));
+}
+
+/** The longest sentence the screen says about one line, put in the sentence's place for a frame to see what the line does. */
+const LONGEST = "No card is free at the start of the line, so no new job starts until one comes back. The extra orders wait outside the line.";
+
+test.describe("on the first iPhone SE held upright", () => {
+  const OLD = PHONES[0];
+  test.use(phoneOptions(OLD));
+
+  test("the line keeps its size as the sentence changes, and keeps a fair band under Summary or a machine panel", async ({ page }) => {
+    await openPhone(page);
+    // The chip in the title says the method in one line.
+    const chipBox = (await page.locator(".sim-title .chip").boundingBox())!;
+    expect(chipBox.height).toBeLessThan(32);
+    const first = await stageHeights(page);
+    await page.locator('[data-run="step"]').tap();
+    await expect(page.locator(".sim-say .sim-sentence")).not.toHaveText("Press Play and the line runs itself, one round at a time.");
+    expect(await stageHeights(page)).toEqual(first);
+    // Even the longest sentence leaves the line where it is, and keeps to its three lines.
+    await page.locator(".sim-say .sim-sentence-text").evaluate((e, text) => (e.textContent = text), LONGEST);
+    await twoFrames(page);
+    expect(await stageHeights(page)).toEqual(first);
+    const say = (await page.locator(".sim-say .sim-sentence").boundingBox())!;
+    expect(say.height).toBeLessThan(80);
+    // A machine panel lies in the sentence's place, one line high, and the line keeps its size.
+    await tapMachine(page, 2);
+    const box = (await panel(page).boundingBox())!;
+    expect(box.height).toBeLessThan(80);
+    expect((await page.locator(".machine-panel-title").boundingBox())!.height).toBeLessThan(22);
+    expect(await stageHeights(page)).toEqual(first);
+    await holdButton(page).tap();
+    await page.locator('[data-run="step"]').tap();
+    expect(await stageHeights(page)).toEqual(first);
+    await expectPhoneFits(page);
+    await panel(page).getByRole("button", { name: "Close" }).tap();
+    // After 12 rounds Summary leaves the line at least 140 pixels, with its words still clear of each other.
+    for (let i = 0; i < 10; i++) await page.locator('[data-run="step"]').tap();
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    expect((await stageHeights(page))[0]).toBeGreaterThanOrEqual(139);
+    await expectPhoneFits(page);
+    await page.locator("[data-summary-close]").tap();
+    // Settings cover the line, and the line waits behind them, so none of it peeks out at the sheet's edges.
+    await settingsButton(page).tap();
+    await expect(page.locator(".sim-boards")).toHaveCSS("visibility", "hidden");
+    // A method changed now brings its whole note into view below the sheet's head.
+    await page.locator(".sim-methods label").nth(2).tap();
+    await expect
+      .poll(() =>
+        page.locator(".sim-restart").evaluate((note) => {
+          const r = note.getBoundingClientRect();
+          const body = note.closest(".sim-drawer-body")!.getBoundingClientRect();
+          return r.top >= body.top - 0.5 && r.bottom <= body.bottom + 0.5;
+        }),
+      )
+      .toBe(true);
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test("two lines with a machine panel open keep boards a hand can read", async ({ page }) => {
+    await openPhone(page);
+    await settingsButton(page).tap();
+    await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+    await page.locator("[data-drawer-close]").tap();
+    const chipBox = (await page.locator(".sim-title .chip").boundingBox())!;
+    expect(chipBox.height).toBeLessThan(32);
+    for (let i = 0; i < 10; i++) await page.locator('[data-run="step"]').tap();
+    await expectPhoneFits(page);
+    // The boards are small, so this opens the panel the way a screen reader does, from the machine's own button.
+    await page.locator('[data-select="1"]').dispatchEvent("click");
+    await expect(panel(page)).toBeVisible();
+    const box = (await panel(page).boundingBox())!;
+    expect(box.height).toBeLessThan(80);
+    for (const h of await stageHeights(page)) expect(h).toBeGreaterThanOrEqual(100);
+    // The floor's words wait, all but the chosen station's name, so nothing piles up in the short boards.
+    await expect(page.locator(".sim-stage").first().locator(".floor-word.is-selected")).toBeVisible();
+    await expect(page.locator('.sim-stage [data-count="orders"]').first()).toBeHidden();
+    await expectPhoneFits(page);
+    expect(pageErrors(page)).toEqual([]);
+  });
+});
+
+test.describe("on the first iPhone SE held sideways", () => {
+  const OLD = PHONES[4];
+  test.use(phoneOptions(OLD));
+
+  test("the line keeps its size as the sentence changes or a panel opens, and Play stays whole beside Settings", async ({ page }) => {
+    await openPhone(page);
+    const first = await stageHeights(page);
+    await page.locator('[data-run="step"]').tap();
+    await expect(page.locator(".sim-say .sim-sentence")).not.toHaveText("Press Play and the line runs itself, one round at a time.");
+    expect(await stageHeights(page)).toEqual(first);
+    await page.locator(".sim-say .sim-sentence-text").evaluate((e, text) => (e.textContent = text), LONGEST);
+    await twoFrames(page);
+    expect(await stageHeights(page)).toEqual(first);
+    // The sentence keeps to the top bar's height.
+    const say = (await page.locator(".sim-say .sim-sentence").boundingBox())!;
+    const title = (await page.locator(".sim-title").boundingBox())!;
+    expect(say.y + say.height).toBeLessThanOrEqual(title.y + title.height + 4);
+    // A machine taken down keeps its panel in the top bar's height, and the line keeps its size.
+    await tapMachine(page, 2);
+    await holdButton(page).tap();
+    await page.locator('[data-run="step"]').tap();
+    await expect(page.locator(".sim-sentence")).toContainText("Station 2 is down");
+    const box = (await panel(page).boundingBox())!;
+    expect(box.height).toBeLessThan(76);
+    expect(await stageHeights(page)).toEqual(first);
+    await expectPhoneFits(page);
+    await panel(page).getByRole("button", { name: "Close" }).tap();
+    // Beside Settings, Play keeps to its icon rather than a cut word.
+    await settingsButton(page).tap();
+    await expect(drawer(page)).toBeVisible();
+    await expectPhoneFits(page);
+    await expectReachable(page, '[data-run="play"]');
+    // Two lines side by side keep their words clear of each other.
+    await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+    await page.locator("[data-drawer-close]").tap();
+    await tapRunTo(page, 20);
+    await expectPhoneFits(page);
+    expect(pageErrors(page)).toEqual([]);
+  });
+});
