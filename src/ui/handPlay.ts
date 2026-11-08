@@ -900,6 +900,8 @@ function gameScreen(link?: GroupLink): GameBoard {
     root.style.setProperty("--u", `${stage.unit().toFixed(2)}px`);
     const phone = fit !== "desk";
     const wide = stageEl.clientWidth;
+    // On a phone, the floor's room starts under the HUD.
+    const roof = phone ? (root.querySelector(".hud-top")?.getBoundingClientRect().bottom ?? 0) - stageEl.getBoundingClientRect().top : 0;
     const put = (): Placed[] => {
       const placed: Placed[] = [];
       for (const el of words()) {
@@ -915,8 +917,9 @@ function gameScreen(link?: GroupLink): GameBoard {
           x = Math.min(wide - half - 4, Math.max(half + 4, x));
         }
         el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-        // While Check round's framing moves the board, a word whose spot is off the screen goes with it.
-        const off = phone && (a.x < 0 || a.x > wide || a.y < 0);
+        // While Check round's framing moves the board, a word whose spot is off the screen, or up
+        // under the HUD, goes with it.
+        const off = phone && (a.x < 0 || a.x > wide || a.y < roof);
         el.classList.toggle("is-off", off);
         if (phone && !off) placed.push({ el, x, y });
       }
