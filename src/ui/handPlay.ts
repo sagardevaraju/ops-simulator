@@ -708,7 +708,8 @@ function gameScreen(link?: GroupLink): GameBoard {
     let best: { x: number; y: number; cost: number; width: number } | null = null;
     let w = 352;
     let hgt = 0;
-    for (const width of [352]) {
+    // The coach keeps its width on a wide window and shrinks to fit a phone's.
+    for (const width of [Math.max(200, Math.min(352, innerWidth - 48 - sideWidth()))]) {
       coach.style.width = `${width}px`;
       w = width;
       hgt = coach.offsetHeight;
@@ -721,11 +722,13 @@ function gameScreen(link?: GroupLink): GameBoard {
         }
       }
     }
-    coach.style.width = `${best!.width}px`;
-    w = best!.width;
+    // A window too narrow for any spot still gets one: the left edge, just under the top plates.
+    best ??= { x: 24, y: safeTop, cost: 0, width: w };
+    coach.style.width = `${best.width}px`;
+    w = best.width;
     hgt = coach.offsetHeight;
-    const x = best!.x;
-    const y = best!.y;
+    const x = best.x;
+    const y = best.y;
     coach.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     const fromX = x + w / 2 < target.x ? x + w - 2 : x + 2;
     leaderLine.setAttribute("x1", String(Math.round(fromX)));
