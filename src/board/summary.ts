@@ -4,6 +4,7 @@
  * rounds show that pace. The reasons come from docs/rule_table.md, "What the literal traces show".
  */
 import type { Summary } from "../core/types";
+import { MODE_COPY } from "./copy";
 import type { HandSession } from "./session";
 
 function jobs(n: number): string {
@@ -21,11 +22,18 @@ function everyOther(per: number[], n = 4): boolean {
   return last.length === n && last.reduce((a, b) => a + b, 0) === n / 2 && last.every((x) => x <= 1);
 }
 
-/** Stations the player took down at some point, in order. */
+/**
+ * Stations that were down for at least one round the line played, in order. A press that was
+ * cancelled before the round started never took a machine down, so only the rounds count.
+ */
 export function stationsTakenDown(session: HandSession): number[] {
-  const out = new Set<number>();
-  for (const press of session.presses) if ("down" in press && press.down) out.add(press.station);
-  return [...out].sort();
+  const played = Math.min(session.round, MODE_COPY[session.mode].rounds);
+  const out: number[] = [];
+  for (const k of [1, 2, 3]) {
+    const down = session.game.roundStarts.slice(0, played).some((start) => (start.heldBy[k] ?? 0) > 0 || (start.downLeft[k] ?? 0) > 0);
+    if (down) out.push(k);
+  }
+  return out;
 }
 
 /** The lesson paragraphs for a mode other than CONWIP, which keeps its own level end. */
