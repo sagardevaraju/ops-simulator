@@ -1083,3 +1083,661 @@
 .sim-every #sim-every-range {
   flex-basis: 100%;
 }
+
+/* ---------- Phones ----------
+
+  Everything below sits behind the phone query that simulate.ts reads too, so a desktop window never
+  changes. On a phone the screen is a grid: the top bar, the line's own band, the sentence, the dock
+  and the copyright, in that order down the screen, so nothing floats over anything else. The round
+  moves into the dock beside the speed. Settings and Summary become sheets, one at a time. Held
+  upright, Settings covers the line's band and Summary takes the sentence's place under the line, so
+  the line stays in view while its numbers run. Held sideways, the sentence moves up into the top bar
+  and both sheets stand on the right, with the line moving into the space left of them.
+*/
+
+@media (max-width: 760px), (max-height: 500px) {
+  .sim {
+    --gutter: 12px;
+    --tools-w: 174px;
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* One column, so two parts sharing a row, such as the top bar and the sentence held sideways, overlap rather than add a column. */
+  .sim > * {
+    grid-column: 1;
+  }
+
+  /* 2 card's finished piles have no spot on other floors, and on a phone their corner is in plain view. */
+  .sim-stage [data-count^="out."][hidden] {
+    display: none;
+  }
+
+  /* Words on the floor scale with a board that is much smaller than on a projector. */
+  .sim-stage .floor-word,
+  .sim.is-compare .sim-stage .floor-word {
+    font-size: clamp(10px, calc(var(--u) * 0.6), 15px);
+  }
+
+  .sim-stage .floor-num b,
+  .sim.is-compare .sim-stage .floor-num b {
+    font-size: clamp(15px, calc(var(--u) * 1.2), 28px);
+  }
+
+  .sim-stage .floor-num small,
+  .sim.is-compare .sim-stage .floor-num small {
+    font-size: clamp(9px, calc(var(--u) * 0.48), 12px);
+  }
+
+  .sim-stage [data-count^="out."] b {
+    font-size: clamp(13px, calc(var(--u) * 0.9), 22px);
+  }
+
+  .sim-stage .station-row {
+    padding-top: calc(clamp(10px, calc(var(--u) * 0.6), 15px) * 1.55);
+  }
+
+  .sim-stage .station-row .floor-chip {
+    font-size: clamp(9px, calc(var(--u) * 0.48), 12px);
+  }
+
+  .sim-tag {
+    font-size: clamp(10px, calc(var(--u) * 0.52), 13px);
+    padding: 3px 7px;
+  }
+
+  /* The top bar: the title plate and the three tools, each an icon over its name. */
+  .sim .hud-top {
+    grid-row: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 10px var(--gutter) 0;
+  }
+
+  .sim .hud-right {
+    grid-column: 2;
+  }
+
+  .sim-title {
+    min-width: 0;
+    max-width: 100%;
+    padding: 7px 12px 8px;
+  }
+
+  .sim-title .hud-level-text {
+    min-width: 0;
+  }
+
+  .sim-title .hud-title {
+    font-size: 1rem;
+  }
+
+  .sim-title-sub {
+    min-width: 0;
+    min-height: 0;
+    margin-top: 5px;
+  }
+
+  /* A long setting, such as 2 card's, ends in an ellipsis. Settings spell it out in full. */
+  .sim-title-sub .chip {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.75rem;
+    line-height: 1.15;
+  }
+
+  .sim-title-sub .chip .marker {
+    display: inline-block;
+    margin-right: 0.45em;
+    vertical-align: -0.05em;
+  }
+
+  .sim .hud-tools {
+    gap: 6px;
+  }
+
+  .sim .hud-tools .tool {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    width: 54px;
+    min-height: 52px;
+    padding: 0;
+    font-size: 0.6875rem;
+  }
+
+  .sim .hud-tools .tool svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* The line's band. The canvas fills it, and the margins in simulate.ts keep the floor's words inside. */
+  .sim .sim-boards {
+    position: relative;
+    inset: auto;
+    grid-row: 2;
+    min-height: 0;
+  }
+
+  /* The sentence, under the line and over the dock, sized for three lines so the line never jumps as it changes. */
+  .sim .sim-say {
+    position: relative;
+    z-index: 3;
+    grid-row: 3;
+    inset: auto;
+    padding: 8px var(--gutter) 0;
+  }
+
+  .sim .sim-say:empty {
+    display: none;
+  }
+
+  .sim .sim-say .sim-sentence {
+    justify-content: center;
+    width: 100%;
+    min-height: calc(3 * 1.3em + 16px);
+    padding: 8px 14px;
+    font-size: 0.9375rem;
+    line-height: 1.3;
+  }
+
+  /* The dock: Play, One round and Reset over the round and the speed. */
+  .sim .hud-bottom {
+    grid-row: 4;
+    padding: 8px var(--gutter) 0;
+    transition: none;
+  }
+
+  .sim-dock {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-areas:
+      "play play play play play step step step step reset reset reset"
+      "round round speed speed speed speed speed speed speed speed speed speed";
+    gap: 8px 6px;
+    width: 100%;
+    padding: 8px;
+  }
+
+  .sim-dock .dock-rule {
+    display: none;
+  }
+
+  .sim-dock .end-turn {
+    min-width: 0;
+    height: 48px;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 6px;
+    font-size: 0.875rem;
+  }
+
+  .sim-dock .sim-play {
+    grid-area: play;
+    min-width: 0;
+  }
+
+  .sim-dock [data-run="step"] {
+    grid-area: step;
+  }
+
+  .sim-dock [data-run="reset"] {
+    grid-area: reset;
+  }
+
+  .sim-dock-label {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* The round, read like the time on a player's controls. */
+  .sim .sim-dock .sim-round {
+    grid-area: round;
+    position: static;
+    transform: none;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 2px;
+    min-width: 0;
+    height: 44px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--plate-sunk);
+    box-shadow: none;
+  }
+
+  .sim .sim-dock .sim-round .hud-eyebrow {
+    font-size: 0.6875rem;
+  }
+
+  .sim .sim-dock .sim-round .hud-num {
+    min-width: 0;
+    font-size: 1.25rem;
+  }
+
+  .sim-speed {
+    grid-area: speed;
+    min-width: 0;
+  }
+
+  .sim-speed > .hud-eyebrow {
+    display: none;
+  }
+
+  .sim-dock .seg {
+    display: flex;
+    width: 100%;
+  }
+
+  .sim-dock .seg label {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 4px;
+    font-size: 0.8125rem;
+  }
+
+  /* The copyright gets its own strip under the dock, clear of everything. */
+  .sim .game-copyright {
+    position: static;
+    grid-row: 5;
+    justify-self: center;
+    padding: 5px var(--gutter) 6px;
+    font-size: 10.5px;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  /* ---------- Sheets ---------- */
+
+  .sim-drawer,
+  .sim-rail {
+    width: auto;
+    box-shadow: 0 18px 50px -12px rgba(0, 0, 0, 0.9);
+  }
+
+  .sim .machine-panel-close {
+    width: 44px;
+    height: 44px;
+    font-size: 1.5rem;
+  }
+
+  .sim-drawer-head {
+    align-items: center;
+    padding: 4px 4px 6px 16px;
+  }
+
+  .sim-rail-head {
+    padding: 4px 4px 4px 16px;
+  }
+
+  .sim-drawer-lede {
+    font-size: 0.75rem;
+  }
+
+  .sim-setup {
+    gap: var(--s-5);
+    padding: var(--s-3) 14px 40px 16px;
+  }
+
+  /* Every control in the sheets takes a whole fingertip. */
+  .sim-setup .seg label,
+  .sim-setup .field .seg label {
+    min-height: 44px;
+  }
+
+  .sim-setup input[type="range"] {
+    height: 44px;
+  }
+
+  .sim-setup input[type="number"],
+  .sim-setup .btn {
+    min-height: 44px;
+  }
+
+  .sim-check label {
+    min-height: 44px;
+  }
+
+  .sim-tile .chart-table summary {
+    top: 16px;
+    right: 4px;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 8px;
+  }
+
+  /* ---------- The machine panel ---------- */
+
+  /* It takes over the top bar while it is open, so it never covers the line or the dock. */
+  .sim .sim-panel,
+  .sim.is-compare .sim-panel,
+  .sim.is-compare[data-side="open"] .sim-panel {
+    grid-row: 1 / 2;
+    top: 10px;
+    left: var(--gutter);
+    right: var(--gutter);
+    bottom: 0;
+    z-index: 5;
+    width: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 4px 4px 12px;
+    background: var(--plate);
+  }
+
+  .sim .sim-panel[hidden],
+  .sim.is-compare .sim-panel[hidden] {
+    display: none;
+  }
+
+  .sim .sim-panel .machine-panel-head {
+    display: contents;
+  }
+
+  .sim .sim-panel .machine-panel-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 1px;
+  }
+
+  .sim .sim-panel .machine-panel-title {
+    font-size: 0.875rem;
+  }
+
+  .sim .sim-panel .machine-panel-state {
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
+
+  .sim .sim-panel .machine-panel-btn,
+  .sim.is-compare .sim-panel .machine-panel-btn {
+    order: 1;
+    flex: none;
+    width: auto;
+    height: 44px;
+    padding: 0 14px;
+  }
+
+  .sim .sim-panel .machine-panel-close {
+    order: 2;
+  }
+
+  /* The note that a take down reaches both lines stays for screen readers. The button's name says it too. */
+  .sim .sim-panel-both {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  /* ---------- Compare ---------- */
+
+  .sim.is-compare .sim-boards,
+  .sim[data-flat="true"] .sim-boards {
+    inset: auto;
+    margin: 8px var(--gutter) 0;
+    gap: 8px;
+  }
+
+  /* Each board's head runs its full width: the name and chip, then the sentence under them. */
+  .sim-board-head {
+    top: 8px;
+    left: 10px;
+    right: 10px;
+    flex-wrap: wrap;
+    gap: 5px 8px;
+  }
+
+  .sim-head-tags {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .sim-head-chip {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .sim-board-head .chip {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.75rem;
+    line-height: 1.15;
+  }
+
+  .sim-board-head .chip .marker {
+    display: inline-block;
+    margin-right: 0.45em;
+  }
+
+  .sim-line-name {
+    flex: none;
+    font-size: 0.75rem;
+  }
+
+  .sim .sim-sentence-head {
+    flex: 1 1 100%;
+    max-width: none;
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .sim.is-compare .sim-figure .chip {
+    font-size: 0.6875rem;
+  }
+
+  .sim.is-compare .sim-board-flat {
+    padding-top: 80px;
+  }
+
+  /* In the side view the orders count stands close to the first rack's, so it leans left, under the raw stock. */
+  .sim.is-compare .sim-stage [data-count="orders"] {
+    translate: -64% 0;
+  }
+
+  .sim.is-compare .sim-stage [data-count="1"] {
+    translate: -30% 0;
+  }
+}
+
+/* ---------- A phone held upright ---------- */
+
+@media (max-width: 760px) and (orientation: portrait) {
+  /* Settings cover the line's band and the sentence, and leave the top bar and the dock in reach. */
+  .sim .sim-drawer {
+    grid-row: 2 / 4;
+    inset: 8px var(--gutter) 0;
+  }
+
+  /* Summary takes the sentence's place under the line, so the line keeps running in view above it. */
+  .sim .sim-rail {
+    position: relative;
+    grid-row: 3;
+    inset: auto;
+    height: clamp(200px, 40svh, 360px);
+    margin: 8px var(--gutter) 0;
+  }
+
+  .sim[data-summary="open"] .sim-say {
+    display: none;
+  }
+
+  /* Two lines need the whole band, so in compare Summary covers it as Settings do. */
+  .sim.is-compare .sim-rail {
+    position: absolute;
+    grid-row: 2 / 4;
+    inset: 8px var(--gutter) 0;
+    height: auto;
+    margin: 0;
+  }
+
+  .sim[data-drawer="closed"] .sim-drawer,
+  .sim[data-summary="closed"] .sim-rail {
+    transform: translateY(16px);
+  }
+
+  .sim.is-compare .sim-boards {
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+
+  @starting-style {
+    .sim[data-summary="open"] .sim-rail,
+    .sim[data-drawer="open"] .sim-drawer {
+      transform: translateY(16px);
+    }
+  }
+}
+
+/* ---------- A phone held sideways ---------- */
+
+@media (max-width: 760px) and (orientation: landscape), (max-height: 500px) and (orientation: landscape) {
+  .sim {
+    --title-w: 184px;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+
+  .sim .hud-top {
+    grid-template-columns: minmax(0, var(--title-w)) 1fr auto;
+    padding-top: 8px;
+  }
+
+  .sim .hud-right {
+    grid-column: 3;
+  }
+
+  /* A slimmer top bar, so the line gets the height. */
+  .sim-title {
+    padding: 6px 12px 7px;
+  }
+
+  .sim-title .hud-title {
+    font-size: 0.9375rem;
+  }
+
+  .sim-title-sub {
+    margin-top: 4px;
+  }
+
+  .sim .hud-tools .tool {
+    min-height: 48px;
+  }
+
+  /* The sentence moves up between the title and the tools, so the line gets the height. */
+  .sim .sim-say {
+    grid-row: 1;
+    align-self: start;
+    padding: 8px calc(var(--tools-w) + var(--gutter) + 10px) 0 calc(var(--title-w) + var(--gutter) + 10px);
+  }
+
+  .sim .sim-say .sim-sentence {
+    min-height: 48px;
+    padding: 6px 12px;
+    font-size: 0.8125rem;
+    line-height: 1.25;
+  }
+
+  /* While a sheet stands on the right, it covers where the sentence reads, so the sentence waits. */
+  .sim[data-side="open"] .sim-say {
+    visibility: hidden;
+  }
+
+  .sim .hud-bottom {
+    grid-row: 3;
+    padding-top: 6px;
+  }
+
+  /* One row: the round, the three buttons and the speed. */
+  .sim-dock {
+    grid-template-columns: auto auto auto auto minmax(0, 1fr);
+    grid-template-areas: "round play step reset speed";
+    width: auto;
+    max-width: 100%;
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .sim-dock .end-turn {
+    height: 44px;
+    padding: 0 14px;
+  }
+
+  /* Wide enough for Keep playing, so the dock never shifts as Play changes its words. */
+  .sim-dock .sim-play {
+    min-width: 8.75rem;
+  }
+
+  .sim .sim-dock .sim-round {
+    padding: 0 12px;
+  }
+
+  .sim-dock .seg label {
+    padding: 0 10px;
+  }
+
+  .sim .game-copyright {
+    grid-row: 4;
+    padding: 3px var(--gutter) 4px;
+  }
+
+  /* Both sheets stand on the right, from the top down to the dock, and the line moves left of them. */
+  .sim .sim-drawer,
+  .sim .sim-rail {
+    grid-row: 1 / 3;
+    top: 8px;
+    right: var(--gutter);
+    bottom: 0;
+    left: auto;
+    width: min(360px, 50vw);
+  }
+
+  .sim-drawer-lede {
+    display: none;
+  }
+
+  /* The panel leaves the tools in reach, since the bar is wide enough without them. */
+  .sim .sim-panel,
+  .sim.is-compare .sim-panel,
+  .sim.is-compare[data-side="open"] .sim-panel {
+    top: 8px;
+    right: calc(var(--tools-w) + var(--gutter) + 10px);
+  }
+
+  .sim.is-compare .sim-boards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+/* A small phone held sideways keeps Reset to its icon, so the dock stays one row. Its name stays for screen readers. */
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 720px) {
+  .sim-dock [data-run="reset"] {
+    padding: 0 12px;
+  }
+
+  .sim-dock [data-run="reset"] .sim-dock-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+}
+
+/* A touch screen has no keys to hint at. */
+@media (hover: none) and (pointer: coarse) {
+  .sim kbd {
+    display: none;
+  }
+}
