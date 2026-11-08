@@ -1734,8 +1734,10 @@
   transition: rotate var(--dur-1) var(--ease-out);
 }
 
+/* The site's own summary marker turns with transform, so this one keeps to rotate alone. */
 .game.is-phone .coach-rule-fold[open] summary::before {
   rotate: 45deg;
+  transform: none;
 }
 
 .game.is-phone .coach-rule-fold p {
