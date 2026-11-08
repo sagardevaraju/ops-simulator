@@ -413,9 +413,11 @@ test("a machine clicked on the floor goes down next round and stays down until i
   await expect(panel(page)).toContainText("Down until you bring it back up.");
   await expectOneScreen(page);
   await shoot(page, "simulate-held-1440-dark", info);
-  await button.click();
+  // From the keyboard, since Safari doesn't focus a button it was clicked on.
+  await button.focus();
+  await page.keyboard.press("Enter");
   await expect(tag).toHaveText("Back up next round");
-  // Disabled for the click, yet still focusable, so a keyboard user keeps their place.
+  // Disabled for the press, yet still focusable, so a keyboard user keeps their place.
   await expect(button).toHaveAttribute("aria-disabled", "true");
   await expect(button).toBeFocused();
   await page.locator('[data-run="step"]').click();
