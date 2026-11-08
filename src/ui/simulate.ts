@@ -104,13 +104,17 @@ function chip(choice: LineChoice, text = choiceSummary(choice)): HTMLElement {
 
 // ---------- One board ----------
 
-type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null): void; fit(m: Margins): void; destroy(): void };
+type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null): void; fit(m: Margins): void; view(v: StageView): void; destroy(): void };
 
 type BoardHost = {
   lite: boolean;
   still: boolean;
   slow: number;
   lineCount(): number;
+  /** Whether the screen is laid out for a phone, where the floor's words step aside rather than cover each other. */
+  phone(): boolean;
+  /** The camera the boards take now: see boardView in the screen. */
+  view(): StageView;
   /** The machine whose panel is open, so the floor marks the same machine. */
   selected(): number | null;
   /** A click on a machine opens its panel. */
@@ -170,6 +174,103 @@ function boardHead(say: HTMLElement | null): { root: HTMLElement; set(name: stri
   };
 }
 
+type Placed = { el: HTMLElement; x: number; y: number };
+
+/**
+ * A phone's board is small, so words on the floor can land on each other. A word that would cover
+ * another steps aside, the way that covers least of the rest, then the shorter way, and stays inside
+ * its board. A count moves first, then a station's card row, then a flag over a machine. A station
+ * name moves only for another name, and only up or down, since a machine is tapped by its name. A
+ * compare board's head never moves. Held upright the line climbs the band, and sideways the words
+ * mostly keep their places, so this only steps in where the board is crowded.
+ */
+function spread(items: Placed[], stageEl: HTMLElement, head: HTMLElement | null): void {
+  const frame = stageEl.getBoundingClientRect();
+  const rank = (el: HTMLElement) => (el.dataset.anchor?.startsWith("plate.") ? 4 : el.classList.contains("sim-tag") ? 3 : el.classList.contains("station-row") ? 2 : 1);
+  type Box = { p: Placed | null; el: HTMLElement | null; left: number; top: number; w: number; h: number; rank: number; dx: number; dy: number };
+  const boxes: Box[] = [];
+  for (const p of items) {
+    // A station's card row is a tall empty box over its chip, so only the chip counts.
+    const el = p.el.classList.contains("station-row") ? p.el.querySelector<HTMLElement>(".floor-chip") : p.el;
+    if (!el || el.hidden || p.el.hidden || el.offsetWidth === 0 || el.offsetHeight === 0) continue;
+    const r = el.getBoundingClientRect();
+    boxes.push({ p, el, left: r.left, top: r.top, w: r.width, h: r.height, rank: rank(p.el), dx: 0, dy: 0 });
+  }
+  if (head) {
+    const r = head.getBoundingClientRect();
+    boxes.push({ p: null, el: null, left: r.left, top: r.top, w: r.width, h: r.height, rank: 9, dx: 0, dy: 0 });
+  }
+  const inside = (b: Box, dx: number, dy: number) =>
+    Math.max(0, frame.left + 2 - (b.left + dx)) + Math.max(0, b.left + dx + b.w - (frame.right - 2)) + Math.max(0, frame.top + 2 - (b.top + dy)) + Math.max(0, b.top + dy + b.h - (frame.bottom - 2));
+  for (let pass = 0; pass < 24; pass++) {
+    // Words first keep near what they count. A crowd that is still tangled after that may step further, since covered words read worse.
+    const far = pass < 12 ? 30 : 0;
+    let moved = false;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const ox = Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left);
+        const oy = Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top);
+        if (ox <= -3 || oy <= -3 || (a.p === null && b.p === null)) continue;
+        // Of two words of the same rank, such as two station names, the later one steps aside.
+        const m = a.rank < b.rank ? a : b;
+        if (m.p === null) continue;
+        // The ways out: just above, below, right or left of this word or of any other, so a word in a crowd can find the gap past it.
+        // A station name only steps up or down, so the names always read in order along the line.
+        const ways: [number, number][] = [];
+        for (const n of boxes) {
+          if (n === m) continue;
+          ways.push([0, n.top + n.h + 3 - m.top], [0, n.top - 3 - (m.top + m.h)]);
+          if (m.rank < 4) ways.push([n.left + n.w + 3 - m.left, 0], [n.left - 3 - (m.left + m.w), 0]);
+        }
+        const cost = ([dx, dy]: [number, number]) =>
+          boxes.reduce((sum, n) => (n === m ? sum : sum + Math.max(0, Math.min(m.left + dx + m.w, n.left + n.w) - Math.max(m.left + dx, n.left)) * Math.max(0, Math.min(m.top + dy + m.h, n.top + n.h) - Math.max(m.top + dy, n.top))), 0) * 4 +
+          inside(m, dx, dy) * 1000 +
+          // A word that strays far from what it counts misleads, so a long way round costs more than a small overlap.
+          (Math.max(0, Math.abs(m.dx + dx) - m.w * 0.9) + Math.max(0, Math.abs(m.dy + dy) - m.h * 1.6)) * far +
+          Math.abs(dx) +
+          Math.abs(dy) * 1.5;
+        const [dx, dy] = ways.reduce((best, way) => (cost(way) < cost(best) ? way : best));
+        m.dx += dx;
+        m.dy += dy;
+        m.left += dx;
+        m.top += dy;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  // A word still covering another, in a crowd too tight for the steps above, takes the nearest clear spot around where it started.
+  const hits = (b: Box, x: number, y: number) => boxes.some((n) => n !== b && Math.min(x + b.w, n.left + n.w) - Math.max(x, n.left) > -2 && Math.min(y + b.h, n.top + n.h) - Math.max(y, n.top) > -2);
+  for (const b of boxes) {
+    if (!b.p || b.rank >= 4 || !hits(b, b.left, b.top)) continue;
+    const x0 = b.left - b.dx;
+    const y0 = b.top - b.dy;
+    let best: [number, number] | null = null;
+    for (let ox = -90; ox <= 90; ox += 5) {
+      for (let oy = -60; oy <= 60; oy += 4) {
+        const x = x0 + ox;
+        const y = y0 + oy;
+        if (x < frame.left + 2 || y < frame.top + 2 || x + b.w > frame.right - 2 || y + b.h > frame.bottom - 2 || hits(b, x, y)) continue;
+        if (!best || Math.hypot(ox, oy * 1.5) < Math.hypot(best[0], best[1] * 1.5)) best = [ox, oy];
+      }
+    }
+    if (!best) continue;
+    b.dx = best[0];
+    b.dy = best[1];
+    b.left = x0 + best[0];
+    b.top = y0 + best[1];
+  }
+  for (const b of boxes) {
+    if (!b.p || (b.dx === 0 && b.dy === 0)) continue;
+    // A word never steps off its board, where the board's edge would cut it.
+    b.dx += Math.max(0, frame.left + 2 - b.left) - Math.max(0, b.left + b.w - (frame.right - 2));
+    b.dy += Math.max(0, frame.top + 2 - b.top) - Math.max(0, b.top + b.h - (frame.bottom - 2));
+    b.p.el.style.transform = `translate(${Math.round(b.p.x + b.dx)}px, ${Math.round(b.p.y + b.dy)}px)`;
+  }
+}
+
 /** What a compare board carries besides the floor: its sentence for the head. */
 type BoardParts = { say: HTMLElement } | null;
 
@@ -201,8 +302,8 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
     still: host.still,
     slow: host.slow,
     board: setupOf(first),
-    // Two lines stack in short, wide boards, so they take the flatter side view and run across the board's width.
-    view: (parts ? "side" : "standard") satisfies StageView,
+    // Two lines stack in short, wide boards, so they take the flatter side view and run across the board's width. A phone picks its own.
+    view: host.view(),
     onPick: (t) => (t.kind === "machine" ? host.pick(t.station) : host.miss()),
     onMiss: () => host.miss(),
     onShippedShown: (n) => {
@@ -215,10 +316,14 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
   const place = () => {
     const anchors = stage.anchors();
     stageEl.style.setProperty("--u", `${stage.unit().toFixed(2)}px`);
+    const placed: Placed[] = [];
     for (const el of stageEl.querySelectorAll<HTMLElement>("[data-anchor]")) {
       const a = anchors[el.dataset.anchor!];
-      if (a) el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y)}px)`;
+      if (!a) continue;
+      el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y)}px)`;
+      placed.push({ el, x: a.x, y: a.y });
     }
+    if (host.phone()) spread(placed, stageEl, head.root.hidden ? null : head.root);
   };
   stageEl.addEventListener("stagefit", place);
 
@@ -269,6 +374,9 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
     fit(m) {
       stage.setMargins(m);
     },
+    view(v) {
+      stage.setView(v);
+    },
     destroy() {
       stage.destroy();
     },
@@ -310,6 +418,7 @@ function flatBoard(host: BoardHost, parts: BoardParts): BoardHandle {
       root.dataset.orders = String(line.state.ordersIn);
     },
     fit() {},
+    view() {},
     destroy() {
       floor.destroy();
     },
@@ -357,6 +466,7 @@ export function simulateScreen(): Screen {
   const flat = query.has("flat") || !webglAvailable();
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const phone = matchMedia(PHONE);
+  const upright = matchMedia("(orientation: portrait)");
 
   const methods = simMethods();
   // One line starts on the first method. Line B starts on another, so Compare shows push against CONWIP straight away.
@@ -385,6 +495,8 @@ export function simulateScreen(): Screen {
     still,
     slow,
     lineCount: () => lines.length,
+    phone: () => phone.matches,
+    view: () => boardView(),
     selected: () => selected,
     pick: (k) => select(k),
     miss: () => selected !== null && select(null),
@@ -777,6 +889,8 @@ export function simulateScreen(): Screen {
   drawerBody.addEventListener("scroll", drawerEnd, { passive: true });
 
   function setDrawer(open: boolean, focus = false): void {
+    // A phone shows one thing over the line at a time, so a sheet closes the machine panel.
+    if (open && phone.matches && selected !== null) select(null);
     drawerOpen = open;
     // A phone shows one sheet at a time, so Settings take Summary's place rather than wait behind it.
     if (open) phoneSummary = false;
@@ -789,8 +903,10 @@ export function simulateScreen(): Screen {
 
   /** Opens or collapses Summary. Settings and Summary share the right column, so opening Summary closes Settings. */
   function setSummary(open: boolean, focus = false): void {
-    if (phone.matches) phoneSummary = open;
-    else saveSummary(open);
+    if (phone.matches) {
+      if (open && selected !== null) select(null);
+      phoneSummary = open;
+    } else saveSummary(open);
     if (open && drawerOpen) setDrawer(false);
     else layoutSide();
     if (focus) (open ? railTitle : summaryBtn).focus({ preventScroll: true });
@@ -803,12 +919,17 @@ export function simulateScreen(): Screen {
    */
   function layoutSide(): void {
     const shown = (phone.matches ? phoneSummary : summaryWanted) && !drawerOpen;
+    const opening = shown && root.dataset.summary !== "open";
     root.dataset.summary = shown ? "open" : "closed";
+    // On a phone the sheet opens at its first reading, not wherever it was last left.
+    if (opening && phone.matches) railBody.scrollTop = 0;
     root.dataset.side = shown || drawerOpen ? "open" : "closed";
     rail.inert = !shown;
     summaryBtn.setAttribute("aria-expanded", String(shown));
     summaryBtn.setAttribute("aria-label", shown ? "Summary, collapse" : "Summary, open");
     summaryIcon.replaceChildren(icon(phone.matches ? ICONS.chart : shown ? ICONS.closes : ICONS.opens));
+    // Held sideways Settings take the window's full height, so the dock squeezes left of them.
+    root.dataset.sheet = drawerOpen ? "settings" : shown ? "summary" : "none";
     reframe();
   }
 
@@ -823,6 +944,21 @@ export function simulateScreen(): Screen {
     { class: "plate-hud sim-rail", id: "sim-rail", "aria-labelledby": "sim-rail-h" },
     h("div", { class: "sim-rail-head" }, railTitle, h("button", { class: "machine-panel-close", type: "button", "aria-label": "Collapse summary", "data-summary-close": "", onclick: () => setSummary(false, true) }, "×")),
     railBody,
+  );
+  // On a phone a chart's table opens below the sheet's fold, so the sheet scrolls it into view.
+  railBody.addEventListener(
+    "toggle",
+    (event) => {
+      const opened = event.target;
+      if (!phone.matches || !(opened instanceof HTMLDetailsElement) || !opened.open) return;
+      requestAnimationFrame(() => {
+        const view = railBody.getBoundingClientRect();
+        const box = opened.getBoundingClientRect();
+        const by = Math.min(box.bottom - view.bottom + 8, box.top - view.top - 8);
+        if (by > 0) railBody.scrollBy({ top: by, behavior: reduced ? "auto" : "smooth" });
+      });
+    },
+    true,
   );
   const sayEl = h("div", { class: "sim-say" });
   let sentenceEls: HTMLElement[] = [];
@@ -882,6 +1018,8 @@ export function simulateScreen(): Screen {
       return { key: spec.key, figures, sub, chart, root: h("div", { class: "sim-tile plate-hud", "data-number": spec.key }, header, h("div", { class: "sim-figures" }, figures), sub, chart.root) };
     });
     railBody.replaceChildren(...tiles.map((t) => t.root));
+    // On a phone the sheet starts again at its first reading when the view changes under it.
+    if (phone.matches) railBody.scrollTop = 0;
     builtHeight = chartHeight();
   }
 
@@ -939,7 +1077,10 @@ export function simulateScreen(): Screen {
   function phoneMargins(): Margins {
     if (lines.length > 1) {
       const head = Math.max(0, ...boards.map((b) => b.root.querySelector<HTMLElement>(".sim-board-head")?.offsetHeight ?? 0));
-      return { top: head + 14, bottom: 4, left: 34, right: 8 };
+      // Upright with Summary open the floor's words wait, so the line needs no room for them.
+      if (upright.matches && root.dataset.summary === "open") return { top: head + 10, bottom: 4, left: 8, right: 8 };
+      // The counts hang under the racks in the three quarter view, so the band keeps room for them below the line.
+      return { top: head + 14, bottom: 22, left: 34, right: 8 };
     }
     const sideways = matchMedia("(orientation: landscape)").matches;
     const sheet = root.dataset.summary === "open" ? rail : drawerOpen ? drawer : null;
@@ -949,6 +1090,22 @@ export function simulateScreen(): Screen {
     return sideways ? { top: 26, bottom: 22, left: 14, right } : { top: 26, bottom: 24, left: 12, right };
   }
 
+  /**
+   * The camera. A big screen shows one line in hand play's three quarter view and two lines from the
+   * side, in their short wide boards. A phone held upright swings one line round so it climbs the tall
+   * band corner to corner. Two lines stacked upright on a phone have boards nearly as tall as they are
+   * wide, so they keep the three quarter view, which spreads the floor's words out.
+   */
+  function boardView(): StageView {
+    if (!phone.matches) return lines.length > 1 ? "side" : "standard";
+    // Two lines stacked upright have boards nearly as tall as wide, which the three quarter view fills. Side by side, or
+    // sharing the band with Summary, their boards are short and wide, which the flat side view fills.
+    if (lines.length > 1) return upright.matches && root.dataset.summary !== "open" ? "standard" : "side";
+    // One line swings round to climb a band that is tall. Under Summary the band is short and wide, so the line stays square on.
+    const band = boardsEl.getBoundingClientRect();
+    return upright.matches && band.height >= band.width * 0.75 ? "portrait" : "standard";
+  }
+
   /** The margins the line stands in now, so a reframe can ease from them. */
   let shownMargins: Margins | null = null;
   let reframeFrame = 0;
@@ -956,7 +1113,11 @@ export function simulateScreen(): Screen {
   function fitBoards(m: Margins = margins()): void {
     cancelAnimationFrame(reframeFrame);
     shownMargins = m;
-    for (const b of boards) b.fit(m);
+    const v = boardView();
+    for (const b of boards) {
+      b.view(v);
+      b.fit(m);
+    }
   }
 
   /**
@@ -1066,6 +1227,12 @@ export function simulateScreen(): Screen {
   /** Opens the machine panel on a station, or closes it. */
   function select(k: number | null, focus = false): void {
     selected = k;
+    // On a phone the panel takes a sheet's place, so a sheet in the way closes first.
+    if (k !== null && phone.matches && (drawerOpen || phoneSummary)) {
+      phoneSummary = false;
+      if (drawerOpen) setDrawer(false);
+      else layoutSide();
+    }
     draw(false);
     if (focus && k !== null) panelBtn.focus({ preventScroll: true });
   }
@@ -1073,6 +1240,7 @@ export function simulateScreen(): Screen {
   /** The panel's words: what the machine is doing now, and the one button that changes it. */
   function updatePanel(): void {
     machinePanel.hidden = selected === null;
+    root.dataset.panel = selected === null ? "closed" : "open";
     if (selected === null) return;
     const k = selected;
     const line = lines[0]!;

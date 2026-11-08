@@ -730,9 +730,11 @@ test("the flat board draws each method's own floor: cards where it has them, and
  * phone's browser, at each size. The site's other browser checks stay at desktop widths.
  */
 const PHONES = [
+  { name: "the first iPhone SE", device: "iPhone 13", width: 320, height: 568 },
   { name: "iPhone SE", device: "iPhone 13", width: 375, height: 667 },
   { name: "iPhone 13", device: "iPhone 13", width: 390, height: 664 },
   { name: "a large phone", device: "iPhone 13", width: 430, height: 740 },
+  { name: "the first iPhone SE sideways", device: "iPhone 13 landscape", width: 568, height: 320 },
   { name: "iPhone SE sideways", device: "iPhone 13 landscape", width: 667, height: 375 },
   { name: "iPhone 13 sideways", device: "iPhone 13 landscape", width: 750, height: 342 },
   { name: "a large phone sideways", device: "iPhone 13 landscape", width: 844, height: 390 },
@@ -745,8 +747,8 @@ function phoneOptions(phone: Phone) {
   return { userAgent: d.userAgent, deviceScaleFactor: d.deviceScaleFactor, isMobile: d.isMobile, hasTouch: d.hasTouch, viewport: { width: phone.width, height: phone.height }, screen: { width: phone.width, height: phone.height } };
 }
 
-const UPRIGHT = PHONES[1];
-const SIDEWAYS = PHONES[4];
+const UPRIGHT = PHONES[2];
+const SIDEWAYS = PHONES[6];
 
 /** Opens the screen on a phone, recording page errors for pageErrors. */
 async function openPhone(page: Page): Promise<void> {
@@ -765,7 +767,9 @@ async function openPhone(page: Page): Promise<void> {
  * Everything fits the phone's window with nothing cut off or covered: no page scroll either way,
  * every part of the screen inside the window, the dock, the copyright, the sentence and the line's
  * band clear of each other and of any open panel, every control in the dock and the top bar at
- * least 44 pixels each way, and every word on the floor inside its own board and clear of a sheet.
+ * least 44 pixels each way, every word in the dock and the title whole, the speeds clear of each
+ * other, and every word on the floor at a size a phone reads, inside its own board, clear of a
+ * sheet and clear of every other word on the floor.
  */
 async function expectPhoneFits(page: Page): Promise<void> {
   // A sheet that just opened is still sliding in, so let every transition land first.
@@ -815,6 +819,13 @@ async function expectPhoneFits(page: Page): Promise<void> {
       const r = e.getBoundingClientRect();
       if (r.width < 44 || r.height < 44) found.push(`${e.textContent?.trim() || e.getAttribute("aria-label")} is ${Math.round(r.width)} by ${Math.round(r.height)}`);
     }
+    // A label kept for screen readers alone is clipped to a pixel on purpose. Every other word shows whole.
+    for (const e of document.querySelectorAll<HTMLElement>(".sim-dock-label, .sim-title .chip, .sim-dock .seg label, .hud-tools .tool span")) {
+      if (e.getClientRects().length === 0 || getComputedStyle(e).clip !== "auto") continue;
+      if (e.scrollWidth > e.clientWidth + 1) found.push(`"${e.textContent?.trim()}" is cut short`);
+    }
+    const speeds = [...document.querySelectorAll<HTMLElement>(".sim-dock .seg label")].map((e) => e.getBoundingClientRect());
+    for (let i = 1; i < speeds.length; i++) if (speeds[i]!.left < speeds[i - 1]!.right - 1) found.push(`speeds ${i} and ${i + 1} overlap`);
     // A sheet that stands beside the line must leave its words clear. One that covers the whole band, as Settings do held upright, covers them on purpose.
     const open = parts.summary ?? parts.settings;
     const sheet = open && parts.band && open.left > parts.band.left + parts.band.width / 3 ? open : null;
@@ -829,8 +840,14 @@ async function expectPhoneFits(page: Page): Promise<void> {
         const covered = sheet !== null && s.left >= sheet.left - 2;
         if (sheet && !covered && overlap(r, sheet)) found.push(`"${name}" sits under a sheet`);
       }
-      const names = [...stage.querySelectorAll<HTMLElement>(".floor-word")].map((e) => e.getBoundingClientRect());
-      for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) if (overlap(names[i]!, names[j]!)) found.push(`station names ${i + 1} and ${j + 1} overlap`);
+      const words = [...stage.querySelectorAll<HTMLElement>(".floor-word, .floor-num, .sim-tag, .floor-chip")].filter((e) => e.getClientRects().length > 0 && e.offsetWidth > 0);
+      for (let i = 0; i < words.length; i++) {
+        for (let j = i + 1; j < words.length; j++) {
+          if (overlap(words[i]!.getBoundingClientRect(), words[j]!.getBoundingClientRect())) found.push(`"${words[i]!.textContent?.trim()}" and "${words[j]!.textContent?.trim()}" overlap`);
+        }
+      }
+      for (const e of stage.querySelectorAll<HTMLElement>(".floor-word")) if (e.offsetWidth > 0 && parseFloat(getComputedStyle(e).fontSize) < 12) found.push(`"${e.textContent}" is under 12 pixels`);
+      for (const e of stage.querySelectorAll<HTMLElement>(".floor-num small, .floor-num em")) if (e.offsetWidth > 0 && parseFloat(getComputedStyle(e).fontSize) < 11) found.push(`"${e.textContent}" is under 11 pixels`);
     }
     return found;
   });
@@ -966,13 +983,19 @@ test.describe("on a phone held upright", () => {
     expect(pageErrors(page)).toEqual([]);
   });
 
-  test("a tapped machine opens its panel over the top bar, clear of the line and the dock", async ({ page }, info) => {
+  test("a tapped machine opens its panel in the sentence's place, with the top bar and the dock still in reach", async ({ page }, info) => {
     await openPhone(page);
     await page.locator('[data-run="step"]').tap();
     await tapMachine(page, 2);
     await expect(panel(page)).toContainText("Station 2, the robot arm");
     await expectReachable(page, "[data-hold-toggle]");
+    await expectReachable(page, "[data-machine-panel] .machine-panel-close");
     await expectReachable(page, '[data-run="step"]');
+    for (const tool of ["[data-summary-toggle]", "[data-settings]", '.hud-tools a[href="#/"]']) await expectReachable(page, tool);
+    // It stands over the dock, under the line.
+    const box = (await panel(page).boundingBox())!;
+    const dock = (await page.locator(".sim-dock").boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(dock.y + 1);
     await expectPhoneFits(page);
     await holdButton(page).tap();
     await expect(page.locator('.sim-board [data-status="2"]')).toHaveText("Goes down next round");
@@ -981,8 +1004,66 @@ test.describe("on a phone held upright", () => {
     await expect(page.locator(".sim-sentence")).toContainText("Station 2 is down until you bring it back up.");
     await expectPhoneFits(page);
     await shoot(page, "simulate-phone-panel-390x664", info);
+    // A selected machine that is down keeps its name plain, since the red flag over it says so.
+    await expect(page.locator('.floor-word[data-anchor="plate.2"]')).toHaveCSS("text-decoration-line", "none");
     await panel(page).getByRole("button", { name: "Close" }).tap();
     await expect(panel(page)).toBeHidden();
+    // Opening a sheet closes the panel, one thing over the line at a time.
+    await tapMachine(page, 1);
+    await settingsButton(page).tap();
+    await expect(drawer(page)).toBeVisible();
+    await expect(panel(page)).toBeHidden();
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test("a method changed partway through a run shows its restart note in view, pinned at the sheet's foot", async ({ page }) => {
+    await openPhone(page);
+    for (let i = 0; i < 3; i++) await page.locator('[data-run="step"]').tap();
+    await settingsButton(page).tap();
+    await expect(drawer(page)).toBeVisible();
+    await page.locator(".sim-methods label").nth(2).tap();
+    const restart = page.locator("[data-restart]");
+    await expect(restart).toBeVisible();
+    const inView = async () =>
+      restart.evaluate((button) => {
+        const r = button.getBoundingClientRect();
+        const body = button.closest(".sim-drawer-body")!.getBoundingClientRect();
+        return r.top >= body.top - 0.5 && r.bottom <= body.bottom + 0.5;
+      });
+    await expect.poll(inView).toBe(true);
+    // It stays in view as the sheet scrolls on to the settings under it.
+    await page.locator(".sim-drawer-body").evaluate((body) => body.scrollBy(0, 200));
+    await expect.poll(inView).toBe(true);
+    await expectReachable(page, "[data-restart]");
+    await restart.tap();
+    await expect.poll(() => round(page)).toBe(0);
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test("Summary opens at its top each time, and an opened table scrolls into view", async ({ page }) => {
+    await openPhone(page);
+    for (let i = 0; i < 4; i++) await page.locator('[data-run="step"]').tap();
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    const body = page.locator(".sim-rail-body");
+    await body.evaluate((e) => (e.scrollTop = e.scrollHeight));
+    await page.locator("[data-summary-close]").tap();
+    await expect(summary(page)).toBeHidden();
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    expect(await body.evaluate((e) => e.scrollTop)).toBe(0);
+    // The last chart's table opens below the fold, and the sheet brings it up.
+    const last = page.locator(".sim-rail details").last();
+    await last.locator("summary").tap();
+    await expect
+      .poll(() =>
+        last.evaluate((d) => {
+          const r = d.getBoundingClientRect();
+          const view = d.closest(".sim-rail-body")!.getBoundingClientRect();
+          return r.top >= view.top - 1 && r.top < view.bottom - 40;
+        }),
+      )
+      .toBe(true);
     expect(pageErrors(page)).toEqual([]);
   });
 
@@ -1006,11 +1087,19 @@ test.describe("on a phone held upright", () => {
     await expect(boards.nth(0).locator('[data-status="3"]')).toHaveText("Goes down next round");
     await expect(boards.nth(1).locator('[data-status="3"]')).toHaveText("Goes down next round");
     await expectPhoneFits(page);
-    // In compare Summary covers the band, with both lines' numbers side by side.
+    // In compare Summary takes the lower half as it does for one line, and both lines stay in view above it.
     await panel(page).getByRole("button", { name: "Close" }).tap();
     await summaryHandle(page).tap();
     await expect(page.locator('[data-number="shipped"] .chip')).toHaveText(["Line A", "Line B"]);
+    const sheet = (await summary(page).boundingBox())!;
+    for (const i of [0, 1]) {
+      const board = (await boards.nth(i).boundingBox())!;
+      expect(board.y + board.height).toBeLessThanOrEqual(sheet.y + 1);
+      expect(board.height).toBeGreaterThan(60);
+      await expect(boards.nth(i).locator(".sim-line-name")).toBeVisible();
+    }
     await expectPhoneFits(page);
+    await shoot(page, "simulate-phone-compare-summary-390x664", info);
     expect(pageErrors(page)).toEqual([]);
   });
 });
@@ -1039,6 +1128,10 @@ test.describe("on a phone held sideways", () => {
     await expect(drawer(page)).toBeVisible();
     await expectReachable(page, '[data-run="play"]');
     await expectPhoneFits(page);
+    // Settings take the window's full height, so most of the form shows at once.
+    const form = (await drawer(page).boundingBox())!;
+    expect(form.height).toBeGreaterThan(SIDEWAYS.height - 24);
+    await shoot(page, "simulate-phone-settings-750x342", info);
     // Play closes Settings, as on a big screen.
     await page.locator('[data-run="play"]').tap();
     await expect(drawer(page)).toBeHidden();
@@ -1048,6 +1141,12 @@ test.describe("on a phone held sideways", () => {
     await expectReachable(page, "[data-settings]");
     await expectPhoneFits(page);
     await shoot(page, "simulate-phone-panel-750x342", info);
+    // A sheet and the panel never squeeze each other: Summary closes the panel, and a tapped machine closes Summary.
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    await expect(panel(page)).toBeHidden();
+    await tapMachine(page, 1);
+    await expect(summary(page)).toBeHidden();
     expect(pageErrors(page)).toEqual([]);
   });
 
@@ -1065,6 +1164,14 @@ test.describe("on a phone held sideways", () => {
     await expectNoOverlap(page);
     await shoot(page, "simulate-phone-compare-750x342", info);
     await tapMachine(page, 2, 0);
+    await expectPhoneFits(page);
+    // Summary covers Line B and leaves Line A in view.
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))));
+    const sheet = (await summary(page).boundingBox())!;
+    const lineA = (await boards.nth(0).boundingBox())!;
+    expect(lineA.x + lineA.width).toBeLessThanOrEqual(sheet.x + 1);
     await expectPhoneFits(page);
     expect(pageErrors(page)).toEqual([]);
   });
