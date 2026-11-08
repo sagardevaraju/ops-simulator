@@ -355,7 +355,11 @@ export function liveChart(spec: LiveSpec): LiveHandle {
   // The strip keeps its space, so nothing jumps, but stays blank until the pointer is on the chart.
   const readout = h("div", { class: "chart-readout" });
   const live = h("span", { class: "visually-hidden", "aria-live": "polite" });
-  const box = h("div", { class: "chart-box", id: spec.id, role: "img", "aria-label": spec.description });
+  // The box holds the plot's height before the plot is drawn. The plot is drawn inside the box's own
+  // ResizeObserver callback, and a box that grew from 0 to the plot's height there made WebKit report
+  // "ResizeObserver loop completed with undelivered notifications". The drawn plot is exactly this tall,
+  // so the final layout is the same.
+  const box = h("div", { class: "chart-box", id: spec.id, role: "img", "aria-label": spec.description, style: `min-height: ${height}px` });
   const tbody = h("tbody");
   const table = h(
     "details",
