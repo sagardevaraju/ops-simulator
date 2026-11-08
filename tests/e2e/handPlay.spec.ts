@@ -285,11 +285,13 @@ async function expectPhoneLayout(page: Page): Promise<void> {
     const plates = overlay ? [] : [...document.querySelectorAll(".hud-top .plate-hud, .dock, .coach, .machine-panel, .game-copyright")].filter(shown);
     const words = overlay ? [] : [...document.querySelectorAll(".floor-word, .floor-num, .down-flag, .station-row .floor-chip")].filter(shown);
     const controls = [...(overlay ?? game).querySelectorAll("button, a")].filter((e) => shown(e) && !e.closest(".action-list"));
+    const coach = document.querySelector(".coach");
+    if (coach && shown(coach) && coach.scrollHeight > coach.clientHeight + 1) found.push("the coach hides some of its words below its edge");
     for (const e of [...plates, ...words, ...controls]) {
       const r = e.getBoundingClientRect();
       if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) {
         // A control inside a card that scrolls is in reach once the card scrolls to it.
-        const scroller = e.closest(".overlay-card, .coach");
+        const scroller = e.closest(".overlay-card");
         if (!scroller || scroller.scrollHeight <= scroller.clientHeight) found.push(`${name(e)} runs off the screen`);
       }
       if (e.scrollWidth > e.clientWidth + 1 && !e.matches(".coach")) found.push(`${name(e)} cuts off its words`);

@@ -1612,6 +1612,12 @@
   }
 }
 
+/* While Check round's finding is up, Play the round steps aside to give the finding its room. It
+   comes back with the next move, which clears the finding. */
+.game.is-phone.is-checking .auto-turn {
+  display: none;
+}
+
 /* The machine panel takes the coach's place while it is open. */
 .game.is-phone .machine-panel {
   background: var(--plate);
@@ -2101,7 +2107,7 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 6px 8px;
-  padding: 6px;
+  padding: 4px 4px 4px 6px;
 }
 
 /* The tokens only show the order, so they can be small. End turn keeps a full size target. */
@@ -2133,6 +2139,22 @@
 }
 
 .game.is-landscape .coach.is-check .coach-line {
+  margin-bottom: 6px;
+  font-size: 0.8125rem;
+}
+
+.game.is-landscape .coach.is-check .coach-rule {
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.game.is-landscape .coach.is-check .coach-action {
+  margin-top: 8px;
+}
+
+.game.is-landscape .coach.is-check .coach-action .game-btn {
+  height: 44px;
+  padding: 0 10px;
   font-size: 0.875rem;
 }
 
@@ -2146,12 +2168,13 @@
 
 .game.is-landscape .coach,
 .game.is-landscape .machine-panel {
-  top: calc(var(--hud-bottom, 60px) + 6px);
+  top: calc(var(--hud-bottom, 60px) + 5px);
   left: auto;
   right: var(--gutter);
   bottom: auto;
   width: var(--rail);
-  max-height: calc(100% - var(--hud-bottom, 60px) - var(--dock-room, 80px) - 12px);
+  max-height: calc(100% - var(--hud-bottom, 60px) - var(--dock-room, 80px) - 10px);
+  padding: 8px 12px 10px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }

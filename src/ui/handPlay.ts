@@ -594,6 +594,7 @@ function gameScreen(link?: GroupLink): GameBoard {
     if (over) selected = null;
     machinePanel.hidden = selected === null;
     root.classList.toggle("is-panel-open", selected !== null);
+    root.classList.toggle("is-checking", check !== null && !over);
     if (selected !== null) {
       const k = selected;
       const status = session.holdStatus(k);
