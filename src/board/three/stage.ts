@@ -39,6 +39,8 @@ function outboundSpot(k: number): THREE.Vector3 {
   const rack = LAYOUT.rack[k + 1]!;
   return new THREE.Vector3(rack.x - RACK_WIDTH / 2 + OUT_TABLE_WIDTH / 2 - 0.2, 0, -3.05);
 }
+/** How far Check round's framing on a phone may take the board from its size in play, either way. */
+const FRAME_ZOOM = 1.5;
 /** A job moving to a new zone, in milliseconds. One move at a time, then it settles. */
 const MOVE_MS = 560;
 const SHIFT_MS = 320;
@@ -382,22 +384,63 @@ export class Stage {
     return this.reduced || !!this.opts.still;
   }
 
-  /**
-   * Swings the camera to another view, such as a phone turned upright. Given several, the stage
-   * takes whichever draws the board largest in the room the margins leave, the first one on a tie,
-   * and chooses again each time the board is fitted.
-   */
-  setView(view: StageView | readonly StageView[]): void {
-    const views = typeof view === "string" ? [view] : [...view];
-    if (views.length === 0 || views.join() === this.views.join()) return;
-    this.views = views;
-    if (views.length === 1 && (this.opts.view ?? "standard") === views[0]) return;
-    this.opts = { ...this.opts, view: views[0] };
+  /** Swings the camera to another view, such as a phone turned upright. */
+  setView(view: StageView): void {
+    if ((this.opts.view ?? "standard") === view) return;
+    this.opts = { ...this.opts, view };
     this.fit();
   }
 
-  /** The views setView was given, which fit() chooses from. */
-  private views: StageView[] = [];
+  /**
+   * Of the views given, the one that draws the whole board largest in the room these margins leave,
+   * so a phone can choose its camera once and keep it. A view must beat the one before it by a
+   * clear margin, so a near tie keeps the first. The camera is left as it was. Null while the stage
+   * has no size yet, such as before it is on the page, since nothing can be measured then.
+   */
+  bestView(views: readonly StageView[], margins: Stage["margins"]): StageView | null {
+    const w = this.root.clientWidth;
+    const h = this.root.clientHeight;
+    if (!w || !h || views.length === 0) return null;
+    const pos = this.camera.position.clone();
+    const turn = this.camera.quaternion.clone();
+    let best = views[0]!;
+    let bestScale = this.aim(best, w, h, margins).scale;
+    for (const v of views.slice(1)) {
+      const scale = this.aim(v, w, h, margins).scale;
+      if (scale < bestScale * 0.94) {
+        best = v;
+        bestScale = scale;
+      }
+    }
+    this.camera.position.copy(pos);
+    this.camera.quaternion.copy(turn);
+    this.camera.updateMatrixWorld();
+    return best;
+  }
+
+  /**
+   * Check round on a phone: the camera moves onto the stretch of line a station and a zone stand on,
+   * so the finding can be seen in the little room the coach leaves. The board keeps close to the size
+   * it has in play, in the margins given as steady, so it reads as the same line moved, not a new one.
+   * Null frames the whole board again. The next fit, such as setMargins, applies it.
+   */
+  frameOn(focus: { station: number; zone: string } | null, steady?: Stage["margins"]): void {
+    if (!focus) {
+      this.span = null;
+      return;
+    }
+    this.steady = steady ?? this.margins;
+    const k = focus.station;
+    const xs = [LAYOUT.rack[k]!.x - RACK_WIDTH / 2 - 1, LAYOUT.machine[k]!.x + 3.2];
+    const at = this.zoneSpot(focus.zone);
+    if (at) xs.push(at.x - 3, at.x + 3);
+    this.span = { x0: Math.min(...xs), x1: Math.max(...xs) };
+  }
+
+  /** The stretch of line, along its length, that the camera closes in on, or null for the whole board. */
+  private span: { x0: number; x1: number } | null = null;
+  /** The margins the board has in play, which Check round's framing keeps its size near. */
+  private steady: Stage["margins"] = this.margins;
 
   setMargins(m: Partial<Stage["margins"]>): void {
     this.margins = { ...this.margins, ...m };
@@ -969,21 +1012,16 @@ export class Stage {
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
-    if (this.views.length > 1) {
-      // Of the views on offer, the one that draws the board largest, so the smallest scale. A view
-      // must beat the one before it by a clear margin, so a near tie never swaps the camera.
-      let best = this.views[0]!;
-      let bestScale = this.aim(best, w, h).scale;
-      for (const v of this.views.slice(1)) {
-        const scale = this.aim(v, w, h).scale;
-        if (scale < bestScale * 0.94) {
-          best = v;
-          bestScale = scale;
-        }
-      }
-      this.opts = { ...this.opts, view: best };
+    const view = this.opts.view ?? "standard";
+    let { scale, cx, cy } = this.aim(view, w, h, this.margins);
+    if (this.span) {
+      // Centred on the stretch in question, at the size that fits it in the room, but within FRAME_ZOOM
+      // of the board's size in play either way, so the line around it still reads as the same line.
+      const play = this.aim(view, w, h, this.steady).scale;
+      const near = this.aim(view, w, h, this.margins, this.span);
+      ({ cx, cy } = near);
+      scale = Math.min(play * FRAME_ZOOM, Math.max(play / FRAME_ZOOM, near.scale));
     }
-    const { scale, cx, cy } = this.aim(this.opts.view ?? "standard", w, h);
     this.camera.left = cx - (w / 2) * scale;
     this.camera.right = cx + (w / 2) * scale;
     this.camera.top = cy + (h / 2) * scale;
@@ -993,8 +1031,8 @@ export class Stage {
     this.root.dispatchEvent(new Event("stagefit"));
   }
 
-  /** Points the camera for a view and works out the scale and centre that fit the board in the margins. */
-  private aim(view: StageView, w: number, h: number): { scale: number; cx: number; cy: number } {
+  /** Points the camera for a view and works out the scale and centre that fit the board, or a stretch of it, in the margins. */
+  private aim(view: StageView, w: number, h: number, margins: Stage["margins"], span: { x0: number; x1: number } | null = null): { scale: number; cx: number; cy: number } {
     const target = new THREE.Vector3(0, 1.6, 1.2);
     const { yaw, pitch } = VIEWS[view];
     const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
@@ -1003,22 +1041,33 @@ export class Stage {
     this.camera.lookAt(target);
     this.camera.updateMatrixWorld();
     const { x0, x1, z0, z1 } = LAYOUT.slab;
-    const bounds = [
-      [x0, -1.2, z0],
-      [x0, -1.2, z1],
-      [x1, -1.2, z0],
-      [x1, -1.2, z1],
-      [LAYOUT.cabinet.x, 5.8, LAYOUT.cabinet.z - 0.3],
-      [LAYOUT.truck.x, 4.0, -1.4],
-      [LAYOUT.machine[1]!.x, 7.6, -1.2],
-    ].map(([x, y, z]) => new THREE.Vector3(x, y, z).applyMatrix4(this.camera.matrixWorldInverse));
+    const bounds = (
+      span
+        ? [
+            [span.x0, -1.2, z0],
+            [span.x0, -1.2, z1],
+            [span.x1, -1.2, z0],
+            [span.x1, -1.2, z1],
+            [span.x0, 7.6, -1.2],
+            [span.x1, 7.6, -1.2],
+          ]
+        : [
+            [x0, -1.2, z0],
+            [x0, -1.2, z1],
+            [x1, -1.2, z0],
+            [x1, -1.2, z1],
+            [LAYOUT.cabinet.x, 5.8, LAYOUT.cabinet.z - 0.3],
+            [LAYOUT.truck.x, 4.0, -1.4],
+            [LAYOUT.machine[1]!.x, 7.6, -1.2],
+          ]
+    ).map(([x, y, z]) => new THREE.Vector3(x, y, z).applyMatrix4(this.camera.matrixWorldInverse));
     const xs = bounds.map((v) => v.x);
     const ys = bounds.map((v) => v.y);
     const minX = Math.min(...xs);
     const maxX = Math.max(...xs);
     const minY = Math.min(...ys);
     const maxY = Math.max(...ys);
-    const { top, bottom, left, right } = this.margins;
+    const { top, bottom, left, right } = margins;
     const scale = Math.max((maxX - minX) / (w - left - right), (maxY - minY) / (h - top - bottom));
     // A wider right margin moves the line left, so the camera centre moves right.
     const cx = (minX + maxX) / 2 + ((right - left) / 2) * scale;

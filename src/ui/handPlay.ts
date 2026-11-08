@@ -17,7 +17,7 @@ import type { HandGame } from "../core/replay";
 import type { ActionBody, RunSettings } from "../core/types";
 import { modeLesson, stationsTakenDown } from "../board/summary";
 import { PRODUCTION_PINK } from "../board/three/models";
-import { Stage, targetKey, webglAvailable, type BoardView, type Target } from "../board/three/stage";
+import { Stage, targetKey, webglAvailable, type BoardView, type StageView, type Target } from "../board/three/stage";
 import { h, svg } from "./dom";
 import { handPlayFlatScreen } from "./handPlayFlat";
 import type { Screen } from "./screen";
@@ -148,8 +148,10 @@ function spread(items: Placed[], wide: number, fixed: DOMRect[]): { el: HTMLElem
           [o.left + o.w + 2 - m.left, 0],
           [o.left - 2 - (m.left + m.w), 0],
         ];
+        // A way off the side of the screen costs most of all, since the word would be pulled back onto it.
         const cost = ([dx, dy]: [number, number]) =>
           boxes.reduce((sum, n) => (n === m ? sum : sum + Math.max(0, Math.min(m.left + dx + m.w, n.left + n.w) - Math.max(m.left + dx, n.left)) * Math.max(0, Math.min(m.top + dy + m.h, n.top + n.h) - Math.max(m.top + dy, n.top))), 0) * 4 +
+          (Math.max(0, 4 - (m.left + dx)) + Math.max(0, m.left + dx + m.w - (wide - 4))) * 1000 +
           Math.abs(dx) +
           Math.abs(dy);
         const [dx, dy] = ways.reduce((best, way) => (cost(way) < cost(best) ? way : best));
@@ -296,7 +298,17 @@ function gameScreen(link?: GroupLink): GameBoard {
   const coachRuleFold = h("details", { class: "coach-rule-fold", hidden: true }, h("summary", {}, "The rule"), coachRuleText);
   /** On a phone, what a move did is said here, in the coach, instead of in a toast over the board. */
   const coachNews = h("p", { class: "coach-news", hidden: true });
-  const coach = h("aside", { class: "coach", "aria-live": "polite", "data-coach": "" }, h("span", { class: "coach-eyebrow" }, coachChip, coachEyebrowText), coachSaid, coachLine, coachRule, coachRuleFold, coachSteps, coachAction, coachNews);
+  /**
+   * What the coach says, between its top row and its button. On a desktop it is no box of its own. On a
+   * phone, Check round's finding scrolls here, under a fade and a cue while there is more, and the
+   * button to rewind stays in view below it.
+   */
+  const coachBody = h("div", { class: "coach-body" }, coachSaid, coachLine, coachRule, coachRuleFold, coachSteps);
+  const coachMore = h("span", { class: "coach-more", "aria-hidden": "true" }, "More below");
+  const coach = h("aside", { class: "coach", "aria-live": "polite", "data-coach": "" }, h("span", { class: "coach-eyebrow" }, coachChip, coachEyebrowText), coachBody, coachMore, coachAction, coachNews);
+  const markCoachMore = () => coach.classList.toggle("has-more", fit !== "desk" && coachBody.scrollHeight > coachBody.clientHeight + 2 && coachBody.scrollTop + coachBody.clientHeight < coachBody.scrollHeight - 4);
+  coachBody.addEventListener("scroll", markCoachMore, { passive: true });
+  coachRuleFold.addEventListener("toggle", () => placeLabels());
 
   const toast = h("div", { class: "plate-hud toast", role: "status" });
 
@@ -308,7 +320,9 @@ function gameScreen(link?: GroupLink): GameBoard {
   const planRow = h("span", { class: "plan-row", "data-plan": "", hidden: true });
   const inUse = h("span", { class: "hud-num" });
   const floorStat = h("div", { class: "plate-hud hud-stat", "data-stat": "floor" }, h("span", { class: "hud-eyebrow" }, "On the floor"), inUse);
-  const autoBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-tool": "auto", onclick: () => void autoRound() }, icon(ICONS.auto), "Play the round");
+  /** On a phone, Play the round stands in the dock from round 1, so the dock keeps one height all level. Until round 4 it says when it opens. */
+  const autoHint = h("small", { class: "auto-hint" }, "Opens in round 4");
+  const autoBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-tool": "auto", onclick: () => void autoRound() }, icon(ICONS.auto), "Play the round", autoHint);
   const checkBtn = h("button", { class: "plate-hud tool", type: "button", "data-tool": "check", onclick: () => runCheck() }, icon(ICONS.check), h("span", {}, "Check round"));
   const rewindBtn = h("button", { class: "plate-hud tool", type: "button", "data-tool": "rewind", onclick: () => rewind() }, icon(ICONS.rewind), h("span", {}, "Rewind"));
   const pauseBtn = h("button", { class: "plate-hud tool tool-icon", type: "button", "aria-label": "Pause", "data-tool": "pause", hidden: group !== null, onclick: () => setPaused(true) }, icon(ICONS.pause));
@@ -409,6 +423,12 @@ function gameScreen(link?: GroupLink): GameBoard {
     ),
   );
 
+  // The level end's buttons stay at the card's foot on a phone, and its cue says while there is more to read above them.
+  const endCard = ending.querySelector<HTMLElement>(".overlay-card")!;
+  ending.querySelector(".overlay-actions")!.prepend(h("span", { class: "more-cue", "aria-hidden": "true" }, "Scroll for more"));
+  const markEndMore = () => endCard.classList.toggle("has-more", endCard.scrollTop + endCard.clientHeight < endCard.scrollHeight - 8);
+  endCard.addEventListener("scroll", markEndMore, { passive: true });
+
   const heading = h("h1", { class: "visually-hidden", tabindex: "-1" });
   const root = h(
     "div",
@@ -475,6 +495,15 @@ function gameScreen(link?: GroupLink): GameBoard {
   let fitSize = { w: innerWidth, h: innerHeight };
   /** The margins last given the board on a phone, so it is fitted again only when they change. */
   let phoneMargins = { top: 0, bottom: 0, left: 0, right: 0 };
+  /** What Check round's framing last closed in on, so the board is fitted again only when it changes. */
+  let phoneFrame = "";
+  /**
+   * A phone's camera, chosen once for the level and the way the phone is held: whichever draws the
+   * line largest in the room it has, the line climbing corner to corner or running across. It is
+   * chosen again only when the phone turns or the window really changes size, so the board never
+   * swaps views mid level.
+   */
+  let viewLock: { key: string; view: StageView } | null = null;
   /** Sets the layout for the window: the desktop's, or a phone's upright or sideways. */
   function applyFit(): void {
     const was = fit;
@@ -484,9 +513,13 @@ function gameScreen(link?: GroupLink): GameBoard {
     root.classList.toggle("is-phone", fit !== "desk");
     root.classList.toggle("is-portrait", fit === "portrait");
     root.classList.toggle("is-landscape", fit === "landscape");
-    // A phone's board takes whichever camera draws it largest in the room it has: the line climbing
-    // corner to corner, or running across, so a short wide room still gets a big board.
-    stage.setView(fit === "portrait" ? ["portrait", "standard"] : fit === "landscape" ? ["standard", "portrait"] : "standard");
+    // A phone's camera is chosen once its margins are known, in placePhone.
+    if (fit === "desk") {
+      viewLock = null;
+      delete root.dataset.view;
+      stage.frameOn(null);
+      stage.setView("standard");
+    }
     if (fit === "desk" && was !== "desk") stage.setMargins(deskMargins());
     // A phone's margins are worked out again for the new layout.
     if (fit !== was) phoneMargins = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -715,15 +748,22 @@ function gameScreen(link?: GroupLink): GameBoard {
     floorStat.classList.toggle("is-full", cap !== null && onFloor === cap);
     floorStat.classList.toggle("is-over", cap !== null && (onFloor > cap || session.bareJobs() > 0));
     // In a group the round is played for you only when you run every station.
-    autoBtn.hidden = session.round < 4 || over || (group !== null && group.stations().length < 3);
+    // On a phone it stands in the dock all level, waiting until round 4, so the board never refits for it.
+    const autoOpen = session.round >= 4 && !over;
+    autoBtn.hidden = (group !== null && group.stations().length < 3) || (fit === "desk" && !autoOpen);
+    autoHint.hidden = session.round >= 4;
     const offCap = releaseStep(session).wrong;
     // Playing on from a board over the cap would hide the mistake, so the round waits for a rewind.
-    autoBtn.disabled = autoplaying || paused || offCap;
+    autoBtn.disabled = autoplaying || paused || offCap || !autoOpen;
     autoBtn.title = offCap ? "Rewind to fix the floor first" : "";
     for (const [i, el] of counts.entries()) {
       const n = s.zones[`inbound.${i + 1}`]?.length ?? 0;
       el.querySelector("b")!.textContent = String(n);
     }
+    // On a phone a count takes a tap only when what it counts is this turn's to work. Any other count
+    // lets the tap through to the board under it, such as a machine it stands over.
+    const live = over || !mineNow() ? [] : actionable();
+    for (const [el, target] of countTargets) el.classList.toggle("is-live", live.includes(targetKey(target)));
     drawFloorWords();
     plates.forEach((el, i) => {
       if (group) {
@@ -744,6 +784,11 @@ function gameScreen(link?: GroupLink): GameBoard {
     if (sideClose) {
       // The panel fills a phone's screen, so a turn that comes round while it is open says so at its top.
       const yours = fit !== "desk" && !over && mineNow();
+      // As the turn comes round, the open sheet brings the player's own row, now playing, into view
+      // below its top, unless the player is typing in the chat.
+      if (yours && !sideClose.classList.contains("is-turn") && root.classList.contains("is-side-open") && !typing()) {
+        requestAnimationFrame(() => group?.side.querySelector(".group-member.is-playing")?.scrollIntoView({ block: "nearest" }));
+      }
       sideClose.textContent = yours ? "Your turn, back to the line" : "Back to the line";
       sideClose.classList.toggle("is-turn", yours);
     }
@@ -816,7 +861,8 @@ function gameScreen(link?: GroupLink): GameBoard {
       coachSteps.hidden = false;
     }
     coachSteps.replaceChildren(
-      ...list.map((st, i) => h("li", { class: st === next ? "is-now" : st.wrong ? "is-wrong" : st.blocked ? "is-blocked" : st.done ? "is-done" : "" }, h("i", {}, st.blocked ? "×" : st.done && st !== next ? "✓" : String(i + 1)), st.label)),
+      // A step the turn doesn't need is marked is-skip, which a phone shows dimmed.
+      ...list.map((st, i) => h("li", { class: st === next ? "is-now" : st.wrong ? "is-wrong" : st.blocked ? "is-blocked" : st.done ? "is-done" : !st.needed ? "is-skip" : "" }, h("i", {}, st.blocked ? "×" : st.done && st !== next ? "✓" : String(i + 1)), st.label)),
     );
 
     // Keyboard and screen reader actions mirror the clickable line.
@@ -854,6 +900,8 @@ function gameScreen(link?: GroupLink): GameBoard {
     root.style.setProperty("--u", `${stage.unit().toFixed(2)}px`);
     const phone = fit !== "desk";
     const wide = stageEl.clientWidth;
+    // On a phone, the floor's room starts under the HUD.
+    const roof = phone ? (root.querySelector(".hud-top")?.getBoundingClientRect().bottom ?? 0) - stageEl.getBoundingClientRect().top : 0;
     const put = (): Placed[] => {
       const placed: Placed[] = [];
       for (const el of words()) {
@@ -869,7 +917,11 @@ function gameScreen(link?: GroupLink): GameBoard {
           x = Math.min(wide - half - 4, Math.max(half + 4, x));
         }
         el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-        if (phone) placed.push({ el, x, y });
+        // While Check round's framing moves the board, a word whose spot is off the screen, or up
+        // under the HUD, goes with it.
+        const off = phone && (a.x < 0 || a.x > wide || a.y < roof);
+        el.classList.toggle("is-off", off);
+        if (phone && !off) placed.push({ el, x, y });
       }
       return placed;
     };
@@ -935,13 +987,18 @@ function gameScreen(link?: GroupLink): GameBoard {
   /** The coach's own room on an upright phone, which the board never gives up, whatever the coach says. */
   const coachRoom = () => (fit === "portrait" ? parseFloat(getComputedStyle(coach).minHeight) || 0 : 0);
 
-  /** The plates that stand over a phone's board, as boxes inside the stage, with the coach at its own room. */
+  /**
+   * The plates that stand over a phone's board, as boxes inside the stage. A coach that has grown
+   * past its room in play counts at its full height, so the words it would cover, such as the rack a
+   * turn asks for, step up clear of it. Check round's finding counts at the coach's room only, and
+   * the words under it wait out of sight.
+   */
   function phonePlates(): Box[] {
     const host = stageEl.getBoundingClientRect();
     const box = (r: DOMRect): Box => ({ left: r.left - host.left, right: r.right - host.left, top: r.top - host.top, bottom: r.bottom - host.top });
     const out = [...root.querySelectorAll(".hud-top .plate-hud, .dock")].filter((e) => e.getClientRects().length > 0).map((e) => box(e.getBoundingClientRect()));
     const c = box(coach.getBoundingClientRect());
-    out.push(fit === "portrait" ? { ...c, top: c.bottom - coachRoom() } : c);
+    out.push(fit === "portrait" && coach.classList.contains("is-check") ? { ...c, top: c.bottom - coachRoom() } : c);
     return out;
   }
 
@@ -1004,10 +1061,14 @@ function gameScreen(link?: GroupLink): GameBoard {
     // Sideways the coach has the rail's height and no more, so where its words run past it, it
     // tightens: first the steps go (its line names the step in hand), then its type gets smaller.
     // Check round's finding scrolls instead, under its pinned button.
-    coach.classList.remove("is-tight", "is-tighter");
+    // If even that runs past it, what a move did leaves the coach for the toast over the board, since a
+    // line cut off partway says nothing.
+    coach.classList.remove("is-tight", "is-tighter", "is-tightest");
     const over = () => fit === "landscape" && !coach.classList.contains("is-check") && coach.scrollHeight > coach.clientHeight + 1;
     if (over()) coach.classList.add("is-tight");
     if (over()) coach.classList.add("is-tighter");
+    if (over()) coach.classList.add("is-tightest");
+    markCoachMore();
     const dock = root.querySelector(".hud-bottom")!.getBoundingClientRect();
     const top = root.querySelector(".hud-top")!.getBoundingClientRect();
     root.style.setProperty("--dock-room", `${Math.round(innerHeight - dock.top)}px`);
@@ -1022,7 +1083,7 @@ function gameScreen(link?: GroupLink): GameBoard {
     let to = { x: target.x, y: target.y };
     const plate = /^top\.(\d)$/.exec(anchor);
     const name = plate ? plates[Number(plate[1]) - 1] : null;
-    if (name && name.getClientRects().length > 0 && !name.classList.contains("is-covered")) {
+    if (name && name.getClientRects().length > 0 && !name.classList.contains("is-covered") && !name.classList.contains("is-off")) {
       const r = name.getBoundingClientRect();
       to = { x: (r.left + r.right) / 2 - host.left, y: r.bottom - host.top + 1 };
     }
@@ -1035,7 +1096,7 @@ function gameScreen(link?: GroupLink): GameBoard {
     leaderMask.replaceChildren(
       svg("rect", { x: "0", y: "0", width: "100%", height: "100%", fill: "#fff" }),
       ...words()
-        .filter((el) => el.getClientRects().length > 0 && el !== name && !el.classList.contains("is-covered"))
+        .filter((el) => el.getClientRects().length > 0 && el !== name && !el.classList.contains("is-covered") && !el.classList.contains("is-off"))
         .map((el) => {
           const r = el.getBoundingClientRect();
           return svg("rect", { x: String(Math.round(r.left - host.left - 3)), y: String(Math.round(r.top - host.top - 3)), width: String(Math.round(r.width + 6)), height: String(Math.round(r.height + 6)), fill: "#000" });
@@ -1043,12 +1104,30 @@ function gameScreen(link?: GroupLink): GameBoard {
     );
     leaderLine.setAttribute("mask", `url(#${maskId})`);
     const gap = 6;
-    const margins = portrait
-      ? { top: Math.round(top.bottom) + gap + 26, bottom: Math.round(innerHeight - dock.top) + 6 + Math.round(coachRoom()) + gap + 12, left: gap, right: gap }
+    // The board's room in play, which the coach's own room and the dock leave the same all level.
+    const steady = portrait
+      ? { top: Math.round(top.bottom) + gap + 26, bottom: Math.round(innerHeight - dock.top) + 6 + Math.round(coachRoom()) + gap + 26, left: gap, right: gap }
       : { top: Math.round(top.bottom) + gap, bottom: gap, left: gap + 4, right: Math.round(innerWidth - Math.min(c.left, dock.left)) + gap };
-    const same = Object.entries(margins).every(([key, v]) => Math.abs(phoneMargins[key as keyof typeof margins] - v) < 2);
+    // Nothing can be measured until the game is on the page, so the board waits for its first real fit.
+    if (!root.isConnected || !stageEl.clientWidth) return;
+    const key = `${fit} ${fitSize.w}x${fitSize.h} ${mode}`;
+    if (viewLock?.key !== key) {
+      const view = stage.bestView(portrait ? ["portrait", "standard"] : ["standard", "portrait"], steady);
+      if (!view) return;
+      viewLock = { key, view };
+      stage.setView(view);
+      root.dataset.view = view;
+    }
+    // Upright, Check round's finding stands over the foot of the board, so for as long as it is up the
+    // board closes in on the station it is about, in the room above it. The camera stays as it was.
+    const finding = portrait && check && check.kind !== "allRight" && session.round <= rounds() ? check : null;
+    const margins = finding ? { ...steady, bottom: Math.round(host.bottom - c.top) + gap + 4 } : steady;
+    const frame = finding ? `${finding.station} ${finding.first.zone}` : "";
+    const same = frame === phoneFrame && Object.entries(margins).every(([k, v]) => Math.abs(phoneMargins[k as keyof typeof margins] - v) < 2);
     if (same) return;
     phoneMargins = margins;
+    phoneFrame = frame;
+    stage.frameOn(finding ? { station: finding.station, zone: finding.first.zone } : null, steady);
     // Fitting the board again calls back here through stagefit, with the labels on the new board.
     stage.setMargins(margins);
   }
@@ -1115,8 +1194,8 @@ function gameScreen(link?: GroupLink): GameBoard {
     ending.hidden = false;
     // The results read from the top, so moving focus to the first button must not scroll the card down to it.
     ending.querySelector<HTMLElement>(".game-btn")?.focus({ preventScroll: true });
-    const card = ending.querySelector<HTMLElement>(".overlay-card");
-    if (card) card.scrollTop = 0;
+    endCard.scrollTop = 0;
+    requestAnimationFrame(markEndMore);
   }
 
   // ---------- Actions ----------
@@ -1457,9 +1536,17 @@ function gameScreen(link?: GroupLink): GameBoard {
     }
     plate.replaceChildren(...words);
     plate.classList.add("is-on");
-    toastTimer = window.setTimeout(() => plate.classList.remove("is-on"), ms);
+    toastTimer = window.setTimeout(() => {
+      plate.classList.remove("is-on");
+      toast.classList.remove("is-on");
+    }, ms);
     // A longer coach may now cover more of the board, or need to tighten to fit the rail.
     if (fit !== "desk") placeLabels();
+    // A coach with no room left for it says it in the toast instead.
+    if (fit !== "desk" && coach.classList.contains("is-tightest")) {
+      toast.replaceChildren(...[...coachNews.childNodes].map((n) => n.cloneNode(true)));
+      toast.classList.add("is-on");
+    }
   }
 
   function notify(text: string): void {
@@ -1503,10 +1590,14 @@ function gameScreen(link?: GroupLink): GameBoard {
     // A phone's on screen keyboard can take the bottom of the window away while the player types in
     // the group chat. The phone has not turned, so the layout stays as it was.
     const keyboard = typing() && fit !== "desk" && innerWidth === fitSize.w && innerHeight < fitSize.h;
-    if (!keyboard && fitOf() !== fit) applyFit();
-    else if (!keyboard) fitSize = { w: innerWidth, h: innerHeight };
+    if (!keyboard && fitOf() !== fit) {
+      applyFit();
+      // The dock and the coach differ between layouts, such as Play the round waiting in a phone's dock.
+      draw(false);
+    } else if (!keyboard) fitSize = { w: innerWidth, h: innerHeight };
     placeLabels();
     if (!intro.hidden) markMore();
+    if (!ending.hidden) markEndMore();
     if (keyboard) keepInputInView();
   };
   /** Keeps the box the player types in above the keyboard. */

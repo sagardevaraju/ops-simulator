@@ -475,6 +475,11 @@ test("on phones, the group's board fits, its panel opens as a sheet, and the cha
   await ada.page.setViewportSize({ width: upright.width, height: Math.round(upright.height * 0.55) });
   await expect(board(ada.page)).toHaveClass(/is-portrait/);
   await expect(side.locator(".chat-form input")).toBeInViewport({ ratio: 1 });
+  // Whatever the sheet scrolls into view stops below Back to the line, and Playing now stays whole.
+  const pad = await side.evaluate((el) => parseFloat(getComputedStyle(el).scrollPaddingTop));
+  const head = await side.locator(".group-side-close").evaluate((el) => el.getBoundingClientRect().height);
+  expect(pad).toBeGreaterThanOrEqual(head);
+  expect(await side.locator(".group-member-now").evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).whiteSpace === "nowrap")).toBe(true);
   await ada.page.setViewportSize(upright);
   await side.locator(".group-side-close").tap();
   await expect(side).not.toBeInViewport();
