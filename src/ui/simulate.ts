@@ -8,6 +8,7 @@
  * The screen is hand play's game frame (src/board/game.css): the line fills the window, the round
  * and the way back home float on top, the run controls sit in a dock at the bottom, the live
  * numbers stand in a slim rail on the right, and the settings slide over that rail when wanted.
+ * On a phone the same parts stack in a grid instead, with Settings and Summary as sheets (see PHONE).
  */
 import "../board/board.css";
 import "../board/game.css";
@@ -1294,7 +1295,7 @@ export function simulateScreen(): Screen {
   placeRound();
   setDrawer(drawerOpen);
 
-  // Turning a phone, or a window crossing the phone size, moves the round and redraws the Summary handle.
+  // A window crossing the phone size moves the round and redraws the Summary handle. Turning a phone keeps it a phone, and the resize refits the line.
   const onPhone = () => {
     placeRound();
     layoutSide();

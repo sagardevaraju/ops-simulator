@@ -1294,6 +1294,11 @@
     text-overflow: ellipsis;
   }
 
+  /* The key hints need room the phone dock gives to the words, so they wait for a bigger window. */
+  .sim-dock kbd {
+    display: none;
+  }
+
   /* The round, read like the time on a player's controls. */
   .sim .sim-dock .sim-round {
     grid-area: round;
@@ -1702,16 +1707,34 @@
     width: min(360px, 50vw);
   }
 
+  /* A sheet slides in from just inside the window's edge, so it never pokes past it on the way. */
+  .sim[data-drawer="closed"] .sim-drawer,
+  .sim[data-summary="closed"] .sim-rail {
+    transform: translateX(12px);
+  }
+
+  @starting-style {
+    .sim[data-summary="open"] .sim-rail,
+    .sim[data-drawer="open"] .sim-drawer {
+      transform: translateX(12px);
+    }
+  }
+
   .sim-drawer-lede {
     display: none;
   }
 
-  /* The panel leaves the tools in reach, since the bar is wide enough without them. */
+  /* The panel leaves the tools in reach, since the bar is wide enough without them, and keeps left of an open sheet. */
   .sim .sim-panel,
-  .sim.is-compare .sim-panel,
-  .sim.is-compare[data-side="open"] .sim-panel {
+  .sim.is-compare .sim-panel {
     top: 8px;
     right: calc(var(--tools-w) + var(--gutter) + 10px);
+  }
+
+  .sim[data-side="open"] .sim-panel,
+  .sim.is-compare[data-side="open"] .sim-panel {
+    top: 8px;
+    right: calc(min(360px, 50vw) + var(--gutter) + 10px);
   }
 
   .sim.is-compare .sim-boards {
