@@ -16,6 +16,7 @@ import { HandSession, MODE_IDS, type ModeId, type Outcome, type StepKind } from 
 import { modeLesson } from "../board/summary";
 import { h, svg } from "./dom";
 import type { GameBoard, GroupLink } from "./handPlay";
+import { tapWords } from "./phone";
 
 type Step = { kind: StepKind; label: string; hint: string; disabled: boolean; pressed: boolean; needed: boolean };
 
@@ -327,7 +328,7 @@ export function handPlayFlatScreen(link?: GroupLink): GameBoard {
     checkButton.disabled = busy;
     restartButton.disabled = busy;
     holdButton.hidden = selected === null;
-    if (selected === null) holdText.textContent = `${HOLD_WORDS.intro} Click a machine on the floor to pick it.`;
+    if (selected === null) holdText.textContent = tapWords(`${HOLD_WORDS.intro} Click a machine on the floor to pick it.`);
     else {
       const k = selected;
       const status = session.holdStatus(k);
@@ -340,7 +341,7 @@ export function handPlayFlatScreen(link?: GroupLink): GameBoard {
     nameplate.textContent = group ? `Group hand play, ${MODE_COPY[mode].name}` : `Hand play, ${MODE_COPY[mode].name}`;
     // One line up top, so the turn panel stays near the floor. The rest waits behind the disclosure.
     lede.replaceChildren(h("p", { class: "lede" }, MODE_COPY[mode].intro[0]!));
-    more.replaceChildren(...MODE_COPY[mode].intro.slice(1).map((line) => h("p", {}, line)));
+    more.replaceChildren(...MODE_COPY[mode].intro.slice(1).map((line) => h("p", {}, tapWords(line))));
     const kanban = (look: string, color: string, words: string) => {
       const mark = svg("text", { x: 6, y: 12.5, "text-anchor": "middle", fill: "#fff", "font-size": 10, "font-weight": 900 });
       mark.textContent = look;
@@ -384,6 +385,7 @@ export function handPlayFlatScreen(link?: GroupLink): GameBoard {
       selected,
       animate,
     });
+    followActive();
     root.dataset.round = String(session.round);
     root.dataset.active = String(session.active);
     root.dataset.mode = mode;
@@ -391,6 +393,24 @@ export function handPlayFlatScreen(link?: GroupLink): GameBoard {
     drawTurn();
     drawCheck();
     drawTally();
+  }
+
+  /** On a phone the floor scrolls sideways, so it brings the station whose turn it is into view. */
+  let shownActive = 0;
+  function followActive(): void {
+    // The first draw comes before the page is on screen, so it waits a frame to measure.
+    requestAnimationFrame(() => {
+      if (alive) centreActive();
+    });
+  }
+  function centreActive(): void {
+    const scroller = root.querySelector<HTMLElement>(".floor-scroll");
+    const station = floor.root.querySelector<SVGGElement>(`[data-station="${session.active}"]`);
+    if (!scroller || !station || !scroller.isConnected || scroller.scrollWidth <= scroller.clientWidth + 1 || shownActive === session.active) return;
+    shownActive = session.active;
+    const box = station.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    scroller.scrollTo({ left: scroller.scrollLeft + box.left + box.width / 2 - (view.left + view.width / 2), behavior: reduced() ? "auto" : "smooth" });
   }
 
   // ---------- Actions ----------

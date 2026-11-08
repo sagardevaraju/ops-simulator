@@ -39,6 +39,8 @@ function outboundSpot(k: number): THREE.Vector3 {
   const rack = LAYOUT.rack[k + 1]!;
   return new THREE.Vector3(rack.x - RACK_WIDTH / 2 + OUT_TABLE_WIDTH / 2 - 0.2, 0, -3.05);
 }
+/** How far Check round's framing on a phone may take the board from its size in play, either way. */
+const FRAME_ZOOM = 1.5;
 /** A job moving to a new zone, in milliseconds. One move at a time, then it settles. */
 const MOVE_MS = 560;
 const SHIFT_MS = 320;
@@ -80,7 +82,10 @@ export const targetKey = (t: Target) => `${t.kind}.${t.station}`;
 
 export type Anchors = Record<string, { x: number; y: number; visible: boolean }>;
 export type StageOptions = {
-  /** No post processing and no idle motion, for automated tests on a software renderer. */
+  /**
+   * No post processing and no idle motion, for automated tests on a software renderer. A phone
+   * draws the lite board too, whatever this says, unless the address asks for ?quality=full.
+   */
   lite?: boolean;
   /** Render only when the board changes and never tween, for still screenshots. */
   still?: boolean;
@@ -102,17 +107,49 @@ export type StageOptions = {
   view?: StageView;
 };
 
-export type StageView = "standard" | "side";
+export type StageView = "standard" | "side" | "portrait";
 
 /** The camera's turn about the vertical and its tilt down onto the floor, in radians, for each view. */
 const VIEWS: Record<StageView, { yaw: number; pitch: number }> = {
   standard: { yaw: -0.26, pitch: 0.84 },
   side: { yaw: -0.03, pitch: 0.7 },
+  // A phone held upright: the camera swings round to the head of the line and looks further down,
+  // so the line climbs the screen corner to corner and fills a tall, narrow window.
+  portrait: { yaw: -0.78, pitch: 1.05 },
 };
 
 /** The site is dark only, so the stage always uses the night palette. */
 function themeNow(): "day" | "night" {
   return "night";
+}
+
+/**
+ * A phone: a small screen worked by a finger. Its GPU can't afford the full board's ambient
+ * occlusion, two outline passes, bloom and a 4096 shadow map, so it gets the lite board, with a
+ * few cheap stand ins for what the post processing showed.
+ */
+export function phoneDevice(): boolean {
+  try {
+    return matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) <= 600;
+  } catch {
+    return false;
+  }
+}
+
+/** A soft round glow, drawn once, for a lamp that must read without bloom. */
+let glowMap: THREE.CanvasTexture | null = null;
+function glowTexture(): THREE.CanvasTexture {
+  glowMap ??= texture(
+    canvas(64, 64, (g) => {
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, "rgba(255,255,255,1)");
+      grad.addColorStop(0.25, "rgba(255,255,255,0.75)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+    }),
+  );
+  return glowMap;
 }
 
 /** Whether this browser can draw the 3D board at all. */
@@ -279,10 +316,18 @@ export class Stage {
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private opts: StageOptions;
+  /** No post processing, as asked, or because this is a phone. */
+  private lite: boolean;
+  /** A phone's lite board: stand ins for the outlines and the bloom, and taps that forgive a near miss. */
+  private phone = phoneDevice();
+  /** Check round's marking where there is no outline pass: a ring on the floor in the finding's colour. */
+  private focusRing: THREE.Mesh | null = null;
+  private downGlow: Record<number, THREE.Sprite> = {};
 
   constructor(root: HTMLElement, opts: StageOptions = {}) {
     this.root = root;
     this.opts = opts;
+    this.lite = !!opts.lite || (this.phone && new URLSearchParams(location.search).get("quality") !== "full");
     this.setup = opts.board ?? CONWIP_BOARD;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -296,7 +341,7 @@ export class Stage {
     this.palette = PALETTES[themeNow()];
     this.scene.add(this.world);
 
-    if (!opts.lite) {
+    if (!this.lite) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       const ao = new GTAOPass(this.scene, this.camera, 512, 512);
@@ -339,6 +384,64 @@ export class Stage {
     return this.reduced || !!this.opts.still;
   }
 
+  /** Swings the camera to another view, such as a phone turned upright. */
+  setView(view: StageView): void {
+    if ((this.opts.view ?? "standard") === view) return;
+    this.opts = { ...this.opts, view };
+    this.fit();
+  }
+
+  /**
+   * Of the views given, the one that draws the whole board largest in the room these margins leave,
+   * so a phone can choose its camera once and keep it. A view must beat the one before it by a
+   * clear margin, so a near tie keeps the first. The camera is left as it was. Null while the stage
+   * has no size yet, such as before it is on the page, since nothing can be measured then.
+   */
+  bestView(views: readonly StageView[], margins: Stage["margins"]): StageView | null {
+    const w = this.root.clientWidth;
+    const h = this.root.clientHeight;
+    if (!w || !h || views.length === 0) return null;
+    const pos = this.camera.position.clone();
+    const turn = this.camera.quaternion.clone();
+    let best = views[0]!;
+    let bestScale = this.aim(best, w, h, margins).scale;
+    for (const v of views.slice(1)) {
+      const scale = this.aim(v, w, h, margins).scale;
+      if (scale < bestScale * 0.94) {
+        best = v;
+        bestScale = scale;
+      }
+    }
+    this.camera.position.copy(pos);
+    this.camera.quaternion.copy(turn);
+    this.camera.updateMatrixWorld();
+    return best;
+  }
+
+  /**
+   * Check round on a phone: the camera moves onto the stretch of line a station and a zone stand on,
+   * so the finding can be seen in the little room the coach leaves. The board keeps close to the size
+   * it has in play, in the margins given as steady, so it reads as the same line moved, not a new one.
+   * Null frames the whole board again. The next fit, such as setMargins, applies it.
+   */
+  frameOn(focus: { station: number; zone: string } | null, steady?: Stage["margins"]): void {
+    if (!focus) {
+      this.span = null;
+      return;
+    }
+    this.steady = steady ?? this.margins;
+    const k = focus.station;
+    const xs = [LAYOUT.rack[k]!.x - RACK_WIDTH / 2 - 1, LAYOUT.machine[k]!.x + 3.2];
+    const at = this.zoneSpot(focus.zone);
+    if (at) xs.push(at.x - 3, at.x + 3);
+    this.span = { x0: Math.min(...xs), x1: Math.max(...xs) };
+  }
+
+  /** The stretch of line, along its length, that the camera closes in on, or null for the whole board. */
+  private span: { x0: number; x1: number } | null = null;
+  /** The margins the board has in play, which Check round's framing keeps its size near. */
+  private steady: Stage["margins"] = this.margins;
+
   setMargins(m: Partial<Stage["margins"]>): void {
     this.margins = { ...this.margins, ...m };
     this.fit();
@@ -362,6 +465,7 @@ export class Stage {
 
   private rebuild(): void {
     this.world.clear();
+    this.downGlow = {};
     this.crates.clear();
     this.tweens = [];
     this.landing = 0;
@@ -405,7 +509,7 @@ export class Stage {
     const sun = new THREE.DirectionalLight(p.sunColor, p.sun);
     sun.position.set(-16, 34, 22);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(this.opts.lite ? 2048 : 4096, this.opts.lite ? 1024 : 2048);
+    sun.shadow.mapSize.set(this.lite ? 2048 : 4096, this.lite ? 1024 : 2048);
     sun.shadow.bias = -0.0003;
     sun.shadow.normalBias = 0.02;
     Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 22, bottom: -22, near: 1, far: 100 });
@@ -455,6 +559,22 @@ export class Stage {
         list.push({ material: own, base: own.color.clone() });
       });
       this.dimmable[k] = list;
+      if (this.lite && this.phone) {
+        // Without bloom a red lamp is a small dull dot, so a down machine gets a glow round its lamp.
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xff4a3a, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+        let lamp: THREE.Object3D | null = null;
+        m.group.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh && (o as THREE.Mesh).material === m.lamps.down) lamp = o;
+        });
+        m.group.updateMatrixWorld(true);
+        const at = lamp ? (lamp as THREE.Object3D).getWorldPosition(new THREE.Vector3()).sub(m.group.position) : new THREE.Vector3(0, 4, 0);
+        glow.position.copy(at);
+        glow.scale.setScalar(3.4);
+        glow.renderOrder = 3;
+        glow.visible = false;
+        m.group.add(glow);
+        this.downGlow[k] = glow;
+      }
     }
     const belt = conveyor(p, 3.6);
     belt.position.copy(LAYOUT.conveyor);
@@ -466,7 +586,10 @@ export class Stage {
     this.tag(t, { kind: "ship", station: 3 });
     this.truckGroup = t;
     for (const k of [1, 2, 3]) {
-      this.hitBox({ kind: "machine", station: k }, [k === 3 ? 5.0 : 4.6, k === 1 ? 7.4 : 5.2, 3.6], LAYOUT.machine[k]!.clone().add(new THREE.Vector3(0, k === 1 ? 3.7 : 2.6, 0)));
+      // On a phone the machine's box also reaches forward over the floor where its name is written,
+      // so a tap on the name works the machine, as a finger on a small board expects.
+      if (this.phone) this.hitBox({ kind: "machine", station: k }, [5.4, k === 1 ? 7.4 : 5.2, 5.4], LAYOUT.machine[k]!.clone().add(new THREE.Vector3(0, k === 1 ? 3.7 : 2.6, 0.9)));
+      else this.hitBox({ kind: "machine", station: k }, [k === 3 ? 5.0 : 4.6, k === 1 ? 7.4 : 5.2, 3.6], LAYOUT.machine[k]!.clone().add(new THREE.Vector3(0, k === 1 ? 3.7 : 2.6, 0)));
       this.hitBox({ kind: "pile", station: k }, [RACK_WIDTH, 2.6, RACK.tierDepth * 3.2], LAYOUT.rack[k]!.clone().add(new THREE.Vector3(0, 1.3, 0)));
     }
     this.hitBox({ kind: "ship", station: 3 }, [9.6, 4.4, 3.6], new THREE.Vector3((LAYOUT.conveyor.x + LAYOUT.truck.x + 2) / 2, 2.2, LAYOUT.truck.z));
@@ -501,6 +624,14 @@ export class Stage {
     this.ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: p.signal, transparent: true, depthWrite: false, toneMapped: false }));
     this.ring.renderOrder = 1;
     this.world.add(this.ring);
+    if (this.lite && this.phone) {
+      const focusGeo = new THREE.RingGeometry(3.7, 4.05, 96);
+      focusGeo.rotateX(-Math.PI / 2);
+      this.focusRing = new THREE.Mesh(focusGeo, new THREE.MeshBasicMaterial({ color: 0xff6b5e, transparent: true, depthWrite: false, toneMapped: false }));
+      this.focusRing.renderOrder = 2;
+      this.focusRing.visible = false;
+      this.world.add(this.focusRing);
+    } else this.focusRing = null;
     this.needsRender = true;
   }
 
@@ -623,12 +754,14 @@ export class Stage {
         m.emissiveIntensity = on ? power : 0;
         m.color.set(on ? 0xffffff : p.lampOff);
       }
+      if (this.downGlow[k]) this.downGlow[k]!.visible = s === "down";
       const dim = view.active !== null && view.active !== k;
       // A machine taken down goes dark, far darker than a station that is only waiting its turn.
       const shade = view.held?.[k] ? 0.34 : dim ? 0.72 : 1;
       for (const d of this.dimmable[k] ?? []) d.material.color.copy(d.base).multiplyScalar(shade);
     }
     this.ring.visible = view.active !== null;
+    this.updateFocusRing();
     if (this.outline) this.outline.selectedObjects = view.active !== null ? [this.machines[view.active]!.group] : [];
     if (view.active !== null) {
       const m = LAYOUT.machine[view.active]!;
@@ -699,6 +832,34 @@ export class Stage {
   setFocus(focus: { zone: string; tone: "wrong" | "todo" } | null): void {
     this.focus = focus;
     this.updateHoverOutline();
+    this.updateFocusRing();
+  }
+
+  /** Where a zone stands on the floor, for the lite board's focus ring. */
+  private zoneSpot(zone: string): THREE.Vector3 | null {
+    const [kind, kText] = zone.split(".");
+    const k = Number(kText);
+    if (kind === "machine" && LAYOUT.machine[k]) return LAYOUT.machine[k]!.clone().add(new THREE.Vector3(0, 0, 0.3));
+    if (kind === "inbound" && LAYOUT.rack[k]) return LAYOUT.rack[k]!.clone().add(new THREE.Vector3(0, 0, 0.6));
+    if (kind === "outbound" && k < 3 && this.setup.outboundPiles) return outboundSpot(k);
+    if (kind === "outbound" || zone === "shipped") return LAYOUT.conveyor.clone().add(new THREE.Vector3(1.6, 0, 0));
+    if (kind === "box") {
+      const own = Number(zone.split(".")[2]);
+      if (this.cabinet && (own === 0 || zone === "box.M.1" || zone === "box.C.0")) return LAYOUT.cabinet.clone().add(new THREE.Vector3(0, 0, 1.4));
+      return LAYOUT.machine[own]?.clone() ?? null;
+    }
+    return null;
+  }
+
+  private updateFocusRing(): void {
+    if (!this.focusRing) return;
+    const at = this.focus ? this.zoneSpot(this.focus.zone) : null;
+    this.focusRing.visible = !!at;
+    if (at) {
+      this.focusRing.position.set(at.x, 0.03, at.z);
+      (this.focusRing.material as THREE.MeshBasicMaterial).color.set(this.focus!.tone === "wrong" ? 0xff6b5e : 0xffc23a);
+    }
+    this.needsRender = true;
   }
 
   private zoneObjects(zone: string): THREE.Object3D[] {
@@ -736,8 +897,29 @@ export class Stage {
   }
 
   private pick(event: PointerEvent | MouseEvent): Target | null {
+    return this.pickAt(event.clientX, event.clientY);
+  }
+
+  /**
+   * A finger is wider than a cursor, and a phone's board is small, so a tap that lands on nothing
+   * takes the nearest target within about 26 pixels: the same as a 52 pixel tap target.
+   */
+  private pickNear(x: number, y: number): Target | null {
+    const exact = this.pickAt(x, y);
+    if (exact || !this.phone) return exact;
+    for (const r of [10, 18, 26]) {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const near = this.pickAt(x + Math.cos(a) * r, y + Math.sin(a) * r);
+        if (near) return near;
+      }
+    }
+    return null;
+  }
+
+  private pickAt(x: number, y: number): Target | null {
     const rect = this.canvas.getBoundingClientRect();
-    this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    this.pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObjects(this.pickables, true);
     for (const hit of hits) {
@@ -766,7 +948,7 @@ export class Stage {
   };
 
   private onClick = (event: MouseEvent) => {
-    const t = this.pick(event);
+    const t = this.pickNear(event.clientX, event.clientY);
     if (t) this.opts.onPick?.(t);
     else this.opts.onMiss?.();
   };
@@ -830,34 +1012,16 @@ export class Stage {
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
-    const target = new THREE.Vector3(0, 1.6, 1.2);
-    const { yaw, pitch } = VIEWS[this.opts.view ?? "standard"];
-    const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-    this.camera.position.copy(target).addScaledVector(dir, 120);
-    this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(target);
-    this.camera.updateMatrixWorld();
-    const { x0, x1, z0, z1 } = LAYOUT.slab;
-    const bounds = [
-      [x0, -1.2, z0],
-      [x0, -1.2, z1],
-      [x1, -1.2, z0],
-      [x1, -1.2, z1],
-      [LAYOUT.cabinet.x, 5.8, LAYOUT.cabinet.z - 0.3],
-      [LAYOUT.truck.x, 4.0, -1.4],
-      [LAYOUT.machine[1]!.x, 7.6, -1.2],
-    ].map(([x, y, z]) => new THREE.Vector3(x, y, z).applyMatrix4(this.camera.matrixWorldInverse));
-    const xs = bounds.map((v) => v.x);
-    const ys = bounds.map((v) => v.y);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
-    const { top, bottom, left, right } = this.margins;
-    const scale = Math.max((maxX - minX) / (w - left - right), (maxY - minY) / (h - top - bottom));
-    // A wider right margin moves the line left, so the camera centre moves right.
-    const cx = (minX + maxX) / 2 + ((right - left) / 2) * scale;
-    const cy = (minY + maxY) / 2 + ((top - bottom) / 2) * scale;
+    const view = this.opts.view ?? "standard";
+    let { scale, cx, cy } = this.aim(view, w, h, this.margins);
+    if (this.span) {
+      // Centred on the stretch in question, at the size that fits it in the room, but within FRAME_ZOOM
+      // of the board's size in play either way, so the line around it still reads as the same line.
+      const play = this.aim(view, w, h, this.steady).scale;
+      const near = this.aim(view, w, h, this.margins, this.span);
+      ({ cx, cy } = near);
+      scale = Math.min(play * FRAME_ZOOM, Math.max(play / FRAME_ZOOM, near.scale));
+    }
     this.camera.left = cx - (w / 2) * scale;
     this.camera.right = cx + (w / 2) * scale;
     this.camera.top = cy + (h / 2) * scale;
@@ -867,9 +1031,53 @@ export class Stage {
     this.root.dispatchEvent(new Event("stagefit"));
   }
 
+  /** Points the camera for a view and works out the scale and centre that fit the board, or a stretch of it, in the margins. */
+  private aim(view: StageView, w: number, h: number, margins: Stage["margins"], span: { x0: number; x1: number } | null = null): { scale: number; cx: number; cy: number } {
+    const target = new THREE.Vector3(0, 1.6, 1.2);
+    const { yaw, pitch } = VIEWS[view];
+    const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    this.camera.position.copy(target).addScaledVector(dir, 120);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(target);
+    this.camera.updateMatrixWorld();
+    const { x0, x1, z0, z1 } = LAYOUT.slab;
+    const bounds = (
+      span
+        ? [
+            [span.x0, -1.2, z0],
+            [span.x0, -1.2, z1],
+            [span.x1, -1.2, z0],
+            [span.x1, -1.2, z1],
+            [span.x0, 7.6, -1.2],
+            [span.x1, 7.6, -1.2],
+          ]
+        : [
+            [x0, -1.2, z0],
+            [x0, -1.2, z1],
+            [x1, -1.2, z0],
+            [x1, -1.2, z1],
+            [LAYOUT.cabinet.x, 5.8, LAYOUT.cabinet.z - 0.3],
+            [LAYOUT.truck.x, 4.0, -1.4],
+            [LAYOUT.machine[1]!.x, 7.6, -1.2],
+          ]
+    ).map(([x, y, z]) => new THREE.Vector3(x, y, z).applyMatrix4(this.camera.matrixWorldInverse));
+    const xs = bounds.map((v) => v.x);
+    const ys = bounds.map((v) => v.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const { top, bottom, left, right } = margins;
+    const scale = Math.max((maxX - minX) / (w - left - right), (maxY - minY) / (h - top - bottom));
+    // A wider right margin moves the line left, so the camera centre moves right.
+    const cx = (minX + maxX) / 2 + ((right - left) / 2) * scale;
+    const cy = (minY + maxY) / 2 + ((top - bottom) / 2) * scale;
+    return { scale, cx, cy };
+  }
+
   private frame(): void {
     const now = performance.now();
-    const idle = !this.opts.lite && !this.instant;
+    const idle = !this.lite && !this.instant;
     const moving = this.tweens.length > 0 || this.shakes.length > 0;
     if (!this.needsRender && !moving && !idle) return;
     const t = idle ? (now - this.start) / 1000 : 0;

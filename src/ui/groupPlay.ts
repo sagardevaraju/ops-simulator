@@ -168,6 +168,9 @@ export function groupPlayScreen(options: GroupPlayOptions): GroupPlay {
     const drew = shared.take(u.actions, live);
     const moves = shared.log.length;
     if (!live && ready) addNews(moves === 0 ? "Your group's shift is ready to start." : `Caught up on your group's ${moves} moves so far.`);
+    // A teammate's new message marks the panel's button where the panel is folded away. The chat
+    // already on the server when this screen opened is not new.
+    if (live && u.chat.some((m) => !m.mine)) board?.chatArrived?.();
     paintMembers();
     if (!drew) board?.refresh();
   }

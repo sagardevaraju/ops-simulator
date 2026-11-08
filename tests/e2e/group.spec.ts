@@ -8,7 +8,7 @@
  * made, so nothing here can reach a real account.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { devices, expect, test, type Browser, type Page } from "@playwright/test";
 import { expectHouseWords, expectNoOverflow, expectNoOverlap, expectPlainWords, twoFrames } from "./helpers";
 
 const PORT = 4191;
@@ -382,6 +382,128 @@ test("a class plays the line by hand together, then makes its call", async ({ br
   await admin.page.getByRole("button", { name: "Press again to reveal now" }).click();
   for (const p of [ada.page, bo.page]) await expect(p.locator("h1")).toHaveText(/^(The reveal is in|The plan was)/, { timeout: 15_000 });
   for (const screen of [admin, ada, bo]) expect(screen.errors).toEqual([]);
+  await admin.page.getByRole("button", { name: "End session" }).click();
+  await admin.page.getByRole("button", { name: "Press again to end it" }).click();
+  for (const screen of [admin, ada, bo]) await screen.close();
+});
+
+/** One person on their own phone: a touch screen, held upright or sideways. */
+async function phoneDevice(browser: Browser, name: "iPhone 13" | "iPhone 13 landscape", hash: string): Promise<Opened> {
+  const { defaultBrowserType, ...device } = devices[name];
+  void defaultBrowserType;
+  const context = await browser.newContext({ ...device, baseURL: BASE, colorScheme: "dark" });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`/${hash}`);
+  return { page, errors, close: () => context.close() };
+}
+
+/** No page scroll, and the element sits wholly inside the window. */
+async function inWindow(page: Page, selector: string): Promise<void> {
+  await noSideScroll(page);
+  const box = await page.locator(selector).boundingBox();
+  const size = page.viewportSize()!;
+  expect(box, selector).not.toBeNull();
+  expect(box!.x >= 0 && box!.y >= 0 && box!.x + box!.width <= size.width + 1 && box!.y + box!.height <= size.height + 1, `${selector} inside the window`).toBe(true);
+}
+
+test("on phones, the group's board fits, its panel opens as a sheet, and the chat works", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const admin = await device(browser, 1440, 900, "#/admin");
+  await admin.page.locator("#admin-code").fill(INSTRUCTOR_CODE);
+  await admin.page.getByLabel("Your name, as your class will see it in chat").fill("Prof Watson");
+  await admin.page.getByRole("button", { name: "Start a class" }).click();
+  await expect(admin.page.locator(".step-kicker")).toHaveText("Hand play, CONWIP. 0 groups in.");
+  const classCode = (await admin.page.locator(".admin-code").innerText()).trim();
+
+  // Ada holds her phone upright, Bo holds his sideways. Ada runs Stations 1 and 2, Bo runs 3.
+  const ada = await phoneDevice(browser, "iPhone 13", "#/join");
+  await join(ada.page, "start", classCode, "Ada");
+  await expect(board(ada.page)).toBeVisible();
+  // The panel is folded away on a phone, so its words are read as text rather than as shown.
+  const groupCode = ((await ada.page.locator(".group-side .room-code").textContent()) ?? "").trim();
+  const bo = await phoneDevice(browser, "iPhone 13 landscape", "#/join");
+  await join(bo.page, "join", groupCode, "Bo");
+  await expect(board(bo.page)).toBeVisible();
+  await expect(ada.page.locator(".group-member")).toHaveCount(2, { timeout: 15_000 });
+  for (const p of [ada.page, bo.page]) {
+    await inWindow(p, "[data-start]");
+    await p.locator("[data-start]").tap();
+    await expect(board(p)).toHaveClass(/is-phone/);
+  }
+
+  // Whose turn it is stays in view on both phones, and so does End turn.
+  await expect(bo.page.locator("[data-turn-who]")).toHaveText("Your turn");
+  await expect(ada.page.locator("[data-turn-who]")).toHaveText("Bo's turn");
+  for (const p of [ada.page, bo.page]) {
+    await inWindow(p, "[data-turn-who]");
+    await inWindow(p, '[data-action="end"]');
+    await inWindow(p, '[data-tool="group"]');
+  }
+  await twoFrames(ada.page);
+  await ada.page.screenshot({ path: "docs/design_screens/group-play-phone-390x664.png", scale: "css", animations: "disabled" });
+  await twoFrames(bo.page);
+  await bo.page.screenshot({ path: "docs/design_screens/group-play-phone-750x342.png", scale: "css", animations: "disabled" });
+
+  // Ada opens the group's panel as a sheet over the board while Bo plays. The sheet fills her screen,
+  // so when Bo ends his turn, the top of the sheet says it is hers.
+  await ada.page.locator('[data-tool="group"]').tap();
+  const side = ada.page.locator(".group-side");
+  await expect(side).toBeInViewport({ ratio: 0.95 });
+  await expect(side.locator(".group-side-close")).toHaveText("Back to the line");
+  // Bo plays his turn by tapping End turn on his phone, after the steps.
+  await playTurn(bo.page);
+  await expect(ada.page.locator("[data-turn-who]")).toHaveText("Your turn", { timeout: 15_000 });
+  await expect(side.locator(".group-side-close")).toHaveText("Your turn, back to the line");
+  await expect(side.locator(".group-side-close")).toHaveClass(/is-turn/);
+  const sheet = await side.boundingBox();
+  expect(sheet!.width).toBeGreaterThanOrEqual(ada.page.viewportSize()!.width - 1);
+  await expect(side.locator(".group-member.is-playing")).toContainText("Ada");
+  await side.locator(".chat-form input").tap();
+  await side.locator(".chat-form input").fill("Starting Station 2 now");
+  await side.locator(".chat-form").getByRole("button", { name: "Send" }).tap();
+  await expect(side.locator(".chat-form input")).toHaveValue("");
+  await expect(bo.page.locator(".group-side .chat-msg")).toContainText(["Starting Station 2 now"], { timeout: 15_000 });
+  // Bo's panel is folded away, so his Group button carries a dot for the new message.
+  await expect(bo.page.locator('[data-tool="group"]')).toHaveClass(/has-unread/);
+  await expect(bo.page.locator('[data-tool="group"]')).toHaveAccessibleName(/new messages/);
+  await ada.page.screenshot({ path: "docs/design_screens/group-play-phone-sheet-390x664.png", scale: "css", animations: "disabled" });
+  // Where the keyboard takes the bottom of the window, the layout stays upright and the chat box in view.
+  const upright = ada.page.viewportSize()!;
+  await side.locator(".chat-form input").tap();
+  await ada.page.setViewportSize({ width: upright.width, height: Math.round(upright.height * 0.55) });
+  await expect(board(ada.page)).toHaveClass(/is-portrait/);
+  await expect(side.locator(".chat-form input")).toBeInViewport({ ratio: 1 });
+  // Whatever the sheet scrolls into view stops below Back to the line, and Playing now stays whole.
+  const pad = await side.evaluate((el) => parseFloat(getComputedStyle(el).scrollPaddingTop));
+  const head = await side.locator(".group-side-close").evaluate((el) => el.getBoundingClientRect().height);
+  expect(pad).toBeGreaterThanOrEqual(head);
+  expect(await side.locator(".group-member-now").evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).whiteSpace === "nowrap")).toBe(true);
+  await ada.page.setViewportSize(upright);
+  await side.locator(".group-side-close").tap();
+  await expect(side).not.toBeInViewport();
+  await inWindow(ada.page, "[data-turn-who]");
+
+  // Bo opens the sheet sideways too, and it closes again.
+  await bo.page.locator('[data-tool="group"]').tap();
+  await expect(bo.page.locator(".group-side")).toBeInViewport({ ratio: 0.95 });
+  await expect(bo.page.locator(".group-side .chat-msg")).toContainText(["Starting Station 2 now"]);
+  await expect(bo.page.locator('[data-tool="group"]')).not.toHaveClass(/has-unread/);
+  // Sideways the chat comes first, above the members, and the board behind the sheet dims.
+  const chatTop = (await bo.page.locator(".group-side .chat").boundingBox())!.y;
+  const membersTop = (await bo.page.locator(".group-side .group-card").boundingBox())!.y;
+  expect(chatTop).toBeLessThan(membersTop);
+  await expect(bo.page.locator(".group-side .chat-form input")).toBeInViewport();
+  await expect.poll(() => board(bo.page).evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("1");
+  await bo.page.screenshot({ path: "docs/design_screens/group-play-phone-sheet-750x342.png", scale: "css", animations: "disabled" });
+  await bo.page.locator(".group-side").getByRole("button", { name: "Back to the line" }).tap();
+  await expect(bo.page.locator(".group-side")).not.toBeInViewport();
+
+  for (const screen of [ada, bo]) {
+    await expectHouseWords(screen.page);
+    expect(screen.errors).toEqual([]);
+  }
   await admin.page.getByRole("button", { name: "End session" }).click();
   await admin.page.getByRole("button", { name: "Press again to end it" }).click();
   for (const screen of [admin, ada, bo]) await screen.close();

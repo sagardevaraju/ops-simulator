@@ -7,7 +7,7 @@
  * two lines on the same luck, and the old experiments screen still opens at its unlinked route.
  * Playwright drives the browser, so the board draws in its lite mode.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { devices, expect, test, type Page } from "@playwright/test";
 import { methodName, simMethods } from "../../src/ui/simModel";
 import { twoFrames, expectHouseWords, expectNoOverflow, expectNoOverlap, open, pageErrors, shoot, THEMES, WIDTHS } from "./helpers";
 
@@ -413,9 +413,11 @@ test("a machine clicked on the floor goes down next round and stays down until i
   await expect(panel(page)).toContainText("Down until you bring it back up.");
   await expectOneScreen(page);
   await shoot(page, "simulate-held-1440-dark", info);
-  await button.click();
+  // From the keyboard, since Safari doesn't focus a button it was clicked on.
+  await button.focus();
+  await page.keyboard.press("Enter");
   await expect(tag).toHaveText("Back up next round");
-  // Disabled for the click, yet still focusable, so a keyboard user keeps their place.
+  // Disabled for the press, yet still focusable, so a keyboard user keeps their place.
   await expect(button).toHaveAttribute("aria-disabled", "true");
   await expect(button).toBeFocused();
   await page.locator('[data-run="step"]').click();
@@ -719,4 +721,584 @@ test("the flat board draws each method's own floor: cards where it has them, and
   await expectNoOverlap(page);
   await expectNoOverflow(page);
   await shoot(page, "simulate-flat-mrp-1440-dark", info);
+});
+
+// ---------- Phones ----------
+
+/**
+ * Phones held upright and sideways, as Playwright's iPhone 13 emulates them: a touch screen with a
+ * phone's browser, at each size. The site's other browser checks stay at desktop widths.
+ */
+const PHONES = [
+  { name: "the first iPhone SE", device: "iPhone 13", width: 320, height: 568 },
+  { name: "iPhone SE", device: "iPhone 13", width: 375, height: 667 },
+  { name: "iPhone 13", device: "iPhone 13", width: 390, height: 664 },
+  { name: "a large phone", device: "iPhone 13", width: 430, height: 740 },
+  { name: "the first iPhone SE sideways", device: "iPhone 13 landscape", width: 568, height: 320 },
+  { name: "iPhone SE sideways", device: "iPhone 13 landscape", width: 667, height: 375 },
+  { name: "iPhone 13 sideways", device: "iPhone 13 landscape", width: 750, height: 342 },
+  { name: "a large phone sideways", device: "iPhone 13 landscape", width: 844, height: 390 },
+] as const;
+type Phone = (typeof PHONES)[number];
+
+/** A phone's browser at one size. The device's own browser type is left out, so the phone runs in the project's browser. */
+function phoneOptions(phone: Phone) {
+  const d = devices[phone.device];
+  return { userAgent: d.userAgent, deviceScaleFactor: d.deviceScaleFactor, isMobile: d.isMobile, hasTouch: d.hasTouch, viewport: { width: phone.width, height: phone.height }, screen: { width: phone.width, height: phone.height } };
+}
+
+const UPRIGHT = PHONES[2];
+const SIDEWAYS = PHONES[6];
+
+/** Opens the screen on a phone, recording page errors for pageErrors. */
+async function openPhone(page: Page): Promise<void> {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  (page as Page & { errors?: string[] }).errors = errors;
+  await page.goto("/#/simulate");
+  await page.evaluate(() => document.fonts.ready);
+  await twoFrames(page);
+}
+
+/**
+ * Everything fits the phone's window with nothing cut off or covered: no page scroll either way,
+ * every part of the screen inside the window, the dock, the copyright, the sentence and the line's
+ * band clear of each other and of any open panel, every control in the dock and the top bar at
+ * least 44 pixels each way, every word in the dock and the title whole, the speeds clear of each
+ * other, and every word on the floor at a size a phone reads, inside its own board, clear of a
+ * sheet and clear of every other word on the floor.
+ */
+async function expectPhoneFits(page: Page): Promise<void> {
+  // A sheet that just opened is still sliding in, so let every transition land first.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))));
+  const problems = await page.evaluate(() => {
+    const found: string[] = [];
+    const doc = document.documentElement;
+    const game = document.querySelector<HTMLElement>(".sim")!;
+    if (doc.scrollWidth > innerWidth + 1 || doc.scrollHeight > innerHeight + 1) found.push("the page scrolls");
+    if (game.scrollWidth > game.clientWidth + 1 || game.scrollHeight > game.clientHeight + 1) found.push("the screen runs past its frame");
+    const box = (selector: string): DOMRect | null => {
+      const e = document.querySelector<HTMLElement>(selector);
+      return e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden" ? e.getBoundingClientRect() : null;
+    };
+    const parts: Record<string, DOMRect | null> = {
+      title: box(".sim-title"),
+      tools: box(".hud-tools"),
+      sentence: box(".sim-say .sim-sentence"),
+      dock: box(".sim-dock"),
+      copyright: box(".sim .game-copyright"),
+      band: box(".sim-boards"),
+      summary: box(".sim-rail"),
+      settings: box(".sim-drawer"),
+      panel: box("[data-machine-panel]"),
+    };
+    const overlap = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    for (const [name, r] of Object.entries(parts)) {
+      if (r && (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5)) found.push(`${name} runs off the screen`);
+    }
+    const apart: [string, string][] = [
+      ["title", "tools"],
+      ["dock", "copyright"],
+      ["dock", "sentence"],
+      ["dock", "band"],
+      ["dock", "summary"],
+      ["dock", "settings"],
+      ["dock", "panel"],
+      ["copyright", "band"],
+      ["copyright", "summary"],
+      ["copyright", "settings"],
+      ["sentence", "band"],
+      ["panel", "band"],
+    ];
+    for (const [a, b] of apart) if (parts[a] && parts[b] && overlap(parts[a]!, parts[b]!)) found.push(`${a} overlaps ${b}`);
+    for (const e of document.querySelectorAll<HTMLElement>(".sim-dock button, .sim-dock .seg label, .hud-tools .tool, [data-machine-panel] button, .sim-drawer-head button, .sim-rail-head button")) {
+      if (e.getClientRects().length === 0) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 44 || r.height < 44) found.push(`${e.textContent?.trim() || e.getAttribute("aria-label")} is ${Math.round(r.width)} by ${Math.round(r.height)}`);
+    }
+    // A label kept for screen readers alone is clipped to a pixel on purpose. Every other word shows whole.
+    for (const e of document.querySelectorAll<HTMLElement>(".sim-dock-label, .sim-title .chip, .sim-dock .seg label, .hud-tools .tool span")) {
+      if (e.getClientRects().length === 0 || getComputedStyle(e).clip !== "auto") continue;
+      if (e.scrollWidth > e.clientWidth + 1) found.push(`"${e.textContent?.trim()}" is cut short`);
+    }
+    const speeds = [...document.querySelectorAll<HTMLElement>(".sim-dock .seg label")].map((e) => e.getBoundingClientRect());
+    for (let i = 1; i < speeds.length; i++) if (speeds[i]!.left < speeds[i - 1]!.right - 1) found.push(`speeds ${i} and ${i + 1} overlap`);
+    // A sheet that stands beside the line must leave its words clear. One that covers the whole band, as Settings do held upright, covers them on purpose.
+    const open = parts.summary ?? parts.settings;
+    const sheet = open && parts.band && open.left > parts.band.left + parts.band.width / 3 ? open : null;
+    for (const stage of document.querySelectorAll<HTMLElement>(".sim-stage")) {
+      const s = stage.getBoundingClientRect();
+      for (const e of stage.querySelectorAll<HTMLElement>(".floor-word, .floor-num, .sim-tag")) {
+        if (e.getClientRects().length === 0) continue;
+        const r = e.getBoundingClientRect();
+        const name = e.textContent?.trim();
+        if (r.left < s.left - 2 || r.right > s.right + 2 || r.top < s.top - 2 || r.bottom > s.bottom + 2) found.push(`"${name}" leaves its board`);
+        // In compare held sideways a sheet covers Line B whole, so only Line A's words must stay clear of it.
+        const covered = sheet !== null && s.left >= sheet.left - 2;
+        if (sheet && !covered && overlap(r, sheet)) found.push(`"${name}" sits under a sheet`);
+      }
+      const words = [...stage.querySelectorAll<HTMLElement>(".floor-word, .floor-num, .sim-tag, .floor-chip")].filter((e) => e.getClientRects().length > 0 && e.offsetWidth > 0);
+      for (let i = 0; i < words.length; i++) {
+        for (let j = i + 1; j < words.length; j++) {
+          if (overlap(words[i]!.getBoundingClientRect(), words[j]!.getBoundingClientRect())) found.push(`"${words[i]!.textContent?.trim()}" and "${words[j]!.textContent?.trim()}" overlap`);
+        }
+      }
+      for (const e of stage.querySelectorAll<HTMLElement>(".floor-word")) if (e.offsetWidth > 0 && parseFloat(getComputedStyle(e).fontSize) < 12) found.push(`"${e.textContent}" is under 12 pixels`);
+      for (const e of stage.querySelectorAll<HTMLElement>(".floor-num small, .floor-num em")) if (e.offsetWidth > 0 && parseFloat(getComputedStyle(e).fontSize) < 11) found.push(`"${e.textContent}" is under 11 pixels`);
+    }
+    return found;
+  });
+  expect(problems, "the screen fits the phone").toEqual([]);
+}
+
+/** Taps the middle of a station's machine on a 3D board, just above its name on the floor. */
+async function tapMachine(page: Page, station: number, board = 0): Promise<void> {
+  const name = page.locator(".sim-stage").nth(board).locator(`.floor-word[data-anchor="plate.${station}"]`);
+  const box = (await name.boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y - box.height * 1.2);
+  await expect(panel(page)).toBeVisible();
+  await expect(panel(page)).toHaveAttribute("data-station", String(station));
+}
+
+/** Plays at the fastest speed by tapping, until the counter reaches the round, then pauses. */
+async function tapRunTo(page: Page, target: number): Promise<void> {
+  await page.locator(".sim-dock label", { hasText: "Fastest" }).tap();
+  await page.locator('[data-run="play"]').tap();
+  await expect.poll(() => round(page), { timeout: 150_000 }).toBeGreaterThanOrEqual(target);
+  await page.locator('[data-run="play"]').tap();
+  await expect(sim(page)).toHaveAttribute("data-running", "false");
+}
+
+/** The element at a point is the given control, or inside it, so nothing covers it. */
+async function expectReachable(page: Page, selector: string): Promise<void> {
+  const free = await page.locator(selector).evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return hit !== null && (hit === e || e.contains(hit));
+  });
+  expect(free, `${selector} can be tapped`).toBe(true);
+}
+
+for (const phone of PHONES) {
+  test.describe(`on ${phone.name}, ${phone.width} by ${phone.height}`, () => {
+    test.use(phoneOptions(phone));
+
+    test("the line shows first, then runs and fits the window with nothing cut off or covered", async ({ page }, info) => {
+      await openPhone(page);
+      // The board shows first, with Settings one tap away, and the keyboard hints stay hidden on a touch screen.
+      await expect(drawer(page)).toBeHidden();
+      await expect(summary(page)).toBeHidden();
+      await expect(settingsButton(page)).toHaveAttribute("aria-expanded", "false");
+      await expect(page.locator(".sim-sentence")).toHaveText("Press Play and the line runs itself, one round at a time.");
+      await expect(page.locator(".sim kbd").first()).toBeAttached();
+      for (const kbd of await page.locator(".sim kbd").all()) await expect(kbd).toBeHidden();
+      // The round reads in the dock, beside the speed.
+      await expect(page.locator(".sim-dock .sim-round")).toHaveCount(1);
+      for (const run of ["play", "step", "reset"]) await expectReachable(page, `[data-run="${run}"]`);
+      await expectPhoneFits(page);
+      await expectCopyrightClear(page);
+      await tapRunTo(page, 20);
+      await expect(page.locator(".sim-sentence")).not.toHaveText("Press Play and the line runs itself, one round at a time.");
+      await expect(page.locator(".sim-dock .sim-round")).toContainText(String(await round(page)));
+      await expectPhoneFits(page);
+      await expectCopyrightClear(page);
+      await expectNoOverlap(page);
+      await expectNoOverflow(page);
+      // The board takes a fair share of the window: the whole width, less the gutters.
+      const band = (await page.locator(".sim-boards").boundingBox())!;
+      expect(band.width).toBeGreaterThan(phone.width - 30);
+      await shoot(page, `simulate-phone-${phone.width}x${phone.height}`, info);
+      expect(pageErrors(page)).toEqual([]);
+    });
+  });
+}
+
+test.describe("on a phone held upright", () => {
+  test.use(phoneOptions(UPRIGHT));
+
+  test("Settings and Summary open as sheets, one at a time, and close again", async ({ page }, info) => {
+    await openPhone(page);
+    await settingsButton(page).tap();
+    await expect(drawer(page)).toBeVisible();
+    await expect(settingsButton(page)).toHaveAttribute("aria-expanded", "true");
+    // The sheet leaves the top bar and the dock in reach, so Play and its own close are a tap away.
+    await expectReachable(page, '[data-run="play"]');
+    await expectReachable(page, "[data-drawer-close]");
+    await expectReachable(page, "[data-summary-toggle]");
+    await expectPhoneFits(page);
+    await expectNoOverlap(page);
+    await shoot(page, "simulate-phone-settings-390x664", info);
+    await page.locator("[data-drawer-close]").tap();
+    await expect(drawer(page)).toBeHidden();
+    await expect(settingsButton(page)).toHaveAttribute("aria-expanded", "false");
+    // Closing Settings never opens Summary by itself.
+    await expect(summary(page)).toBeHidden();
+    await tapRunTo(page, 12);
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    await expect(summaryHandle(page)).toHaveAttribute("aria-expanded", "true");
+    // Summary takes the sentence's place under the line, and the line stays in view above it.
+    await expect(page.locator(".sim-say")).toBeHidden();
+    const band = (await page.locator(".sim-boards").boundingBox())!;
+    const sheet = (await summary(page).boundingBox())!;
+    expect(band.height).toBeGreaterThan(120);
+    expect(band.y + band.height).toBeLessThanOrEqual(sheet.y + 1);
+    await expect(page.locator(".sim-rail .chart canvas")).toHaveCount(3);
+    await expectPhoneFits(page);
+    await shoot(page, "simulate-phone-summary-390x664", info);
+    // Opening Settings closes Summary, and closing Settings leaves both shut.
+    await settingsButton(page).tap();
+    await expect(drawer(page)).toBeVisible();
+    await expect(summary(page)).toBeHidden();
+    await page.locator("[data-drawer-close]").tap();
+    await expect(summary(page)).toBeHidden();
+    await expect(page.locator(".sim-say")).toBeVisible();
+    // Opening Summary closes Settings, and its own close shuts it.
+    await settingsButton(page).tap();
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    await expect(drawer(page)).toBeHidden();
+    await page.locator("[data-summary-close]").tap();
+    await expect(summary(page)).toBeHidden();
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test("Play, One round and Reset run the line from the dock", async ({ page }) => {
+    await openPhone(page);
+    await page.locator('[data-run="step"]').tap();
+    await expect.poll(() => round(page)).toBe(1);
+    await page.locator('[data-run="play"]').tap();
+    await expect(sim(page)).toHaveAttribute("data-running", "true");
+    await expect.poll(() => round(page)).toBeGreaterThan(2);
+    await page.locator('[data-run="play"]').tap();
+    await expect(sim(page)).toHaveAttribute("data-running", "false");
+    const paused = await round(page);
+    await page.locator('[data-run="step"]').tap();
+    await expect.poll(() => round(page)).toBe(paused + 1);
+    await page.locator('[data-run="reset"]').tap();
+    await expect.poll(() => round(page)).toBe(0);
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test("a tapped machine opens its panel in the sentence's place, with the top bar and the dock still in reach", async ({ page }, info) => {
+    await openPhone(page);
+    await page.locator('[data-run="step"]').tap();
+    await tapMachine(page, 2);
+    await expect(panel(page)).toContainText("Station 2, the robot arm");
+    await expectReachable(page, "[data-hold-toggle]");
+    await expectReachable(page, "[data-machine-panel] .machine-panel-close");
+    await expectReachable(page, '[data-run="step"]');
+    for (const tool of ["[data-summary-toggle]", "[data-settings]", '.hud-tools a[href="#/"]']) await expectReachable(page, tool);
+    // It stands over the dock, under the line.
+    const box = (await panel(page).boundingBox())!;
+    const dock = (await page.locator(".sim-dock").boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(dock.y + 1);
+    await expectPhoneFits(page);
+    await holdButton(page).tap();
+    await expect(page.locator('.sim-board [data-status="2"]')).toHaveText("Goes down next round");
+    await page.locator('[data-run="step"]').tap();
+    await expect(page.locator('.sim-board [data-status="2"]')).toHaveText("Down");
+    await expect(page.locator(".sim-sentence")).toContainText("Station 2 is down until you bring it back up.");
+    await expectPhoneFits(page);
+    await shoot(page, "simulate-phone-panel-390x664", info);
+    // A selected machine that is down keeps its name plain, since the red flag over it says so.
+    await expect(page.locator('.floor-word[data-anchor="plate.2"]')).toHaveCSS("text-decoration-line", "none");
+    await panel(page).getByRole("button", { name: "Close" }).tap();
+    await expect(panel(page)).toBeHidden();
+    // Opening a sheet closes the panel, one thing over the line at a time.
+    await tapMachine(page, 1);
+    await settingsButton(page).tap();
+    await expect(drawer(page)).toBeVisible();
+    await expect(panel(page)).toBeHidden();
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test("a method changed partway through a run shows its restart note in view, pinned at the sheet's foot", async ({ page }) => {
+    await openPhone(page);
+    for (let i = 0; i < 3; i++) await page.locator('[data-run="step"]').tap();
+    await settingsButton(page).tap();
+    await expect(drawer(page)).toBeVisible();
+    await page.locator(".sim-methods label").nth(2).tap();
+    const restart = page.locator("[data-restart]");
+    await expect(restart).toBeVisible();
+    const inView = async () =>
+      restart.evaluate((button) => {
+        const r = button.getBoundingClientRect();
+        const body = button.closest(".sim-drawer-body")!.getBoundingClientRect();
+        return r.top >= body.top - 0.5 && r.bottom <= body.bottom + 0.5;
+      });
+    await expect.poll(inView).toBe(true);
+    // It stays in view as the sheet scrolls on to the settings under it.
+    await page.locator(".sim-drawer-body").evaluate((body) => body.scrollBy(0, 200));
+    await expect.poll(inView).toBe(true);
+    await expectReachable(page, "[data-restart]");
+    await restart.tap();
+    await expect.poll(() => round(page)).toBe(0);
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test("Summary opens at its top each time, and an opened table scrolls into view", async ({ page }) => {
+    await openPhone(page);
+    for (let i = 0; i < 4; i++) await page.locator('[data-run="step"]').tap();
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    const body = page.locator(".sim-rail-body");
+    await body.evaluate((e) => (e.scrollTop = e.scrollHeight));
+    await page.locator("[data-summary-close]").tap();
+    await expect(summary(page)).toBeHidden();
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    expect(await body.evaluate((e) => e.scrollTop)).toBe(0);
+    // The last chart's table opens below the fold, and the sheet brings it up.
+    const last = page.locator(".sim-rail details").last();
+    await last.locator("summary").tap();
+    await expect
+      .poll(() =>
+        last.evaluate((d) => {
+          const r = d.getBoundingClientRect();
+          const view = d.closest(".sim-rail-body")!.getBoundingClientRect();
+          return r.top >= view.top - 1 && r.top < view.bottom - 40;
+        }),
+      )
+      .toBe(true);
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test("Compare stacks the two lines, each with its own head, and a tapped machine goes down on both", async ({ page }, info) => {
+    await openPhone(page);
+    await settingsButton(page).tap();
+    await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+    await page.locator("[data-drawer-close]").tap();
+    await expect(page.locator(".sim-board")).toHaveCount(2);
+    await tapRunTo(page, 15);
+    const boards = page.locator(".sim-board");
+    const [a, b] = [(await boards.nth(0).boundingBox())!, (await boards.nth(1).boundingBox())!];
+    expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
+    expect(a.height).toBeGreaterThan(150);
+    for (const i of [0, 1]) await expect(boards.nth(i).locator(".sim-board-head .sim-sentence")).toBeVisible();
+    await expectPhoneFits(page);
+    await expectNoOverlap(page);
+    await shoot(page, "simulate-phone-compare-390x664", info);
+    await tapMachine(page, 3, 1);
+    await holdButton(page).tap();
+    await expect(boards.nth(0).locator('[data-status="3"]')).toHaveText("Goes down next round");
+    await expect(boards.nth(1).locator('[data-status="3"]')).toHaveText("Goes down next round");
+    await expectPhoneFits(page);
+    // In compare Summary takes the lower half as it does for one line, and both lines stay in view above it.
+    await panel(page).getByRole("button", { name: "Close" }).tap();
+    await summaryHandle(page).tap();
+    await expect(page.locator('[data-number="shipped"] .chip')).toHaveText(["Line A", "Line B"]);
+    const sheet = (await summary(page).boundingBox())!;
+    for (const i of [0, 1]) {
+      const board = (await boards.nth(i).boundingBox())!;
+      expect(board.y + board.height).toBeLessThanOrEqual(sheet.y + 1);
+      expect(board.height).toBeGreaterThan(60);
+      await expect(boards.nth(i).locator(".sim-line-name")).toBeVisible();
+    }
+    await expectPhoneFits(page);
+    await shoot(page, "simulate-phone-compare-summary-390x664", info);
+    expect(pageErrors(page)).toEqual([]);
+  });
+});
+
+test.describe("on a phone held sideways", () => {
+  test.use(phoneOptions(SIDEWAYS));
+
+  test("the sheets stand on the right, the line moves left of them, and Play stays in reach", async ({ page }, info) => {
+    await openPhone(page);
+    await tapRunTo(page, 12);
+    // The sentence reads in the top bar, between the title and the tools.
+    const sentence = (await page.locator(".sim-say .sim-sentence").boundingBox())!;
+    const title = (await page.locator(".sim-title").boundingBox())!;
+    expect(sentence.y).toBeLessThan(title.y + title.height);
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    const sheet = (await summary(page).boundingBox())!;
+    await expect.poll(async () => (await page.locator('.sim-stage [data-count="shipped"]').boundingBox())!.x + 30).toBeLessThan(sheet.x);
+    await expectReachable(page, '[data-run="play"]');
+    await expectReachable(page, "[data-summary-close]");
+    await expectPhoneFits(page);
+    await shoot(page, "simulate-phone-summary-750x342", info);
+    await page.locator("[data-summary-close]").tap();
+    await expect(summary(page)).toBeHidden();
+    await settingsButton(page).tap();
+    await expect(drawer(page)).toBeVisible();
+    await expectReachable(page, '[data-run="play"]');
+    await expectPhoneFits(page);
+    // Settings take the window's full height, so most of the form shows at once.
+    const form = (await drawer(page).boundingBox())!;
+    expect(form.height).toBeGreaterThan(SIDEWAYS.height - 24);
+    await shoot(page, "simulate-phone-settings-750x342", info);
+    // Play closes Settings, as on a big screen.
+    await page.locator('[data-run="play"]').tap();
+    await expect(drawer(page)).toBeHidden();
+    await page.locator('[data-run="play"]').tap();
+    await tapMachine(page, 1);
+    await expectReachable(page, "[data-hold-toggle]");
+    await expectReachable(page, "[data-settings]");
+    await expectPhoneFits(page);
+    await shoot(page, "simulate-phone-panel-750x342", info);
+    // A sheet and the panel never squeeze each other: Summary closes the panel, and a tapped machine closes Summary.
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    await expect(panel(page)).toBeHidden();
+    await tapMachine(page, 1);
+    await expect(summary(page)).toBeHidden();
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test("Compare puts the two lines side by side", async ({ page }, info) => {
+    await openPhone(page);
+    await settingsButton(page).tap();
+    await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+    await page.locator("[data-drawer-close]").tap();
+    await tapRunTo(page, 15);
+    const boards = page.locator(".sim-board");
+    const [a, b] = [(await boards.nth(0).boundingBox())!, (await boards.nth(1).boundingBox())!];
+    expect(Math.abs(a.y - b.y)).toBeLessThan(2);
+    expect(b.x).toBeGreaterThanOrEqual(a.x + a.width);
+    await expectPhoneFits(page);
+    await expectNoOverlap(page);
+    await shoot(page, "simulate-phone-compare-750x342", info);
+    await tapMachine(page, 2, 0);
+    await expectPhoneFits(page);
+    // Summary covers Line B and leaves Line A in view.
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))));
+    const sheet = (await summary(page).boundingBox())!;
+    const lineA = (await boards.nth(0).boundingBox())!;
+    expect(lineA.x + lineA.width).toBeLessThanOrEqual(sheet.x + 1);
+    await expectPhoneFits(page);
+    expect(pageErrors(page)).toEqual([]);
+  });
+});
+
+/** The height of each board's drawing, top to bottom. */
+async function stageHeights(page: Page): Promise<number[]> {
+  return page.locator(".sim-stage").evaluateAll((stages) => stages.map((s) => Math.round(s.getBoundingClientRect().height)));
+}
+
+/** The longest sentence the screen says about one line, put in the sentence's place for a frame to see what the line does. */
+const LONGEST = "No card is free at the start of the line, so no new job starts until one comes back. The extra orders wait outside the line.";
+
+test.describe("on the first iPhone SE held upright", () => {
+  const OLD = PHONES[0];
+  test.use(phoneOptions(OLD));
+
+  test("the line keeps its size as the sentence changes, and keeps a fair band under Summary or a machine panel", async ({ page }) => {
+    await openPhone(page);
+    // The chip in the title says the method in one line.
+    const chipBox = (await page.locator(".sim-title .chip").boundingBox())!;
+    expect(chipBox.height).toBeLessThan(32);
+    const first = await stageHeights(page);
+    await page.locator('[data-run="step"]').tap();
+    await expect(page.locator(".sim-say .sim-sentence")).not.toHaveText("Press Play and the line runs itself, one round at a time.");
+    expect(await stageHeights(page)).toEqual(first);
+    // Even the longest sentence leaves the line where it is, and keeps to its three lines.
+    await page.locator(".sim-say .sim-sentence-text").evaluate((e, text) => (e.textContent = text), LONGEST);
+    await twoFrames(page);
+    expect(await stageHeights(page)).toEqual(first);
+    const say = (await page.locator(".sim-say .sim-sentence").boundingBox())!;
+    expect(say.height).toBeLessThan(80);
+    // A machine panel lies in the sentence's place, one line high, and the line keeps its size.
+    await tapMachine(page, 2);
+    const box = (await panel(page).boundingBox())!;
+    expect(box.height).toBeLessThan(80);
+    expect((await page.locator(".machine-panel-title").boundingBox())!.height).toBeLessThan(22);
+    expect(await stageHeights(page)).toEqual(first);
+    await holdButton(page).tap();
+    await page.locator('[data-run="step"]').tap();
+    expect(await stageHeights(page)).toEqual(first);
+    await expectPhoneFits(page);
+    await panel(page).getByRole("button", { name: "Close" }).tap();
+    // After 12 rounds Summary leaves the line at least 140 pixels, with its words still clear of each other.
+    for (let i = 0; i < 10; i++) await page.locator('[data-run="step"]').tap();
+    await summaryHandle(page).tap();
+    await expect(summary(page)).toBeVisible();
+    expect((await stageHeights(page))[0]).toBeGreaterThanOrEqual(139);
+    await expectPhoneFits(page);
+    await page.locator("[data-summary-close]").tap();
+    // Settings cover the line, and the line waits behind them, so none of it peeks out at the sheet's edges.
+    await settingsButton(page).tap();
+    await expect(page.locator(".sim-boards")).toHaveCSS("visibility", "hidden");
+    // A method changed now brings its whole note into view below the sheet's head.
+    await page.locator(".sim-methods label").nth(2).tap();
+    await expect
+      .poll(() =>
+        page.locator(".sim-restart").evaluate((note) => {
+          const r = note.getBoundingClientRect();
+          const body = note.closest(".sim-drawer-body")!.getBoundingClientRect();
+          return r.top >= body.top - 0.5 && r.bottom <= body.bottom + 0.5;
+        }),
+      )
+      .toBe(true);
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test("two lines with a machine panel open keep boards a hand can read", async ({ page }) => {
+    await openPhone(page);
+    await settingsButton(page).tap();
+    await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+    await page.locator("[data-drawer-close]").tap();
+    const chipBox = (await page.locator(".sim-title .chip").boundingBox())!;
+    expect(chipBox.height).toBeLessThan(32);
+    for (let i = 0; i < 10; i++) await page.locator('[data-run="step"]').tap();
+    await expectPhoneFits(page);
+    // The boards are small, so this opens the panel the way a screen reader does, from the machine's own button.
+    await page.locator('[data-select="1"]').dispatchEvent("click");
+    await expect(panel(page)).toBeVisible();
+    const box = (await panel(page).boundingBox())!;
+    expect(box.height).toBeLessThan(80);
+    for (const h of await stageHeights(page)) expect(h).toBeGreaterThanOrEqual(100);
+    // The floor's words wait, all but the chosen station's name, so nothing piles up in the short boards.
+    await expect(page.locator(".sim-stage").first().locator(".floor-word.is-selected")).toBeVisible();
+    await expect(page.locator('.sim-stage [data-count="orders"]').first()).toBeHidden();
+    await expectPhoneFits(page);
+    expect(pageErrors(page)).toEqual([]);
+  });
+});
+
+test.describe("on the first iPhone SE held sideways", () => {
+  const OLD = PHONES[4];
+  test.use(phoneOptions(OLD));
+
+  test("the line keeps its size as the sentence changes or a panel opens, and Play stays whole beside Settings", async ({ page }) => {
+    await openPhone(page);
+    const first = await stageHeights(page);
+    await page.locator('[data-run="step"]').tap();
+    await expect(page.locator(".sim-say .sim-sentence")).not.toHaveText("Press Play and the line runs itself, one round at a time.");
+    expect(await stageHeights(page)).toEqual(first);
+    await page.locator(".sim-say .sim-sentence-text").evaluate((e, text) => (e.textContent = text), LONGEST);
+    await twoFrames(page);
+    expect(await stageHeights(page)).toEqual(first);
+    // The sentence keeps to the top bar's height.
+    const say = (await page.locator(".sim-say .sim-sentence").boundingBox())!;
+    const title = (await page.locator(".sim-title").boundingBox())!;
+    expect(say.y + say.height).toBeLessThanOrEqual(title.y + title.height + 4);
+    // A machine taken down keeps its panel in the top bar's height, and the line keeps its size.
+    await tapMachine(page, 2);
+    await holdButton(page).tap();
+    await page.locator('[data-run="step"]').tap();
+    await expect(page.locator(".sim-sentence")).toContainText("Station 2 is down");
+    const box = (await panel(page).boundingBox())!;
+    expect(box.height).toBeLessThan(76);
+    expect(await stageHeights(page)).toEqual(first);
+    await expectPhoneFits(page);
+    await panel(page).getByRole("button", { name: "Close" }).tap();
+    // Beside Settings, Play keeps to its icon rather than a cut word.
+    await settingsButton(page).tap();
+    await expect(drawer(page)).toBeVisible();
+    await expectPhoneFits(page);
+    await expectReachable(page, '[data-run="play"]');
+    // Two lines side by side keep their words clear of each other.
+    await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+    await page.locator("[data-drawer-close]").tap();
+    await tapRunTo(page, 20);
+    await expectPhoneFits(page);
+    expect(pageErrors(page)).toEqual([]);
+  });
 });

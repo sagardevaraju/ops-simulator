@@ -11,7 +11,7 @@ import { hashState } from "../../src/core/replay";
 import { checkRound } from "../../src/board/checkRound";
 import { nextRuleStep, releaseStep } from "../../src/board/modeView";
 import { HandSession, handSettings, MODE_IDS, modeModule, type ModeId } from "../../src/board/session";
-import { modeLesson } from "../../src/board/summary";
+import { modeLesson, stationsTakenDown } from "../../src/board/summary";
 
 function playRound(session: HandSession): void {
   const round = session.round;
@@ -189,6 +189,34 @@ describe("the level end lessons, read off the player's own board", () => {
   it("push says what a machine taken down did, and suggests one when none was", () => {
     expect(play("push", 8, 2)).toContain("While Station 2 was down, new jobs kept coming anyway");
     expect(play("push", 8)).toContain("take a machine down");
+  });
+});
+
+describe("which machines were down, for the level end", () => {
+  it("counts a machine that was down for a round the line played", () => {
+    const session = new HandSession("conwip");
+    session.hold(2);
+    playRound(session);
+    playRound(session);
+    expect(stationsTakenDown(session)).toEqual([2]);
+  });
+  it("leaves out a machine taken down and brought back before it ever went down", () => {
+    const session = new HandSession("conwip");
+    session.hold(2);
+    expect(session.holdStatus(2)).toBe("goingDown");
+    session.release(2);
+    expect(session.holdStatus(2)).toBe("up");
+    for (let t = 0; t < 8; t++) playRound(session);
+    expect(session.presses.some((p) => "down" in p && p.down)).toBe(true);
+    expect(stationsTakenDown(session)).toEqual([]);
+    expect(modeLesson(session, session.rounds.slice(0, 8)).join(" ")).not.toContain("was down");
+  });
+  it("leaves out a press made after the last round, which never reached a round", () => {
+    const session = new HandSession("push");
+    for (let t = 0; t < 8; t++) playRound(session);
+    session.hold(3);
+    expect(stationsTakenDown(session)).toEqual([]);
+    expect(modeLesson(session, session.rounds.slice(0, 8)).join(" ")).toContain("take a machine down");
   });
 });
 

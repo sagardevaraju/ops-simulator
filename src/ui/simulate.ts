@@ -8,6 +8,7 @@
  * The screen is hand play's game frame (src/board/game.css): the line fills the window, the round
  * and the way back home float on top, the run controls sit in a dock at the bottom, the live
  * numbers stand in a slim rail on the right, and the settings slide over that rail when wanted.
+ * On a phone the same parts stack in a grid instead, with Settings and Summary as sheets (see PHONE).
  */
 import "../board/board.css";
 import "../board/game.css";
@@ -64,6 +65,12 @@ type Speed = (typeof SPEEDS)[number];
 const MAX_ROUNDS = 10_000;
 const STATIONS = [1, 2, 3];
 const LINE_NAMES = ["Line A", "Line B"];
+/**
+ * A phone, held either way. Every phone layout in simulate.css sits behind this same query, so a
+ * desktop window never changes. On a phone the round moves into the dock, the right column becomes
+ * sheets, and the board frames itself in the space the grid gives it.
+ */
+const PHONE = "(max-width: 760px), (max-height: 500px)";
 
 type View = "one" | "compare";
 type Draft = { view: View; lines: [LineChoice, LineChoice]; shared: Shared };
@@ -79,6 +86,8 @@ const ICONS = {
   // The Summary handle's chevron points the way the panel will move: left to open it, right to close it.
   opens: "M14.5 6 8.5 12l6 6",
   closes: "M9.5 6l6 6-6 6",
+  // On a phone the Summary handle has no column to point at, so it shows a small chart instead.
+  chart: "M4 19.5h16M7 16v-5m5 5V6.5m5 9.5v-7.5",
 };
 
 function icon(d: string, solid = false): SVGElement {
@@ -88,20 +97,25 @@ function icon(d: string, solid = false): SVGElement {
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function chip(choice: LineChoice, text = choiceSummary(choice)): HTMLElement {
+function chip(choice: LineChoice, text = choiceSummary(choice), short: string | null = null): HTMLElement {
   const style = methodStyle(choice.method);
-  return h("span", { class: `chip chip-${style.hue}` }, h("i", { class: `marker marker-${style.hue}`, "aria-hidden": "true" }), text);
+  // The narrowest phones show the short form instead, from simulate.css, so the chip stays one line. The full text stays for screen readers.
+  return h("span", { class: `chip chip-${style.hue}`, "data-short": short }, h("i", { class: `marker marker-${style.hue}`, "aria-hidden": "true" }), h("span", { class: "chip-text" }, text));
 }
 
 // ---------- One board ----------
 
-type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null): void; fit(m: Margins): void; destroy(): void };
+type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null): void; fit(m: Margins): void; view(v: StageView): void; destroy(): void };
 
 type BoardHost = {
   lite: boolean;
   still: boolean;
   slow: number;
   lineCount(): number;
+  /** Whether the screen is laid out for a phone, where the floor's words step aside rather than cover each other. */
+  phone(): boolean;
+  /** The camera the boards take now: see boardView in the screen. */
+  view(): StageView;
   /** The machine whose panel is open, so the floor marks the same machine. */
   selected(): number | null;
   /** A click on a machine opens its panel. */
@@ -129,16 +143,24 @@ function cardMark(look: "K" | "P" | "M", box: string): string {
 }
 
 /** A station's flag on the floor and its Take down or Bring up button, from the engine's state. */
-function machineWords(line: SimLine, k: number): { tag: string | null; tone: "down" | "amber" | "run" | null; button: string; down: boolean; disabled: boolean } {
+function machineWords(line: SimLine, k: number): { tag: string | null; short: string | null; tone: "down" | "amber" | "run" | null; button: string; down: boolean; disabled: boolean } {
   const status = line.holdStatus(k);
-  if (status === "goingDown") return { tag: "Goes down next round", tone: "amber", button: "Bring up", down: false, disabled: false };
-  if (status === "held") return { tag: "Down", tone: "down", button: "Bring up", down: false, disabled: false };
-  if (status === "comingUp") return { tag: "Back up next round", tone: "run", button: "Bring up", down: false, disabled: true };
+  if (status === "goingDown") return { tag: "Goes down next round", short: "Goes down next round", tone: "amber", button: "Bring up", down: false, disabled: false };
+  if (status === "held") return { tag: "Down", short: "Down", tone: "down", button: "Bring up", down: false, disabled: false };
+  if (status === "comingUp") return { tag: "Back up next round", short: "Back up next round", tone: "run", button: "Bring up", down: false, disabled: true };
   if (line.wasDown(k)) {
     const left = line.breakdownLeft(k);
-    return { tag: left > 0 ? `Broken down, ${plural(left, "more round", "more rounds")}` : "Broken down, back next round", tone: "down", button: "Take down", down: true, disabled: false };
+    // A phone's board is narrow, so its flag says the same in fewer words.
+    return {
+      tag: left > 0 ? `Broken down, ${plural(left, "more round", "more rounds")}` : "Broken down, back next round",
+      short: left > 0 ? `Broken, ${plural(left, "round", "rounds")} left` : "Broken, back next round",
+      tone: "down",
+      button: "Take down",
+      down: true,
+      disabled: false,
+    };
   }
-  return { tag: null, tone: null, button: "Take down", down: true, disabled: false };
+  return { tag: null, short: null, tone: null, button: "Take down", down: true, disabled: false };
 }
 
 /**
@@ -161,6 +183,122 @@ function boardHead(say: HTMLElement | null): { root: HTMLElement; set(name: stri
   };
 }
 
+type Placed = { el: HTMLElement; x: number; y: number };
+
+/**
+ * A phone's board is small, so words on the floor can land on each other. A word that would cover
+ * another steps aside, the way that covers least of the rest, then the shorter way, and stays inside
+ * its board. A queue's count moves first, then the orders count, then a station's card row, then a flag over a machine. A station
+ * name moves only for another name, and only up or down, since a machine is tapped by its name. A
+ * compare board's head never moves. Held upright the line climbs the band, and sideways the words
+ * mostly keep their places, so this only steps in where the board is crowded.
+ */
+function spread(items: Placed[], stageEl: HTMLElement, head: HTMLElement | null): { moved: Moved[]; tangled: HTMLElement[] } {
+  const frame = stageEl.getBoundingClientRect();
+  // The orders count keeps to the order pallet, so a queue's count beside it steps aside first and no one reads the wrong pile.
+  const rank = (el: HTMLElement) => (el.dataset.anchor?.startsWith("plate.") ? 4 : el.classList.contains("sim-tag") ? 3 : el.classList.contains("station-row") ? 2 : el.dataset.count === "orders" ? 1.5 : 1);
+  type Box = { p: Placed | null; el: HTMLElement | null; left: number; top: number; w: number; h: number; rank: number; dx: number; dy: number };
+  const boxes: Box[] = [];
+  for (const p of items) {
+    // A station's card row is a tall empty box over its chip, so only the chip counts.
+    const el = p.el.classList.contains("station-row") ? p.el.querySelector<HTMLElement>(".floor-chip") : p.el;
+    if (!el || el.hidden || p.el.hidden || el.offsetWidth === 0 || el.offsetHeight === 0) continue;
+    const r = el.getBoundingClientRect();
+    boxes.push({ p, el, left: r.left, top: r.top, w: r.width, h: r.height, rank: rank(p.el), dx: 0, dy: 0 });
+  }
+  if (head) {
+    const r = head.getBoundingClientRect();
+    boxes.push({ p: null, el: null, left: r.left, top: r.top, w: r.width, h: r.height, rank: 9, dx: 0, dy: 0 });
+  }
+  const inside = (b: Box, dx: number, dy: number) =>
+    Math.max(0, frame.left + 2 - (b.left + dx)) + Math.max(0, b.left + dx + b.w - (frame.right - 2)) + Math.max(0, frame.top + 2 - (b.top + dy)) + Math.max(0, b.top + dy + b.h - (frame.bottom - 2));
+  for (let pass = 0; pass < 24; pass++) {
+    // Words first keep near what they count. A crowd that is still tangled after that may step further, since covered words read worse.
+    const far = pass < 12 ? 30 : 0;
+    let moved = false;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const ox = Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left);
+        const oy = Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top);
+        if (ox <= -3 || oy <= -3 || (a.p === null && b.p === null)) continue;
+        // Of two words of the same rank, such as two station names, the later one steps aside.
+        const m = a.rank < b.rank ? a : b;
+        if (m.p === null) continue;
+        // The ways out: just above, below, right or left of this word or of any other, so a word in a crowd can find the gap past it.
+        // A station name only steps up or down, so the names always read in order along the line.
+        const ways: [number, number][] = [];
+        for (const n of boxes) {
+          if (n === m) continue;
+          ways.push([0, n.top + n.h + 3 - m.top], [0, n.top - 3 - (m.top + m.h)]);
+          if (m.rank < 4) ways.push([n.left + n.w + 3 - m.left, 0], [n.left - 3 - (m.left + m.w), 0]);
+        }
+        const cost = ([dx, dy]: [number, number]) =>
+          boxes.reduce((sum, n) => (n === m ? sum : sum + Math.max(0, Math.min(m.left + dx + m.w, n.left + n.w) - Math.max(m.left + dx, n.left)) * Math.max(0, Math.min(m.top + dy + m.h, n.top + n.h) - Math.max(m.top + dy, n.top))), 0) * 4 +
+          inside(m, dx, dy) * 1000 +
+          // A word that strays far from what it counts misleads, so a long way round costs more than a small overlap.
+          (Math.max(0, Math.abs(m.dx + dx) - m.w * 0.9) + Math.max(0, Math.abs(m.dy + dy) - m.h * 1.6)) * far +
+          Math.abs(dx) +
+          Math.abs(dy) * 1.5;
+        const [dx, dy] = ways.reduce((best, way) => (cost(way) < cost(best) ? way : best));
+        m.dx += dx;
+        m.dy += dy;
+        m.left += dx;
+        m.top += dy;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  // A word still covering another, in a crowd too tight for the steps above, takes the nearest clear spot around where it started.
+  // A station name keeps close to its machine, so it only looks a little to either side.
+  const hits = (b: Box, x: number, y: number) => boxes.some((n) => n !== b && Math.min(x + b.w, n.left + n.w) - Math.max(x, n.left) > -2 && Math.min(y + b.h, n.top + n.h) - Math.max(y, n.top) > -2);
+  for (const b of boxes) {
+    if (!b.p || b.rank > 4 || !hits(b, b.left, b.top)) continue;
+    const x0 = b.left - b.dx;
+    const y0 = b.top - b.dy;
+    const reach = b.rank === 4 ? 25 : 90;
+    let best: [number, number] | null = null;
+    for (let ox = -reach; ox <= reach; ox += 5) {
+      for (let oy = -60; oy <= 60; oy += 4) {
+        const x = x0 + ox;
+        const y = y0 + oy;
+        if (x < frame.left + 2 || y < frame.top + 2 || x + b.w > frame.right - 2 || y + b.h > frame.bottom - 2 || hits(b, x, y)) continue;
+        if (!best || Math.hypot(ox, oy * 1.5) < Math.hypot(best[0], best[1] * 1.5)) best = [ox, oy];
+      }
+    }
+    if (!best) continue;
+    b.dx = best[0];
+    b.dy = best[1];
+    b.left = x0 + best[0];
+    b.top = y0 + best[1];
+  }
+  const moved: Moved[] = [];
+  for (const b of boxes) {
+    if (!b.p) continue;
+    // A word never steps off its board, where the board's edge would cut it, even one that never had to step aside.
+    const inX = Math.max(0, frame.left + 2 - b.left) - Math.max(0, b.left + b.w - (frame.right - 2));
+    const inY = Math.max(0, frame.top + 2 - b.top) - Math.max(0, b.top + b.h - (frame.bottom - 2));
+    b.dx += inX;
+    b.dy += inY;
+    b.left += inX;
+    b.top += inY;
+    if (b.dx === 0 && b.dy === 0) continue;
+    b.p.el.style.transform = `translate(${Math.round(b.p.x + b.dx)}px, ${Math.round(b.p.y + b.dy)}px)`;
+    moved.push({ p: b.p, by: Math.hypot(b.dx, b.dy), box: { left: b.left - frame.left, top: b.top - frame.top, right: b.left + b.w - frame.left, bottom: b.top + b.h - frame.top } });
+  }
+  // The words still covering another, in a board too crowded for any step to clear.
+  const tangled = boxes.filter((b) => b.p && boxes.some((n) => n !== b && Math.min(b.left + b.w, n.left + n.w) - Math.max(b.left, n.left) > 1 && Math.min(b.top + b.h, n.top + n.h) - Math.max(b.top, n.top) > 1)).map((b) => b.p!.el);
+  return { moved, tangled };
+}
+
+/** A word spread moved, how far, and where it now stands inside its board. */
+type Moved = { p: Placed; by: number; box: { left: number; top: number; right: number; bottom: number } };
+
+/** How far a word on a phone's floor may step aside before a tick leads it back to what it counts. */
+const DRIFT = 26;
+
 /** What a compare board carries besides the floor: its sentence for the head. */
 type BoardParts = { say: HTMLElement } | null;
 
@@ -168,6 +306,8 @@ type BoardParts = { say: HTMLElement } | null;
 function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHandle {
   const stageEl = h("div", { class: "sim-stage" });
   const labels = h("div", { class: "world-labels", "aria-hidden": "true" });
+  // On a phone, short ticks lead from a word that had to step well aside back to what it counts.
+  const ticks = svg("svg", { class: "floor-ticks sim-ticks", "aria-hidden": "true" });
   const word = (anchor: string, text: string) => h("span", { class: "floor-word", "data-anchor": anchor }, text);
   const num = (anchor: string, key: string, small: string, up = false) => h("span", { class: `floor-num${up ? " floor-num-up" : ""}`, "data-anchor": anchor, "data-count": key }, h("b", {}, "0"), h("small", {}, small));
   const names = STATIONS.map((k) => word(`plate.${k}`, `Station ${k}`));
@@ -183,7 +323,7 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
   const rows = h("div", { class: "world-controls", "aria-hidden": "true" }, STATIONS.map((k) => h("div", { class: "station-row", "data-anchor": `plate.${k}` }, boxChips[k - 1]!)));
   labels.append(...names, ...waits, orders, cards, shipped, ...outs, ...tags);
   const described = h("p", { class: "visually-hidden" });
-  stageEl.append(labels, rows, described);
+  stageEl.append(ticks, labels, rows, described);
   const head = boardHead(parts?.say ?? null);
   const root = h("div", { class: "sim-board" }, head.root, stageEl);
 
@@ -192,8 +332,8 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
     still: host.still,
     slow: host.slow,
     board: setupOf(first),
-    // Two lines stack in short, wide boards, so they take the flatter side view and run across the board's width.
-    view: (parts ? "side" : "standard") satisfies StageView,
+    // Two lines stack in short, wide boards, so they take the flatter side view and run across the board's width. A phone picks its own.
+    view: host.view(),
     onPick: (t) => (t.kind === "machine" ? host.pick(t.station) : host.miss()),
     onMiss: () => host.miss(),
     onShippedShown: (n) => {
@@ -203,13 +343,52 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
   // Every machine can be clicked to take it down, so each one shows the pointer and its outline on hover.
   stage.setActionable(STATIONS.map((k) => `machine.${k}`));
 
-  const place = () => {
+  const put = (): Placed[] => {
     const anchors = stage.anchors();
-    stageEl.style.setProperty("--u", `${stage.unit().toFixed(2)}px`);
+    const placed: Placed[] = [];
     for (const el of stageEl.querySelectorAll<HTMLElement>("[data-anchor]")) {
       const a = anchors[el.dataset.anchor!];
-      if (a) el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y)}px)`;
+      if (!a) continue;
+      el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y)}px)`;
+      placed.push({ el, x: a.x, y: a.y });
     }
+    return placed;
+  };
+  /**
+   * A phone's words step aside from each other. A count still covering another word in a crowded
+   * board drops its small print, so it needs less room, and a word that stepped far from what it
+   * counts gets a short tick back to it.
+   */
+  const place = () => {
+    stageEl.style.setProperty("--u", `${stage.unit().toFixed(2)}px`);
+    for (const el of stageEl.querySelectorAll(".is-terse")) el.classList.remove("is-terse");
+    let placed = put();
+    if (!host.phone()) {
+      ticks.replaceChildren();
+      return;
+    }
+    const others = head.root.hidden ? null : head.root;
+    const first = spread(placed, stageEl, others);
+    let moved = first.moved;
+    const tangled = first.tangled;
+    const crowded = tangled.filter((el) => el.matches(".floor-num") && el.querySelector("small"));
+    if (crowded.length > 0) {
+      for (const el of crowded) el.classList.add("is-terse");
+      placed = put();
+      moved = spread(placed, stageEl, others).moved;
+    }
+    ticks.replaceChildren(
+      ...moved
+        .filter((m) => m.by > DRIFT)
+        .map((m) => {
+          // From the word's edge nearest its spot to the spot itself.
+          const { x, y } = m.p;
+          const b = m.box;
+          const ex = Math.min(b.right, Math.max(b.left, x));
+          const ey = Math.min(b.bottom, Math.max(b.top, y));
+          return svg("line", { x1: String(Math.round(ex)), y1: String(Math.round(ey)), x2: String(Math.round(x)), y2: String(Math.round(y)) });
+        }),
+    );
   };
   stageEl.addEventListener("stagefit", place);
 
@@ -245,7 +424,7 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
         const words = machineWords(line, k);
         const tag = tags[i]!;
         tag.hidden = words.tag === null;
-        tag.textContent = words.tag ?? "";
+        tag.textContent = (host.phone() ? words.short : words.tag) ?? "";
         tag.dataset.tone = words.tone ?? "";
         names[i]!.classList.toggle("is-selected", host.selected() === k);
         names[i]!.classList.toggle("is-held", line.holdStatus(k) === "held" || line.holdStatus(k) === "comingUp");
@@ -259,6 +438,9 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
     },
     fit(m) {
       stage.setMargins(m);
+    },
+    view(v) {
+      stage.setView(v);
     },
     destroy() {
       stage.destroy();
@@ -301,6 +483,7 @@ function flatBoard(host: BoardHost, parts: BoardParts): BoardHandle {
       root.dataset.orders = String(line.state.ordersIn);
     },
     fit() {},
+    view() {},
     destroy() {
       floor.destroy();
     },
@@ -347,6 +530,8 @@ export function simulateScreen(): Screen {
   const slow = Math.max(1, Number(query.get("slow") ?? 1) || 1);
   const flat = query.has("flat") || !webglAvailable();
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const phone = matchMedia(PHONE);
+  const upright = matchMedia("(orientation: portrait)");
 
   const methods = simMethods();
   // One line starts on the first method. Line B starts on another, so Compare shows push against CONWIP straight away.
@@ -375,6 +560,8 @@ export function simulateScreen(): Screen {
     still,
     slow,
     lineCount: () => lines.length,
+    phone: () => phone.matches,
+    view: () => boardView(),
     selected: () => selected,
     pick: (k) => select(k),
     miss: () => selected !== null && select(null),
@@ -389,19 +576,20 @@ export function simulateScreen(): Screen {
   const homeLink = h("a", { class: "plate-hud tool", href: "#/" }, icon(ICONS.home), h("span", {}, "Home"));
   const summaryIcon = h("span", { class: "sim-chevron" });
   const summaryBtn = h("button", { class: "plate-hud tool", type: "button", "data-summary-toggle": "", "aria-controls": "sim-rail", "aria-expanded": "false", onclick: () => setSummary(root.dataset.summary !== "open", true) }, summaryIcon, h("span", {}, "Summary"));
+  const hudRight = h("div", { class: "hud-right" }, h("div", { class: "hud-tools" }, summaryBtn, settingsBtn, homeLink));
   const hudTop = h(
     "header",
     { class: "hud-top" },
     h("div", { class: "plate-hud hud-level sim-title" }, h("div", { class: "hud-level-text" }, h("h1", { class: "hud-title", tabindex: "-1" }, "Run a simulation"), titleSub)),
     roundBox,
-    h("div", { class: "hud-right" }, h("div", { class: "hud-tools" }, summaryBtn, settingsBtn, homeLink)),
+    hudRight,
   );
 
   // ---------- The dock ----------
 
   const playBtn = h("button", { class: "end-turn is-ready sim-play", type: "button", "data-run": "play", onclick: () => setRunning(!running) });
-  const stepBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-run": "step", onclick: () => oneRound() }, icon(ICONS.step, true), "One round", h("kbd", { "aria-label": "Right arrow" }, "→"));
-  const resetBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-run": "reset", onclick: () => reset() }, icon(ICONS.reset), "Reset");
+  const stepBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-run": "step", onclick: () => oneRound() }, icon(ICONS.step, true), h("span", { class: "sim-dock-label" }, "One round"), h("kbd", { "aria-label": "Right arrow" }, "→"));
+  const resetBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-run": "reset", onclick: () => reset() }, icon(ICONS.reset), h("span", { class: "sim-dock-label" }, "Reset"));
   const speedSeg = h(
     "div",
     { class: "seg seg-sm sim-speed-seg", role: "radiogroup", "aria-label": "Speed" },
@@ -728,10 +916,26 @@ export function simulateScreen(): Screen {
     capacityFlag.textContent = "Orders come in at least as fast as the line can finish them, so work piles up somewhere.";
   }
 
+  /**
+   * On a phone the round reads in the dock beside the speed, like the time on a player's controls,
+   * since the top bar has room only for the title and the tools. Anywhere else it floats over the line.
+   */
+  function placeRound(): void {
+    if (phone.matches) {
+      if (roundBox.parentElement !== dock) dock.prepend(roundBox);
+    } else if (roundBox.parentElement !== hudTop) hudTop.insertBefore(roundBox, hudRight);
+  }
+
   // ---------- The settings drawer ----------
 
-  /** Open when the screen first loads, so a first time user sees the choices before pressing Play. */
-  let drawerOpen = true;
+  /**
+   * Open when the screen first loads on a big screen, so a first time user sees the choices before
+   * pressing Play. On a phone the sheet would cover the line, so the line shows first, ready to play
+   * on the default settings, with Settings one tap away in the top bar.
+   */
+  let drawerOpen = !phone.matches;
+  /** Whether the Summary sheet is open on a phone. It starts shut and never opens by itself when Settings close. */
+  let phoneSummary = false;
   const drawerTitle = h("h2", { class: "sim-drawer-title", id: "sim-drawer-h", tabindex: "-1" }, "Settings");
   const drawerBody = h("div", { class: "sim-drawer-body" }, setup);
   const drawer = h(
@@ -750,7 +954,11 @@ export function simulateScreen(): Screen {
   drawerBody.addEventListener("scroll", drawerEnd, { passive: true });
 
   function setDrawer(open: boolean, focus = false): void {
+    // A phone shows one thing over the line at a time, so a sheet closes the machine panel.
+    if (open && phone.matches && selected !== null) select(null);
     drawerOpen = open;
+    // A phone shows one sheet at a time, so Settings take Summary's place rather than wait behind it.
+    if (open) phoneSummary = false;
     root.dataset.drawer = open ? "open" : "closed";
     drawer.inert = !open;
     settingsBtn.setAttribute("aria-expanded", String(open));
@@ -760,7 +968,10 @@ export function simulateScreen(): Screen {
 
   /** Opens or collapses Summary. Settings and Summary share the right column, so opening Summary closes Settings. */
   function setSummary(open: boolean, focus = false): void {
-    saveSummary(open);
+    if (phone.matches) {
+      if (open && selected !== null) select(null);
+      phoneSummary = open;
+    } else saveSummary(open);
     if (open && drawerOpen) setDrawer(false);
     else layoutSide();
     if (focus) (open ? railTitle : summaryBtn).focus({ preventScroll: true });
@@ -772,13 +983,18 @@ export function simulateScreen(): Screen {
    * they take the full width.
    */
   function layoutSide(): void {
-    const shown = summaryWanted && !drawerOpen;
+    const shown = (phone.matches ? phoneSummary : summaryWanted) && !drawerOpen;
+    const opening = shown && root.dataset.summary !== "open";
     root.dataset.summary = shown ? "open" : "closed";
+    // On a phone the sheet opens at its first reading, not wherever it was last left.
+    if (opening && phone.matches) railBody.scrollTop = 0;
     root.dataset.side = shown || drawerOpen ? "open" : "closed";
     rail.inert = !shown;
     summaryBtn.setAttribute("aria-expanded", String(shown));
     summaryBtn.setAttribute("aria-label", shown ? "Summary, collapse" : "Summary, open");
-    summaryIcon.replaceChildren(icon(shown ? ICONS.closes : ICONS.opens));
+    summaryIcon.replaceChildren(icon(phone.matches ? ICONS.chart : shown ? ICONS.closes : ICONS.opens));
+    // Held sideways Settings take the window's full height, so the dock squeezes left of them.
+    root.dataset.sheet = drawerOpen ? "settings" : shown ? "summary" : "none";
     reframe();
   }
 
@@ -793,6 +1009,21 @@ export function simulateScreen(): Screen {
     { class: "plate-hud sim-rail", id: "sim-rail", "aria-labelledby": "sim-rail-h" },
     h("div", { class: "sim-rail-head" }, railTitle, h("button", { class: "machine-panel-close", type: "button", "aria-label": "Collapse summary", "data-summary-close": "", onclick: () => setSummary(false, true) }, "×")),
     railBody,
+  );
+  // On a phone a chart's table opens below the sheet's fold, so the sheet scrolls it into view.
+  railBody.addEventListener(
+    "toggle",
+    (event) => {
+      const opened = event.target;
+      if (!phone.matches || !(opened instanceof HTMLDetailsElement) || !opened.open) return;
+      requestAnimationFrame(() => {
+        const view = railBody.getBoundingClientRect();
+        const box = opened.getBoundingClientRect();
+        const by = Math.min(box.bottom - view.bottom + 8, box.top - view.top - 8);
+        if (by > 0) railBody.scrollBy({ top: by, behavior: reduced ? "auto" : "smooth" });
+      });
+    },
+    true,
   );
   const sayEl = h("div", { class: "sim-say" });
   let sentenceEls: HTMLElement[] = [];
@@ -852,12 +1083,19 @@ export function simulateScreen(): Screen {
       return { key: spec.key, figures, sub, chart, root: h("div", { class: "sim-tile plate-hud", "data-number": spec.key }, header, h("div", { class: "sim-figures" }, figures), sub, chart.root) };
     });
     railBody.replaceChildren(...tiles.map((t) => t.root));
+    // On a phone the sheet starts again at its first reading when the view changes under it.
+    if (phone.matches) railBody.scrollTop = 0;
     builtHeight = chartHeight();
   }
 
   /** The charts take the rail's spare height: taller on a window of 860 pixels or more, never so tall that the rail scrolls. */
   let builtHeight = 0;
   const chartHeight = () => (lines.length > 1 ? (innerHeight >= 860 ? 72 : 48) : innerHeight >= 860 ? 96 : 72);
+
+  /** On a phone a compare board's head grows as its sentence wraps, and the line below it moves down to stay clear. */
+  const heads = new ResizeObserver(() => {
+    if (phone.matches && lines.length > 1) fitBoards();
+  });
 
   function ensureBoards(): void {
     if (boards.length === lines.length) return;
@@ -870,6 +1108,11 @@ export function simulateScreen(): Screen {
     boards = lines.map((line, i) => (flat ? flatBoard(host, parts(i)) : stageBoard(host, line, parts(i))));
     boardsEl.replaceChildren(...boards.map((b) => h("div", { class: "sim-lane" }, b.root)));
     boardsEl.dataset.count = String(boards.length);
+    heads.disconnect();
+    for (const b of boards) {
+      const head = b.root.querySelector(".sim-board-head");
+      if (head) heads.observe(head);
+    }
     sayEl.replaceChildren(...(two ? [] : sentences));
     fitBoards();
   }
@@ -880,6 +1123,7 @@ export function simulateScreen(): Screen {
    * and a side view, and the top margin is a strip for the board's head and its numbers.
    */
   function margins(): Margins {
+    if (phone.matches) return phoneMargins();
     if (lines.length > 1) return { top: 56, bottom: 6, left: 0, right: 0 };
     const top = hudTop.getBoundingClientRect().bottom;
     const dockTop = dock.getBoundingClientRect().top;
@@ -890,6 +1134,44 @@ export function simulateScreen(): Screen {
     return { top: top + 20, bottom: innerHeight - dockTop + 64, left: 28, right };
   }
 
+  /**
+   * On a phone the grid gives the boards their own band between the top bar and the dock, so the
+   * margins only keep the floor's words inside it. Each compare board keeps clear of its head, and
+   * held sideways a sheet on the right pushes the line into the space left of it.
+   */
+  function phoneMargins(): Margins {
+    if (lines.length > 1) {
+      const head = Math.max(0, ...boards.map((b) => b.root.querySelector<HTMLElement>(".sim-board-head")?.offsetHeight ?? 0));
+      // Upright with Summary open the floor's words wait, so the line needs no room for them.
+      if (upright.matches && root.dataset.summary === "open") return { top: head + 10, bottom: 4, left: 8, right: 8 };
+      // The counts hang under the racks in the three quarter view, so the band keeps room for them below the line. Held
+      // upright the shipped count stands beside the truck, clear of it, so the band keeps room for it on the right too.
+      return { top: head + 14, bottom: 22, left: 34, right: upright.matches ? 46 : 8 };
+    }
+    const sideways = matchMedia("(orientation: landscape)").matches;
+    const sheet = root.dataset.summary === "open" ? rail : drawerOpen ? drawer : null;
+    // Held sideways a sheet stands on the right of the line. Held upright it stands under it, and the grid already moved the line.
+    const right = sideways && sheet ? Math.max(12, boardsEl.getBoundingClientRect().right - (innerWidth - 12 - sheet.offsetWidth) + 12) : 12;
+    // The shipped count stands over the truck and the orders count hangs under the raw stock, so the band keeps room for both.
+    return sideways ? { top: 26, bottom: 22, left: 14, right } : { top: 26, bottom: 24, left: 12, right };
+  }
+
+  /**
+   * The camera. A big screen shows one line in hand play's three quarter view and two lines from the
+   * side, in their short wide boards. A phone held upright swings one line round so it climbs the tall
+   * band corner to corner. Two lines stacked upright on a phone have boards nearly as tall as they are
+   * wide, so they keep the three quarter view, which spreads the floor's words out.
+   */
+  function boardView(): StageView {
+    if (!phone.matches) return lines.length > 1 ? "side" : "standard";
+    // Two lines stacked upright have boards nearly as tall as wide, which the three quarter view fills. Side by side, or
+    // sharing the band with Summary, their boards are short and wide, which the flat side view fills.
+    if (lines.length > 1) return upright.matches && root.dataset.summary !== "open" ? "standard" : "side";
+    // One line swings round to climb a band that is tall. Under Summary the band is short and wide, so the line stays square on.
+    const band = boardsEl.getBoundingClientRect();
+    return upright.matches && band.height >= band.width * 0.75 ? "portrait" : "standard";
+  }
+
   /** The margins the line stands in now, so a reframe can ease from them. */
   let shownMargins: Margins | null = null;
   let reframeFrame = 0;
@@ -897,7 +1179,11 @@ export function simulateScreen(): Screen {
   function fitBoards(m: Margins = margins()): void {
     cancelAnimationFrame(reframeFrame);
     shownMargins = m;
-    for (const b of boards) b.fit(m);
+    const v = boardView();
+    for (const b of boards) {
+      b.view(v);
+      b.fit(m);
+    }
   }
 
   /**
@@ -907,7 +1193,8 @@ export function simulateScreen(): Screen {
   function reframe(): void {
     const to = margins();
     const from = shownMargins;
-    if (!from || still || reduced || lines.length > 1 || !root.isConnected) return fitBoards(to);
+    // On a phone the grid moves the boards' band at once, so the line follows at once too.
+    if (!from || still || reduced || lines.length > 1 || phone.matches || !root.isConnected) return fitBoards(to);
     cancelAnimationFrame(reframeFrame);
     const t0 = performance.now();
     const step = (now: number) => {
@@ -974,10 +1261,10 @@ export function simulateScreen(): Screen {
   /** The title plate names the method and its setting, and in compare says both lines share the luck. */
   function updateTitle(): void {
     if (lines.length === 1) {
-      const c = chip(lines[0]!.choice);
+      const c = chip(lines[0]!.choice, undefined, methodName(lines[0]!.choice.method));
       c.dataset.chip = "0";
       titleSub.replaceChildren(c);
-    } else titleSub.replaceChildren(h("span", { class: "chip chip-neutral" }, "Two lines, same luck"));
+    } else titleSub.replaceChildren(h("span", { class: "chip chip-neutral", "data-short": "Two lines" }, h("span", { class: "chip-text" }, "Two lines, same luck")));
   }
 
   // ---------- The machine panel ----------
@@ -1006,6 +1293,12 @@ export function simulateScreen(): Screen {
   /** Opens the machine panel on a station, or closes it. */
   function select(k: number | null, focus = false): void {
     selected = k;
+    // On a phone the panel takes a sheet's place, so a sheet in the way closes first.
+    if (k !== null && phone.matches && (drawerOpen || phoneSummary)) {
+      phoneSummary = false;
+      if (drawerOpen) setDrawer(false);
+      else layoutSide();
+    }
     draw(false);
     if (focus && k !== null) panelBtn.focus({ preventScroll: true });
   }
@@ -1013,13 +1306,16 @@ export function simulateScreen(): Screen {
   /** The panel's words: what the machine is doing now, and the one button that changes it. */
   function updatePanel(): void {
     machinePanel.hidden = selected === null;
+    root.dataset.panel = selected === null ? "closed" : "open";
     if (selected === null) return;
     const k = selected;
     const line = lines[0]!;
     const both = lines.length > 1;
     const words = machineWords(line, k);
     const status = line.holdStatus(k);
-    panelTitle.textContent = `Station ${k}, the ${STATION_NAMES[k]}`;
+    // The narrowest phones keep the title to the station, so the panel stays one line high. A bigger screen keeps it one run of text.
+    if (phone.matches) panelTitle.replaceChildren(`Station ${k}`, h("span", { class: "sim-panel-machine" }, `, the ${STATION_NAMES[k]}`));
+    else panelTitle.textContent = `Station ${k}, the ${STATION_NAMES[k]}`;
     panelState.textContent =
       status === "held"
         ? "Down until you bring it back up."
@@ -1059,7 +1355,7 @@ export function simulateScreen(): Screen {
     }
     roundNum.textContent = String(rounds);
     drawerEnd();
-    playBtn.replaceChildren(icon(running ? ICONS.pause : ICONS.play, !running), running ? "Pause" : rounds === 0 ? "Play" : "Keep playing", h("kbd", {}, "Space"));
+    playBtn.replaceChildren(icon(running ? ICONS.pause : ICONS.play, !running), h("span", { class: "sim-dock-label" }, running ? "Pause" : rounds === 0 ? "Play" : "Keep playing"), h("kbd", {}, "Space"));
     playBtn.setAttribute("aria-pressed", String(running));
     playBtn.disabled = rounds >= MAX_ROUNDS;
     stepBtn.disabled = rounds >= MAX_ROUNDS;
@@ -1171,6 +1467,7 @@ export function simulateScreen(): Screen {
 
   function updateRestartNote(): void {
     const pending = played() > 0 && pendingLineChange();
+    const appearing = pending && restartNote.hidden;
     restartNote.hidden = !pending;
     if (!pending) {
       restartNote.replaceChildren();
@@ -1185,6 +1482,22 @@ export function simulateScreen(): Screen {
         h("button", { class: "btn btn-quiet", type: "button", onclick: () => undoLineChanges() }, "Keep the current run"),
       ),
     );
+    if (appearing) showNote();
+  }
+
+  /**
+   * On a phone the restart note stays pinned at the sheet's foot. A note taller than the sheet's view
+   * would push its first line under the sheet's head that way, so it scrolls with the form instead,
+   * and the sheet brings the whole note into view from its first line.
+   */
+  function showNote(): void {
+    restartNote.classList.remove("is-loose");
+    if (!phone.matches || !drawerOpen || restartNote.hidden) return;
+    const view = drawerBody.clientHeight;
+    if (restartNote.offsetHeight <= view - 24) return;
+    restartNote.classList.add("is-loose");
+    const top = restartNote.getBoundingClientRect().top - drawerBody.getBoundingClientRect().top - 8;
+    drawerBody.scrollTop += top;
   }
 
   function applyAndRestart(): void {
@@ -1221,7 +1534,7 @@ export function simulateScreen(): Screen {
 
   const root = h(
     "div",
-    { class: still ? "game sim is-still" : "game sim", "data-sim": "", "data-flat": flat ? "true" : "false", "data-drawer": "open" },
+    { class: still ? "game sim is-still" : "game sim", "data-sim": "", "data-flat": flat ? "true" : "false", "data-drawer": drawerOpen ? "open" : "closed" },
     hudTop,
     boardsEl,
     sayEl,
@@ -1232,13 +1545,23 @@ export function simulateScreen(): Screen {
     actions,
     h("p", { class: "game-copyright" }, COPYRIGHT),
   );
-  layoutSide();
+  placeRound();
+  setDrawer(drawerOpen);
+
+  // A window crossing the phone size moves the round and redraws the Summary handle. Turning a phone keeps it a phone, and the resize refits the line.
+  const onPhone = () => {
+    placeRound();
+    layoutSide();
+    updatePanel();
+  };
+  phone.addEventListener("change", onPhone);
 
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
-      // Escape closes what was opened last: the machine panel, then the settings. Summary stays, and its handle collapses it.
+      // Escape closes what was opened last: the machine panel, then the settings. Summary stays, and its handle collapses it, except on a phone, where it is a sheet like Settings.
       if (selected !== null) select(null);
       else if (drawerOpen) setDrawer(false, true);
+      else if (phone.matches && phoneSummary) setSummary(false, true);
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -1274,7 +1597,9 @@ export function simulateScreen(): Screen {
       alive = false;
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onKey);
+      phone.removeEventListener("change", onPhone);
       resized.disconnect();
+      heads.disconnect();
       cancelAnimationFrame(reframeFrame);
       for (const t of tiles) t.chart.destroy();
       for (const b of boards) b.destroy();
