@@ -477,7 +477,7 @@ for (const label of ["first iPhone SE upright", "iPhone SE upright", "first iPho
     const { use } = phoneNamed(label);
     test.use(use);
 
-    test("the board keeps its size from step to step and through Check round, and what a move did is said in the coach", async ({ page }) => {
+    test("the board keeps its size from step to step and comes back to it after Check round, and what a move did is said in the coach", async ({ page }) => {
       const errors = await openPhone(page);
       await page.locator("[data-start]").tap();
       const size = await boardUnit(page);
@@ -490,12 +490,13 @@ for (const label of ["first iPhone SE upright", "iPhone SE upright", "first iPho
       await act(page, "transfer");
       await endTurn(page);
       expect(await boardUnit(page)).toBe(size);
-      // Station 2 skips its steps, and Check round says so without shrinking the board.
+      // Station 2 skips its steps, and Check round says so. Upright the board moves in on Station 2
+      // for as long as the finding is up. Sideways it has the room already, so it keeps its size.
       await act(page, "end");
       await act(page, "end");
       await page.locator('[data-tool="check"]').tap();
       await expect(page.locator("[data-coach]")).toContainText("went off track");
-      expect(await boardUnit(page)).toBe(size);
+      if (label.includes("sideways")) expect(await boardUnit(page)).toBe(size);
       await expect(page.locator("[data-fix]")).toBeInViewport({ ratio: 1 });
       await expectPhoneLayout(page);
       await page.locator("[data-fix]").tap();
@@ -539,8 +540,10 @@ for (const label of ["first iPhone SE upright", "iPhone SE upright", "first iPho
 test.describe("on a short phone held sideways", () => {
   test.use(phoneNamed("first iPhone SE sideways").use);
 
-  test("the HUD keeps to one slim row: the title on one line, square tools, no goal line", async ({ page }) => {
-    await openPhone(page);
+  test("the HUD keeps to one slim row: the title whole in at most two lines, square tools, no goal line", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    // Push has the longest title.
+    await page.goto("/?mode=push#/play");
     await page.locator("[data-start]").tap();
     const hud = await page.evaluate(() => {
       const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
@@ -553,7 +556,11 @@ test.describe("on a short phone held sideways", () => {
       };
     });
     expect(hud.bottom).toBeLessThan(64);
-    expect(hud.titleLines).toBeLessThanOrEqual(1);
+    expect(hud.titleLines).toBeLessThanOrEqual(2);
+    // The title is whole, not cut off with an ellipsis.
+    expect(await page.locator(".hud-title").evaluate((t) => t.scrollHeight <= t.clientHeight + 1 && t.scrollWidth <= t.clientWidth + 1)).toBe(true);
+    // Push's count over the raw stock keeps to its number, so its small print can't run into Station 1.
+    await expect(page.locator('.floor-num[data-count="free"] small')).toBeHidden();
     for (const tool of hud.tools) expect(tool).toEqual([44, 44]);
     expect(hud.goal).toBe("none");
     await expectPhoneLayout(page);
@@ -580,10 +587,11 @@ test.describe("on the first iPhone SE upright", () => {
 
   test("the intro shows a cue while it has more to read, and the floor's words stay behind it", async ({ page }) => {
     await openPhone(page);
-    await expect(page.locator(".more-cue")).toBeVisible();
+    const cue = page.locator('[data-overlay="intro"] .more-cue');
+    await expect(cue).toBeVisible();
     await expect(page.locator(".world-labels")).toBeHidden();
     await page.locator('[data-overlay="intro"] .overlay-card').evaluate((card) => card.scrollTo(0, card.scrollHeight));
-    await expect(page.locator(".more-cue")).toBeHidden();
+    await expect(cue).toBeHidden();
   });
 
   test("the flat board's way picker wraps instead of pushing the page sideways", async ({ page }) => {
@@ -603,5 +611,163 @@ test.describe("on the first iPhone SE upright", () => {
     // A finished pile is labelled only once it holds a job.
     const labelled = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.floor-num[data-count^="out."]')].filter((e) => !e.hidden).every((e) => e.querySelector("b")!.textContent !== "0"));
     expect(labelled).toBe(true);
+  });
+});
+
+// ---------- What the second phone review found ----------
+
+/** Plays the turn in hand by the rules, through the keyboard actions, quickly. */
+async function playTurnQuick(page: Page): Promise<void> {
+  const now = page.locator(".coach-steps li.is-now");
+  for (let guard = 0; guard < 12 && (await now.count()) > 0; guard++) {
+    const step = await now.innerText();
+    await act(page, /Finish/.test(step) ? "finish" : /Start/.test(step) ? "start" : /Bring/.test(step) ? "release" : "transfer");
+  }
+  await endTurn(page);
+}
+
+/** The board's size and the camera it uses. */
+const boardLook = (page: Page) => page.evaluate(() => {
+  const g = document.querySelector<HTMLElement>("[data-game]")!;
+  return `${getComputedStyle(g).getPropertyValue("--u")} ${g.dataset.view ?? ""}`;
+});
+
+for (const { label, use } of PHONES) {
+  test.describe(`on a phone, ${label}`, () => {
+    test.use(use);
+
+    test("the board keeps its size and its camera from round 1 to the end of the level", async ({ page }) => {
+      test.setTimeout(240_000);
+      for (const mode of ["conwip", "mrp"]) {
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.goto(`/?mode=${mode}#/play`);
+        await page.locator("[data-start]").tap();
+        // Play the round waits in the dock from round 1, so the dock is one height all level.
+        await expect(page.locator('[data-tool="auto"]')).toBeVisible();
+        await expect(page.locator('[data-tool="auto"]')).toBeDisabled();
+        await expect(page.locator('[data-tool="auto"]')).toContainText("Opens in round 4");
+        const look = await boardLook(page);
+        expect(look, "the camera is chosen").toMatch(/px (portrait|standard)$/);
+        const seen = new Set<string>();
+        for (let turn = 0; turn < 40 && !(await page.locator('[data-overlay="end"]').isVisible()); turn++) {
+          await playTurnQuick(page);
+          seen.add(`${await game(page).getAttribute("data-round")}: ${await boardLook(page)}`.replace(/^\d+: /, ""));
+          if ((await game(page).getAttribute("data-round")) === "4") await expect(page.locator('[data-tool="auto"]')).toBeEnabled();
+        }
+        await expect(page.locator('[data-overlay="end"]')).toBeVisible();
+        expect([...seen], `${mode}: the board's size and camera through the level`).toEqual([look]);
+      }
+    });
+
+    test("Check round keeps the station that went wrong in view, with its button in reach", async ({ page }) => {
+      await openPhone(page, "?mode=kanban2");
+      await page.locator("[data-start]").tap();
+      const size = await boardLook(page);
+      for (let i = 0; i < 4; i++) await playTurnQuick(page);
+      // Round 2, Station 2 ends its turn with its steps undone.
+      await expect(game(page)).toHaveAttribute("data-active", "2");
+      await act(page, "end");
+      await act(page, "end");
+      await page.locator('[data-tool="check"]').tap();
+      await expect(page.locator("[data-coach]")).toContainText("Station 2 went off track");
+      // While the coach asks for a rewind, End turn is a plain button, not the lit one.
+      const endLit = () =>
+        page.locator('[data-action="end"]').evaluate((b) => {
+          const probe = document.createElement("span");
+          probe.style.background = "var(--signal)";
+          b.parentElement!.append(probe);
+          const signal = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return getComputedStyle(b).backgroundColor === signal;
+        });
+      // Its colour eases over, so this waits for it to settle.
+      await expect.poll(endLit, { message: "End turn lit while Check round is up" }).toBe(false);
+      const inView = async () =>
+        page.evaluate(() => {
+          const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+          const name = document.querySelector<HTMLElement>('.floor-word[data-anchor="plate.2"]')!;
+          const n = name.getBoundingClientRect();
+          const coach = r(".coach");
+          const portrait = document.querySelector("[data-game]")!.classList.contains("is-portrait");
+          const shown = getComputedStyle(name).visibility !== "hidden" && n.width > 0;
+          // Upright the room is between the HUD and the coach. Sideways it is left of the coach's rail.
+          const inRoom = n.top >= r(".hud-top").bottom - 1 && n.left >= -1 && (portrait ? n.bottom <= coach.top + 1 : n.right <= coach.left + 1 && n.bottom <= innerHeight + 1);
+          return { shown, inRoom, name: [n.left, n.top, n.right, n.bottom].map(Math.round), coach: [coach.left, coach.top].map(Math.round) };
+        });
+      expect(await inView(), "Station 2's name, beside the machine that went wrong").toMatchObject({ shown: true, inRoom: true });
+      await expect(page.locator("[data-fix]")).toBeInViewport({ ratio: 1 });
+      await expectPhoneLayout(page);
+      // Upright the rule opens behind a tap. It scrolls under a cue, and the button stays in reach.
+      const fold = page.locator(".coach-rule-fold summary");
+      if (await fold.isVisible()) {
+        await fold.tap();
+        await expect(page.locator(".coach-rule-fold")).toHaveAttribute("open", "");
+        // The board moves up again for the taller coach once the rule has opened.
+        await expect.poll(inView, { message: "Station 2 with the rule open" }).toMatchObject({ shown: true, inRoom: true });
+        await expect(page.locator("[data-fix]")).toBeInViewport({ ratio: 1 });
+        const body = page.locator(".coach-body");
+        if (await body.evaluate((b) => b.scrollHeight > b.clientHeight + 2)) {
+          await expect(page.locator(".coach-more")).toBeVisible();
+          await body.evaluate((b) => b.scrollTo(0, b.scrollHeight));
+          await expect(page.locator(".coach-more")).toBeHidden();
+        }
+      }
+      await page.locator("[data-fix]").tap();
+      expect(await boardLook(page), "the board's size and camera after the rewind").toBe(size);
+    });
+
+    test("the level end's buttons are in reach, with a cue while there is more to read", async ({ page }) => {
+      test.setTimeout(120_000);
+      await openPhone(page);
+      await page.locator("[data-start]").tap();
+      await playRounds(page, 8);
+      const ending = page.locator('[data-overlay="end"]');
+      await expect(ending).toBeVisible();
+      for (const name of ["Next: plan a real shift", "Try another way", "Play it again", "Look at the line"]) {
+        const button = ending.getByRole(name.startsWith("Next") ? "link" : "button", { name });
+        await expect(button, name).toBeInViewport({ ratio: 1 });
+        // Nothing stands over it, so a tap lands on it.
+        expect(await button.evaluate((b) => { const r = b.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return at === b || b.contains(at); }), name).toBe(true);
+      }
+      const card = ending.locator(".overlay-card");
+      if (await card.evaluate((c) => c.scrollHeight > c.clientHeight + 8)) {
+        await expect(ending.locator(".more-cue")).toBeVisible();
+        await card.evaluate((c) => c.scrollTo(0, c.scrollHeight));
+        await expect(ending.locator(".more-cue")).toBeHidden();
+      }
+    });
+  });
+}
+
+test.describe("on the first iPhone SE upright, a tap", () => {
+  test.use(phoneNamed("first iPhone SE upright").use);
+
+  test("goes through a count that does nothing this turn, and a step the turn doesn't need is dimmed", async ({ page }) => {
+    await openPhone(page);
+    await page.locator("[data-start]").tap();
+    await playTurnQuick(page);
+    await expect(game(page)).toHaveAttribute("data-active", "2");
+    const counts = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(".floor-num")].filter((e) => e.getClientRects().length > 0).map((e) => {
+        const r = e.getBoundingClientRect();
+        const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { count: e.dataset.count, live: e.classList.contains("is-live"), takesTap: at === e || e.contains(at) };
+      }),
+    );
+    // Station 2's own rack is the one count a tap works, and every other lets the tap through to the board.
+    for (const c of counts) expect(c, `count ${c.count}`).toEqual({ ...c, takesTap: c.live });
+    expect(counts.filter((c) => c.live).map((c) => c.count)).toEqual(["2"]);
+    // A turn that is done before all its steps, such as Station 3's with nothing to ship, dims the rest.
+    const skipped = page.locator(".coach-steps li.is-skip i");
+    for (let guard = 0; guard < 60 && (await skipped.count()) === 0; guard++) {
+      const now = page.locator(".coach-steps li.is-now");
+      if ((await now.count()) === 0) await endTurn(page);
+      else {
+        const step = await now.innerText();
+        await act(page, /Finish/.test(step) ? "finish" : /Start/.test(step) ? "start" : /Bring/.test(step) ? "release" : "transfer");
+      }
+    }
+    await expect(skipped.first()).toBeAttached();
+    expect(Number(await skipped.first().evaluate((i) => getComputedStyle(i).opacity))).toBeLessThan(0.5);
   });
 });

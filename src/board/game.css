@@ -457,11 +457,19 @@
   stroke-linecap: round;
 }
 
-/* Only a phone shows these: the intro's scroll cue, the coach's line of news and its folded rule. */
+/* Only a phone shows these: the intro's scroll cue, the coach's line of news and its folded rule,
+   its cue that a finding has more below, and the hint on Play the round before round 4. */
 .more-cue,
+.coach-more,
+.auto-hint,
 .coach-news[hidden],
 .coach-rule-fold[hidden] {
   display: none;
+}
+
+/* What the coach says is no box of its own on a desktop. A phone's Check round scrolls it. */
+.coach-body {
+  display: contents;
 }
 
 /* ---------- Coach ---------- */
@@ -1636,10 +1644,46 @@
   }
 }
 
+/* Play the round stands in the dock from round 1, so the dock keeps one height all level and the
+   board never refits for it. Until round 4 it says when it opens. */
+.game.is-phone .auto-turn .auto-hint:not([hidden]) {
+  display: inline;
+  margin-left: -4px;
+  font: 600 0.8125rem/1 var(--font-body);
+  color: color-mix(in srgb, var(--plate-ink) 55%, transparent);
+}
+
 /* While Check round's finding is up, Play the round steps aside to give the finding its room. It
    comes back with the next move, which clears the finding. */
 .game.is-phone.is-checking .auto-turn {
   display: none;
+}
+
+/* Sideways the rail is narrow, so the hint goes under the button's name, in place of its icon. */
+.game.is-landscape .auto-turn:has(> .auto-hint:not([hidden])) {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.game.is-landscape .auto-turn:has(> .auto-hint:not([hidden])) > svg {
+  display: none;
+}
+
+.game.is-landscape .auto-turn .auto-hint:not([hidden]) {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+/* While Check round is up the coach asks for a rewind, so End turn steps back to a plain button. */
+.game.is-phone.is-checking .end-turn.is-ready {
+  background: var(--plate-sunk);
+  color: var(--plate-ink);
+  border-color: var(--plate-edge);
+}
+
+/* A step this turn doesn't need is dimmed, so it never reads as one still to do. */
+.game.is-phone .coach-steps li.is-skip i {
+  opacity: 0.32;
 }
 
 /* The machine panel opens beside the coach, which keeps saying what to do next. */
@@ -1659,7 +1703,7 @@
 /* The lit station name sits on the floor where a finger lands, so a tap on it does the turn's next
    step. A count is a target too: a tap on it works the rack, pile, post or truck it counts. */
 .game.is-phone .floor-word.is-active[data-anchor^="plate."],
-.game.is-phone .floor-num {
+.game.is-phone .floor-num.is-live {
   pointer-events: auto;
   cursor: pointer;
 }
@@ -1669,8 +1713,10 @@
   display: none;
 }
 
-/* A word under Check round's finding or the machine panel waits out of sight until the plate goes. */
-.game.is-phone .is-covered {
+/* A word under Check round's finding or the machine panel waits out of sight until the plate goes,
+   and so does a word whose spot Check round's framing has moved off the screen. */
+.game.is-phone .is-covered,
+.game.is-phone .is-off {
   visibility: hidden;
 }
 
@@ -2139,10 +2185,25 @@
   height: 88px;
 }
 
-/* The level end reads top to bottom, so its buttons follow the results instead of covering them. */
+/* The level end's buttons stay at the card's foot, compact so the results keep the room: the next
+   step across the card, the others in a row under it. A cue says while there is more to read. */
 .game.is-portrait [data-overlay="end"] .overlay-actions {
-  position: static;
-  box-shadow: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.game.is-portrait [data-overlay="end"] .overlay-actions > :is(.is-primary, .more-cue, :only-child) {
+  grid-column: 1 / -1;
+}
+
+.game.is-portrait [data-overlay="end"] .overlay-actions .game-btn:not(.is-primary) {
+  height: auto;
+  min-height: 48px;
+  padding: 6px 4px;
+  font-size: 0.8125rem;
+  line-height: 1.15;
+  text-align: center;
 }
 
 /* Upright: two rows of HUD, the board, then the coach sitting on the dock. */
@@ -2225,7 +2286,9 @@
 }
 
 /* The coach keeps one room whatever it says, so the board is fitted once and never jumps between
-   steps. A longer line, or Check round's finding, grows up over the foot of the board instead. */
+   steps. The room fits nine in ten of the coach's turns, its line and what the last move did. A
+   longer one grows up over the foot of the board for a moment instead. Check round's finding moves
+   the board up into the room above it. */
 .game.is-portrait .coach,
 .game.is-portrait .machine-panel {
   top: auto;
@@ -2238,7 +2301,7 @@
 .game.is-portrait .coach {
   display: flex;
   flex-direction: column;
-  min-height: 10.5rem;
+  min-height: 8.75rem;
   max-height: 45%;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2288,13 +2351,48 @@
   margin-top: 6px;
 }
 
-/* Check round's button stays in reach at the foot of the finding while it scrolls. */
+/* Check round's finding scrolls between the coach's top row and its button, which stays in view
+   below it. While there is more below, the finding fades out at its foot over a cue that says so. */
+.game.is-phone .coach.is-check {
+  overflow: hidden;
+}
+
+.game.is-phone .coach.is-check .coach-body {
+  display: block;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.game.is-phone .coach.is-check.has-more .coach-body {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+}
+
+.game.is-phone .coach.is-check.has-more .coach-more {
+  display: block;
+  flex: none;
+  margin: 2px 0 0;
+  font: 700 0.75rem/1.2 var(--font-body);
+  text-align: center;
+  color: var(--plate-muted);
+}
+
+.game.is-phone .coach.is-check.has-more .coach-more::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 0 2px 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  rotate: 45deg;
+}
+
 .game.is-phone .coach.is-check .coach-action {
-  position: sticky;
-  bottom: -12px;
-  margin: 4px -12px -12px;
-  padding: 4px 12px 12px;
-  background: var(--plate);
+  flex: none;
+  margin-top: 8px;
 }
 
 .game.is-phone .coach.is-check .coach-action:empty {
@@ -2471,10 +2569,14 @@
   font-size: 0.75rem;
 }
 
-.game.is-landscape .coach.is-check .coach-action {
-  bottom: -10px;
-  margin-bottom: -10px;
-  padding-bottom: 10px;
+/* What a move did never squashes to a sliver at the coach's foot: it keeps its lines, and where the
+   rail has no room for them the toast says it instead. */
+.game.is-landscape .coach-news {
+  flex: none;
+}
+
+.game.is-landscape .coach.is-tightest .coach-news {
+  display: none;
 }
 
 .game.is-landscape .machine-panel {
@@ -2566,6 +2668,15 @@
   width: min(400px, 100%);
 }
 
+/* Whatever the sheet scrolls into view, such as the chat box, stops below Back to the line. */
+.game.is-phone .group-side {
+  scroll-padding-top: 64px;
+}
+
+.game.is-phone .group-member-now {
+  white-space: nowrap;
+}
+
 /* Back to the line stays at the top of the sheet as it scrolls, on a solid plate. */
 .game.is-phone .group-side-close {
   position: sticky;
@@ -2599,11 +2710,38 @@
     font-size: 1rem;
   }
 
+  /* The title may take two short lines rather than lose its end, within the chip's height. */
   .game.is-landscape .hud-title {
-    display: block;
+    display: -webkit-box;
     overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 0.875rem;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+
+  /* What a move did, when the rail has no room for it, in a compact toast in the board's top left
+     corner, which the line climbing corner to corner leaves empty. */
+  .game.is-landscape .toast {
+    top: calc(var(--hud-bottom, 52px) + 8px);
+    bottom: auto;
+    left: var(--gutter);
+    max-width: calc((100% - var(--rail)) * 0.46);
+    padding: 6px 12px;
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    text-align: left;
+    transform: translate(0, -6px);
+  }
+
+  .game.is-landscape .toast.is-on {
+    transform: none;
+  }
+
+  /* Push's count over the raw stock keeps to its number, so it stays clear of Station 1's name. */
+  .game.is-landscape[data-mode="push"] .floor-num[data-count="free"] small {
+    display: none;
   }
 
   .game.is-landscape .hud-goal {
