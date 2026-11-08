@@ -382,12 +382,22 @@ export class Stage {
     return this.reduced || !!this.opts.still;
   }
 
-  /** Swings the camera to another view, such as a phone turned upright. */
-  setView(view: StageView): void {
-    if ((this.opts.view ?? "standard") === view) return;
-    this.opts = { ...this.opts, view };
+  /**
+   * Swings the camera to another view, such as a phone turned upright. Given several, the stage
+   * takes whichever draws the board largest in the room the margins leave, the first one on a tie,
+   * and chooses again each time the board is fitted.
+   */
+  setView(view: StageView | readonly StageView[]): void {
+    const views = typeof view === "string" ? [view] : [...view];
+    if (views.length === 0 || views.join() === this.views.join()) return;
+    this.views = views;
+    if (views.length === 1 && (this.opts.view ?? "standard") === views[0]) return;
+    this.opts = { ...this.opts, view: views[0] };
     this.fit();
   }
+
+  /** The views setView was given, which fit() chooses from. */
+  private views: StageView[] = [];
 
   setMargins(m: Partial<Stage["margins"]>): void {
     this.margins = { ...this.margins, ...m };
@@ -959,8 +969,34 @@ export class Stage {
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
+    if (this.views.length > 1) {
+      // Of the views on offer, the one that draws the board largest, so the smallest scale. A view
+      // must beat the one before it by a clear margin, so a near tie never swaps the camera.
+      let best = this.views[0]!;
+      let bestScale = this.aim(best, w, h).scale;
+      for (const v of this.views.slice(1)) {
+        const scale = this.aim(v, w, h).scale;
+        if (scale < bestScale * 0.94) {
+          best = v;
+          bestScale = scale;
+        }
+      }
+      this.opts = { ...this.opts, view: best };
+    }
+    const { scale, cx, cy } = this.aim(this.opts.view ?? "standard", w, h);
+    this.camera.left = cx - (w / 2) * scale;
+    this.camera.right = cx + (w / 2) * scale;
+    this.camera.top = cy + (h / 2) * scale;
+    this.camera.bottom = cy - (h / 2) * scale;
+    this.camera.updateProjectionMatrix();
+    this.needsRender = true;
+    this.root.dispatchEvent(new Event("stagefit"));
+  }
+
+  /** Points the camera for a view and works out the scale and centre that fit the board in the margins. */
+  private aim(view: StageView, w: number, h: number): { scale: number; cx: number; cy: number } {
     const target = new THREE.Vector3(0, 1.6, 1.2);
-    const { yaw, pitch } = VIEWS[this.opts.view ?? "standard"];
+    const { yaw, pitch } = VIEWS[view];
     const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     this.camera.position.copy(target).addScaledVector(dir, 120);
     this.camera.up.set(0, 1, 0);
@@ -987,13 +1023,7 @@ export class Stage {
     // A wider right margin moves the line left, so the camera centre moves right.
     const cx = (minX + maxX) / 2 + ((right - left) / 2) * scale;
     const cy = (minY + maxY) / 2 + ((top - bottom) / 2) * scale;
-    this.camera.left = cx - (w / 2) * scale;
-    this.camera.right = cx + (w / 2) * scale;
-    this.camera.top = cy + (h / 2) * scale;
-    this.camera.bottom = cy - (h / 2) * scale;
-    this.camera.updateProjectionMatrix();
-    this.needsRender = true;
-    this.root.dispatchEvent(new Event("stagefit"));
+    return { scale, cx, cy };
   }
 
   private frame(): void {

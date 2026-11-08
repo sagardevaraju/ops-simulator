@@ -245,9 +245,11 @@ function phone(name: "iPhone 13" | "iPhone 13 landscape", width: number, height:
 }
 
 const PHONES = [
+  { label: "first iPhone SE upright", use: phone("iPhone 13", 320, 568) },
   { label: "iPhone SE upright", use: phone("iPhone 13", 375, 667) },
   { label: "iPhone 13 upright", use: phone("iPhone 13", 390, 664) },
   { label: "large phone upright", use: phone("iPhone 13", 430, 740) },
+  { label: "first iPhone SE sideways", use: phone("iPhone 13 landscape", 568, 320) },
   { label: "iPhone SE sideways", use: phone("iPhone 13 landscape", 667, 375) },
   { label: "iPhone 13 sideways", use: phone("iPhone 13 landscape", 750, 342) },
   { label: "large phone sideways", use: phone("iPhone 13 landscape", 844, 390) },
@@ -286,7 +288,12 @@ async function expectPhoneLayout(page: Page): Promise<void> {
     const words = overlay ? [] : [...document.querySelectorAll(".floor-word, .floor-num, .down-flag, .station-row .floor-chip")].filter(shown);
     const controls = [...(overlay ?? game).querySelectorAll("button, a")].filter((e) => shown(e) && !e.closest(".action-list"));
     const coach = document.querySelector(".coach");
-    if (coach && shown(coach) && coach.scrollHeight > coach.clientHeight + 1) found.push("the coach hides some of its words below its edge");
+    if (coach && shown(coach) && coach.scrollHeight > coach.clientHeight + 1) {
+      // Check round's finding may scroll, as long as its button stays pinned in view at its foot.
+      const fix = coach.querySelector(".coach-action .game-btn");
+      const pinned = coach.matches(".is-check") && fix && fix.getBoundingClientRect().bottom <= coach.getBoundingClientRect().bottom + 1;
+      if (!pinned) found.push("the coach hides some of its words below its edge");
+    }
     for (const e of [...plates, ...words, ...controls]) {
       const r = e.getBoundingClientRect();
       if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) {
@@ -306,11 +313,13 @@ async function expectPhoneLayout(page: Page): Promise<void> {
       return Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 1 && Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top) > 1;
     };
     const all = [...plates, ...words];
+    // The machine panel is a sheet over the dock and the foot of the coach, on purpose.
+    const sheet = (a: Element, b: Element) => a.matches(".machine-panel") && b.matches(".coach, .dock, .game-copyright");
     for (let i = 0; i < all.length; i++) {
       for (let j = i + 1; j < all.length; j++) {
         const a = all[i]!;
         const b = all[j]!;
-        if (a.contains(b) || b.contains(a)) continue;
+        if (a.contains(b) || b.contains(a) || sheet(a, b) || sheet(b, a)) continue;
         if (hit(a, b)) found.push(`${name(a)} overlaps ${name(b)}`);
       }
     }
@@ -319,11 +328,11 @@ async function expectPhoneLayout(page: Page): Promise<void> {
   expect(problems, "phone layout").toEqual([]);
 }
 
-/** Taps the board just where a player would: the station's name for its machine, the count in front of a rack for the rack. */
-async function tapOn(page: Page, selector: string, edge: "top" | "bottom"): Promise<void> {
+/** Taps a word on the floor, just where a player would: the lit station's name, or a count, which stand for what they name. */
+async function tapOn(page: Page, selector: string): Promise<void> {
   const box = await page.locator(selector).first().boundingBox();
   expect(box, selector).not.toBeNull();
-  await page.touchscreen.tap(box!.x + box!.width / 2, edge === "top" ? box!.y + 1 : box!.y + box!.height - 1);
+  await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2);
 }
 
 /** Plays every step the coach names by tapping the board, and ends each turn with the End turn button. */
@@ -334,11 +343,15 @@ async function tapThroughLevel(page: Page): Promise<void> {
     const now = page.locator(".coach-steps li.is-now");
     const step = (await now.count()) > 0 ? await now.innerText() : "";
     const before = await page.evaluate(() => JSON.stringify((document.querySelector("[data-game]") as HTMLElement).dataset) + document.querySelector(".coach-steps")!.innerHTML);
-    if (/Finish/.test(step)) await tapOn(page, `.floor-word[data-anchor="plate.${k}"]`, "top");
-    else if (/Start/.test(step)) await tapOn(page, `.floor-num[data-anchor="badge.${k}"]`, "top");
-    else if (/Ship/.test(step)) await tapOn(page, '.floor-num[data-count="shipped"]', "bottom");
-    else if (/Bring/.test(step)) await tapOn(page, '.floor-num[data-count="free"]', "bottom");
+    // Every other step goes through the lit station's name, which always does the step in hand.
+    const viaName = guard % 2 === 1;
+    if (step && viaName) await tapOn(page, `.floor-word[data-anchor="plate.${k}"]`);
+    else if (/Finish/.test(step)) await tapOn(page, `.floor-word[data-anchor="plate.${k}"]`);
+    else if (/Start/.test(step)) await tapOn(page, `.floor-num[data-anchor="badge.${k}"]`);
+    else if (/Ship/.test(step)) await tapOn(page, '.floor-num[data-count="shipped"]');
+    else if (/Bring/.test(step)) await tapOn(page, '.floor-num[data-count="free"]');
     else await page.locator('[data-action="end"]').tap();
+    await expect(page.locator("[data-machine-panel]"), `a tap for "${step}" opened a machine panel`).toBeHidden();
     // Every tap on the line moves the game on: a tap that lands on nothing is a miss.
     await expect.poll(() => page.evaluate(() => JSON.stringify((document.querySelector("[data-game]") as HTMLElement).dataset) + document.querySelector(".coach-steps")!.innerHTML), { message: `a tap for "${step}" at Station ${k} did nothing` }).not.toBe(before);
   }
@@ -371,8 +384,9 @@ for (const { label, use } of PHONES) {
       await expectPhoneLayout(page);
       await shoot(page, `play-phone-check-${use.viewport.width}x${use.viewport.height}`, info);
       // The machine panel takes the coach's place.
-      await tapOn(page, '.floor-word[data-anchor="plate.2"]', "top");
+      await page.locator('[data-select="2"]').dispatchEvent("click");
       await expect(page.locator("[data-machine-panel]")).toBeVisible();
+      await expect(page.locator("[data-coach]")).toBeVisible();
       await expectPhoneLayout(page);
       await page.locator(".machine-panel-close").tap();
       await expect(page.locator("[data-machine-panel]")).toBeHidden();
@@ -386,7 +400,9 @@ for (const { label, use } of PHONES) {
   });
 }
 
-for (const { label, use } of [PHONES[1]!, PHONES[4]!]) {
+const phoneNamed = (label: string) => PHONES.find((p) => p.label === label)!;
+
+for (const { label, use } of [phoneNamed("iPhone 13 upright"), phoneNamed("iPhone 13 sideways"), phoneNamed("first iPhone SE upright")]) {
   test.describe(`on a phone, ${label}`, () => {
     test.use(use);
 
@@ -396,6 +412,8 @@ for (const { label, use } of [PHONES[1]!, PHONES[4]!]) {
       await page.locator("[data-start]").tap();
       await tapThroughLevel(page);
       const ending = page.locator('[data-overlay="end"]');
+      // The results open at their top, not scrolled down to the focused button.
+      expect(await ending.locator(".overlay-card").evaluate((card) => card.scrollTop)).toBe(0);
       await expect(ending.locator(".end-tally b")).toHaveText(["1", "2", "3", "3", "4", "5", "6", "7"]);
       await expect(ending).toContainText("Your line shipped 7 jobs in 8 rounds.");
       await expectPhoneLayout(page);
@@ -412,7 +430,7 @@ for (const { label, use } of [PHONES[1]!, PHONES[4]!]) {
 }
 
 test.describe("on a phone, the words", () => {
-  test.use(PHONES[1]!.use);
+  test.use(phoneNamed("iPhone 13 upright").use);
 
   test("say tap instead of click, and the key hints are gone", async ({ page }) => {
     await openPhone(page);
@@ -446,5 +464,144 @@ test.describe("on a phone, the words", () => {
     await expect(page.locator(".hand-play")).toContainText("Tap a machine on the floor to pick it.");
     await page.locator('[data-step="finish"]').tap();
     await expect(page.locator(".hp-step.is-pressed")).toHaveCount(1);
+  });
+});
+
+// ---------- What the phone review found ----------
+
+/** The board's size on screen, as the floor words read it: CSS pixels per world unit. */
+const boardUnit = (page: Page) => page.evaluate(() => getComputedStyle(document.querySelector("[data-game]")!).getPropertyValue("--u"));
+
+for (const label of ["first iPhone SE upright", "iPhone SE upright", "first iPhone SE sideways", "iPhone SE sideways"]) {
+  test.describe(`on a phone, ${label}`, () => {
+    const { use } = phoneNamed(label);
+    test.use(use);
+
+    test("the board keeps its size from step to step and through Check round, and what a move did is said in the coach", async ({ page }) => {
+      const errors = await openPhone(page);
+      await page.locator("[data-start]").tap();
+      const size = await boardUnit(page);
+      await act(page, "finish");
+      // No toast over the board: the news is a line in the coach.
+      await expect(page.locator(".coach-news")).toContainText("finished");
+      await expect(page.locator(".toast")).not.toHaveClass(/is-on/);
+      expect(await boardUnit(page)).toBe(size);
+      await act(page, "start");
+      await act(page, "transfer");
+      await endTurn(page);
+      expect(await boardUnit(page)).toBe(size);
+      // Station 2 skips its steps, and Check round says so without shrinking the board.
+      await act(page, "end");
+      await act(page, "end");
+      await page.locator('[data-tool="check"]').tap();
+      await expect(page.locator("[data-coach]")).toContainText("went off track");
+      expect(await boardUnit(page)).toBe(size);
+      await expect(page.locator("[data-fix]")).toBeInViewport({ ratio: 1 });
+      await expectPhoneLayout(page);
+      await page.locator("[data-fix]").tap();
+      expect(await boardUnit(page)).toBe(size);
+      expect(errors).toEqual([]);
+    });
+
+    test("a tap on the lit station's name does the step in hand, and the coach stays up beside the machine panel", async ({ page }) => {
+      await openPhone(page);
+      await page.locator("[data-start]").tap();
+      await tapOn(page, '.floor-word[data-anchor="plate.3"]');
+      await expect(page.locator("[data-machine-panel]")).toBeHidden();
+      await expect(page.locator(".coach-steps li.is-now")).toContainText("Start next");
+      await tapOn(page, '.floor-word[data-anchor="plate.3"]');
+      await expect(page.locator(".coach-steps li.is-now")).toContainText("Ship");
+      await page.locator('[data-select="1"]').dispatchEvent("click");
+      await expect(page.locator("[data-machine-panel]")).toBeVisible();
+      await expect(page.locator("[data-coach]")).toBeVisible();
+      await expect(page.locator("[data-coach] .coach-line")).toBeInViewport({ ratio: 1 });
+      await expectPhoneLayout(page);
+    });
+
+    test("a machine taken down and brought back before it went down is not reported as down", async ({ page }) => {
+      test.setTimeout(120_000);
+      await openPhone(page);
+      await page.locator("[data-start]").tap();
+      await page.locator('[data-select="2"]').dispatchEvent("click");
+      await page.locator("[data-hold-toggle]").tap();
+      await expect(page.locator("[data-hold-toggle]")).toHaveText(/Cancel/);
+      await page.locator("[data-hold-toggle]").tap();
+      await page.locator(".machine-panel-close").tap();
+      await playRounds(page, 8);
+      const ending = page.locator('[data-overlay="end"]');
+      await expect(ending).toBeVisible();
+      await expect(ending.locator("h2")).toHaveText("The line is flowing");
+      await expect(ending).not.toContainText("was down");
+    });
+  });
+}
+
+test.describe("on a short phone held sideways", () => {
+  test.use(phoneNamed("first iPhone SE sideways").use);
+
+  test("the HUD keeps to one slim row: the title on one line, square tools, no goal line", async ({ page }) => {
+    await openPhone(page);
+    await page.locator("[data-start]").tap();
+    const hud = await page.evaluate(() => {
+      const r = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+      const title = document.querySelector<HTMLElement>(".hud-title")!;
+      return {
+        bottom: r(".hud-top").bottom,
+        titleLines: Math.round(title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight || "20")),
+        tools: [...document.querySelectorAll<HTMLElement>(".hud-tools .tool")].filter((t) => t.getClientRects().length > 0).map((t) => [Math.round(t.getBoundingClientRect().width), Math.round(t.getBoundingClientRect().height)]),
+        goal: getComputedStyle(document.querySelector(".hud-goal")!).display,
+      };
+    });
+    expect(hud.bottom).toBeLessThan(64);
+    expect(hud.titleLines).toBeLessThanOrEqual(1);
+    for (const tool of hud.tools) expect(tool).toEqual([44, 44]);
+    expect(hud.goal).toBe("none");
+    await expectPhoneLayout(page);
+  });
+});
+
+test.describe("on the first iPhone SE upright", () => {
+  test.use(phoneNamed("first iPhone SE upright").use);
+
+  test("MRP's plan fits its round plate, one number under each round", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/?mode=mrp#/play");
+    await page.locator("[data-start]").tap();
+    const fits = await page.evaluate(() => {
+      const box = document.querySelector(".hud-round")!.getBoundingClientRect();
+      return [...document.querySelectorAll(".plan-row i")].every((i) => {
+        const r = i.getBoundingClientRect();
+        return r.left >= box.left && r.right <= box.right;
+      });
+    });
+    expect(fits).toBe(true);
+    await expectPhoneLayout(page);
+  });
+
+  test("the intro shows a cue while it has more to read, and the floor's words stay behind it", async ({ page }) => {
+    await openPhone(page);
+    await expect(page.locator(".more-cue")).toBeVisible();
+    await expect(page.locator(".world-labels")).toBeHidden();
+    await page.locator('[data-overlay="intro"] .overlay-card').evaluate((card) => card.scrollTo(0, card.scrollHeight));
+    await expect(page.locator(".more-cue")).toBeHidden();
+  });
+
+  test("the flat board's way picker wraps instead of pushing the page sideways", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/?flat#/play");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Run the line by hand");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  });
+
+  test("the 2 card kanban's floor words neither cover each other nor leave the screen", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/?mode=kanban2#/play");
+    await page.locator("[data-start]").tap();
+    await expectPhoneLayout(page);
+    for (let i = 0; i < 6; i++) await playTurn(page);
+    await expectPhoneLayout(page);
+    // A finished pile is labelled only once it holds a job.
+    const labelled = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.floor-num[data-count^="out."]')].filter((e) => !e.hidden).every((e) => e.querySelector("b")!.textContent !== "0"));
+    expect(labelled).toBe(true);
   });
 });

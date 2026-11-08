@@ -446,14 +446,17 @@ test("on phones, the group's board fits, its panel opens as a sheet, and the cha
   await twoFrames(bo.page);
   await bo.page.screenshot({ path: "docs/design_screens/group-play-phone-750x342.png", scale: "css", animations: "disabled" });
 
-  // Bo plays his turn by tapping End turn on his phone, after the steps.
-  await playTurn(bo.page);
-  await expect(ada.page.locator("[data-turn-who]")).toHaveText("Your turn", { timeout: 15_000 });
-
-  // Ada opens the group's panel as a sheet over the board, and chats from it.
+  // Ada opens the group's panel as a sheet over the board while Bo plays. The sheet fills her screen,
+  // so when Bo ends his turn, the top of the sheet says it is hers.
   await ada.page.locator('[data-tool="group"]').tap();
   const side = ada.page.locator(".group-side");
   await expect(side).toBeInViewport({ ratio: 0.95 });
+  await expect(side.locator(".group-side-close")).toHaveText("Back to the line");
+  // Bo plays his turn by tapping End turn on his phone, after the steps.
+  await playTurn(bo.page);
+  await expect(ada.page.locator("[data-turn-who]")).toHaveText("Your turn", { timeout: 15_000 });
+  await expect(side.locator(".group-side-close")).toHaveText("Your turn, back to the line");
+  await expect(side.locator(".group-side-close")).toHaveClass(/is-turn/);
   const sheet = await side.boundingBox();
   expect(sheet!.width).toBeGreaterThanOrEqual(ada.page.viewportSize()!.width - 1);
   await expect(side.locator(".group-member.is-playing")).toContainText("Ada");
@@ -462,8 +465,18 @@ test("on phones, the group's board fits, its panel opens as a sheet, and the cha
   await side.locator(".chat-form").getByRole("button", { name: "Send" }).tap();
   await expect(side.locator(".chat-form input")).toHaveValue("");
   await expect(bo.page.locator(".group-side .chat-msg")).toContainText(["Starting Station 2 now"], { timeout: 15_000 });
+  // Bo's panel is folded away, so his Group button carries a dot for the new message.
+  await expect(bo.page.locator('[data-tool="group"]')).toHaveClass(/has-unread/);
+  await expect(bo.page.locator('[data-tool="group"]')).toHaveAccessibleName(/new messages/);
   await ada.page.screenshot({ path: "docs/design_screens/group-play-phone-sheet-390x664.png", scale: "css", animations: "disabled" });
-  await side.getByRole("button", { name: "Back to the line" }).tap();
+  // Where the keyboard takes the bottom of the window, the layout stays upright and the chat box in view.
+  const upright = ada.page.viewportSize()!;
+  await side.locator(".chat-form input").tap();
+  await ada.page.setViewportSize({ width: upright.width, height: Math.round(upright.height * 0.55) });
+  await expect(board(ada.page)).toHaveClass(/is-portrait/);
+  await expect(side.locator(".chat-form input")).toBeInViewport({ ratio: 1 });
+  await ada.page.setViewportSize(upright);
+  await side.locator(".group-side-close").tap();
   await expect(side).not.toBeInViewport();
   await inWindow(ada.page, "[data-turn-who]");
 
@@ -471,6 +484,13 @@ test("on phones, the group's board fits, its panel opens as a sheet, and the cha
   await bo.page.locator('[data-tool="group"]').tap();
   await expect(bo.page.locator(".group-side")).toBeInViewport({ ratio: 0.95 });
   await expect(bo.page.locator(".group-side .chat-msg")).toContainText(["Starting Station 2 now"]);
+  await expect(bo.page.locator('[data-tool="group"]')).not.toHaveClass(/has-unread/);
+  // Sideways the chat comes first, above the members, and the board behind the sheet dims.
+  const chatTop = (await bo.page.locator(".group-side .chat").boundingBox())!.y;
+  const membersTop = (await bo.page.locator(".group-side .group-card").boundingBox())!.y;
+  expect(chatTop).toBeLessThan(membersTop);
+  await expect(bo.page.locator(".group-side .chat-form input")).toBeInViewport();
+  expect(await board(bo.page).evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("1");
   await bo.page.screenshot({ path: "docs/design_screens/group-play-phone-sheet-750x342.png", scale: "css", animations: "disabled" });
   await bo.page.locator(".group-side").getByRole("button", { name: "Back to the line" }).tap();
   await expect(bo.page.locator(".group-side")).not.toBeInViewport();
