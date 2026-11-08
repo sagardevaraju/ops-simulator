@@ -1584,3 +1584,708 @@
 .hand-play .group-side [hidden] {
   display: none;
 }
+
+/* ---------- Phones ----------
+  src/ui/handPlay.ts puts is-phone on the game when the window matches PHONE_QUERY, which is
+  (max-width: 760px), (max-height: 500px), plus is-portrait or is-landscape. Upright, the HUD takes
+  two short rows, the board climbs the screen and the coach sits on the dock. Sideways, the HUD is
+  one row and the coach and the dock make a rail down the right. The script fits the board to the
+  room left over, through --hud-bottom, --dock-room and --coach-room. Nothing here reaches a
+  desktop window. */
+
+.group-side-toggle svg,
+.group-side-toggle .tool-short {
+  display: none;
+}
+
+.game.is-phone {
+  overflow: clip;
+  --gutter: 8px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A finger leaves no hover behind it, so a tapped tool goes back to its plate. */
+@media (hover: none) {
+  .game.is-phone .tool:hover:not(:disabled),
+  .game.is-phone .mode-tile:hover:not(.is-on) {
+    background: color-mix(in srgb, var(--plate) 94%, transparent);
+  }
+}
+
+/* The machine panel takes the coach's place while it is open. */
+.game.is-phone .machine-panel {
+  background: var(--plate);
+}
+
+.game.is-phone.is-panel-open .coach,
+.game.is-phone.is-panel-open .leader {
+  visibility: hidden;
+}
+
+.game.is-phone .hud-top {
+  gap: 6px;
+  padding: var(--gutter) var(--gutter) 0;
+}
+
+.game.is-phone .hud-level {
+  min-width: 0;
+  gap: 10px;
+  padding: 4px 12px 4px 4px;
+}
+
+.game.is-phone .level-num {
+  width: 36px;
+  height: 36px;
+  font-size: 1.125rem;
+}
+
+.game.is-phone .hud-level-text {
+  min-width: 0;
+}
+
+.game.is-phone .hud-title {
+  font-size: 1rem;
+}
+
+/* The goal may take two lines rather than lose its end. */
+.game.is-phone .hud-goal {
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.game.is-phone .hud-round {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px 10px 8px;
+}
+
+.game.is-phone .hud-round-label {
+  font-size: 0.875rem;
+}
+
+.game.is-phone .round-pips,
+.game.is-phone .plan-row {
+  gap: 3px;
+}
+
+/* Twelve rounds still fit: the pips narrow before the plate would. */
+.game.is-phone .round-pips {
+  justify-content: center;
+  width: 100%;
+}
+
+.game.is-phone .round-pips i {
+  flex: 0 1 11px;
+  min-width: 5px;
+  height: 5px;
+}
+
+.game.is-phone .plan-row i {
+  width: 11px;
+}
+
+.game.is-phone .hud-stat {
+  padding: 4px 10px;
+}
+
+.game.is-phone .hud-stat .hud-eyebrow {
+  font-size: 0.6875rem;
+}
+
+.game.is-phone .hud-num {
+  font-size: 1.25rem;
+}
+
+.game.is-phone .hud-num small {
+  font-size: 0.75rem;
+}
+
+.game.is-phone .tool {
+  min-height: 44px;
+}
+
+/* Check round and Rewind keep their names for screen readers and show their icons. */
+.game.is-phone .tool[data-tool="check"],
+.game.is-phone .tool[data-tool="rewind"],
+.game.is-phone .tool-icon {
+  width: 44px;
+  justify-content: center;
+  padding: 0;
+}
+
+.game.is-phone .tool[data-tool="check"] > span,
+.game.is-phone .tool[data-tool="rewind"] > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.game.is-phone .group-side-toggle {
+  gap: 6px;
+  padding: 0 12px;
+}
+
+.game.is-phone .group-side-toggle svg {
+  display: block;
+}
+
+.game.is-phone .group-side-toggle .tool-short {
+  display: inline;
+}
+
+.game.is-phone .group-side-toggle .tool-long {
+  display: none;
+}
+
+.game.is-phone .dock {
+  gap: 10px;
+  padding: 6px 6px 6px 10px;
+}
+
+.game.is-phone .turn-order {
+  gap: 5px;
+}
+
+.game.is-phone .turn-order .hud-eyebrow,
+.game.is-phone .dock-rule {
+  display: none;
+}
+
+.game.is-phone .token {
+  width: 38px;
+  height: 38px;
+  font-size: 1.125rem;
+}
+
+.game.is-phone .token-arrow {
+  width: 13px;
+  height: 13px;
+}
+
+.game.is-phone .end-turn {
+  height: 48px;
+  padding: 0 18px;
+  font-size: 1rem;
+}
+
+.game.is-phone .auto-turn {
+  justify-content: center;
+  font-size: 0.9375rem;
+}
+
+.game.is-phone .turn-who {
+  font-size: 0.9375rem;
+}
+
+/* The coach, docked rather than floating. Only the step in hand keeps its name, so the row fits. */
+.game.is-phone .coach {
+  padding: 10px 12px 12px;
+  box-shadow: 0 -10px 30px -18px rgba(0, 0, 0, 0.8), 0 18px 30px -20px rgba(0, 0, 0, 0.7);
+}
+
+.game.is-phone .coach-line {
+  margin: 4px 0 10px;
+  font-size: 1rem;
+  line-height: 1.32;
+}
+
+.game.is-phone .coach-said {
+  margin-top: 4px;
+}
+
+.game.is-phone .coach-steps {
+  padding-top: 8px;
+}
+
+.game.is-phone .coach-steps li:not(.is-now):not(.is-wrong) {
+  gap: 0;
+  font-size: 0;
+}
+
+.game.is-phone .coach-steps li + li::before {
+  width: 12px;
+  margin: 0 6px;
+}
+
+.game.is-phone .coach-action {
+  margin-top: 10px;
+}
+
+.game.is-phone .coach-action .game-btn {
+  width: 100%;
+}
+
+.game.is-phone .coach-rule {
+  margin-bottom: 0;
+}
+
+.game.is-phone .machine-panel-close {
+  width: 44px;
+  height: 44px;
+  margin: -8px -10px 0 0;
+}
+
+.game.is-phone .toast {
+  max-width: calc(100% - 2 * var(--gutter));
+  padding: 8px 14px;
+  font-size: 0.875rem;
+}
+
+/* Words on the floor: a phone's board is small, so they may go smaller than a desktop's. */
+.game.is-phone .floor-word {
+  font-size: clamp(11px, calc(var(--u) * 0.58), 16px);
+}
+
+.game.is-phone .floor-num b {
+  font-size: clamp(16px, calc(var(--u) * 1.2), 30px);
+}
+
+.game.is-phone .floor-num small {
+  font-size: clamp(9px, calc(var(--u) * 0.44), 12px);
+}
+
+.game.is-phone .down-flag {
+  font-size: clamp(11px, calc(var(--u) * 0.56), 15px);
+  padding: 3px 7px 2px;
+}
+
+/* A station's free cards, without the words, in a chip that sits under the station's name. */
+.game.is-phone .floor-chip {
+  flex-direction: column;
+  align-items: start;
+  gap: 2px;
+  padding: 3px 5px;
+  font-size: clamp(10px, calc(var(--u) * 0.42), 13px);
+}
+
+.game.is-phone .floor-chip > small {
+  display: none;
+}
+
+.game.is-phone .card-chip {
+  gap: 3px;
+}
+
+.game.is-phone .game-copyright {
+  font-size: 10px;
+}
+
+/* Overlays scroll inside their card, and their buttons stay in reach at the bottom. */
+.game.is-phone .overlay {
+  padding: var(--gutter);
+}
+
+.game.is-phone .overlay-card {
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 12px;
+  padding: 18px 16px 0;
+}
+
+.game.is-phone .overlay-card h2 {
+  font-size: 1.375rem;
+}
+
+.game.is-phone .overlay-card p,
+.game.is-phone .mode-rules {
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.game.is-phone .overlay-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 -16px;
+  padding: 10px 16px 16px;
+  background: var(--plate);
+  box-shadow: 0 -12px 14px -4px var(--plate);
+}
+
+.game.is-phone .overlay-actions .game-btn {
+  flex: 1 1 auto;
+}
+
+.game.is-phone .mode-tiles {
+  grid-template-columns: 1fr 1fr;
+}
+
+.game.is-portrait .overlay-card.overlay-wide {
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+.game.is-phone .mode-tile {
+  grid-template-columns: 28px 1fr;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  padding: 6px 10px 6px 8px;
+}
+
+.game.is-phone .mode-num {
+  width: 28px;
+  height: 28px;
+}
+
+.game.is-phone .mode-text b {
+  font-size: 0.9375rem;
+}
+
+/* Each way's own words follow on the right, so the picker shows names only. */
+.game.is-phone .mode-text small {
+  display: none;
+}
+
+.game.is-phone .end-tally {
+  height: 88px;
+}
+
+/* The level end reads top to bottom, so its buttons follow the results instead of covering them. */
+.game.is-portrait [data-overlay="end"] .overlay-actions {
+  position: static;
+  box-shadow: none;
+}
+
+/* Upright: two rows of HUD, the board, then the coach sitting on the dock. */
+.game.is-portrait .hud-top {
+  grid-template-columns: minmax(0, 1fr) auto 44px 44px;
+  grid-template-areas:
+    "level level level side"
+    "round stat check rewind";
+}
+
+/* A group's panel button is wider than Pause, so it takes the last two columns. */
+.game.is-portrait.is-group .hud-top {
+  grid-template-areas:
+    "level level side side"
+    "round stat check rewind";
+}
+
+.game.is-portrait .hud-right,
+.game.is-portrait .hud-tools {
+  display: contents;
+}
+
+.game.is-portrait .hud-level {
+  grid-area: level;
+  justify-self: stretch;
+}
+
+.game.is-portrait .hud-round {
+  grid-area: round;
+  justify-self: stretch;
+}
+
+.game.is-portrait .hud-stat {
+  grid-area: stat;
+}
+
+.game.is-portrait .tool[data-tool="check"] {
+  grid-area: check;
+}
+
+.game.is-portrait .tool[data-tool="rewind"] {
+  grid-area: rewind;
+}
+
+.game.is-portrait .tool[data-tool="pause"],
+.game.is-portrait .tool[data-tool="group"] {
+  grid-area: side;
+  justify-self: end;
+}
+
+.game.is-portrait .hud-bottom {
+  padding: 0 var(--gutter) 22px;
+}
+
+.game.is-portrait .dock {
+  flex: 1;
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.game.is-portrait .end-turn:not(.auto-turn) {
+  margin-left: auto;
+}
+
+.game.is-portrait .auto-turn {
+  flex: 1 1 100%;
+}
+
+/* In a group the dock also says whose turn it is, so its tokens get a little smaller. */
+.game.is-portrait.is-group .token {
+  width: 34px;
+  height: 34px;
+}
+
+.game.is-portrait .turn-who {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.game.is-portrait .coach,
+.game.is-portrait .machine-panel {
+  top: auto;
+  left: var(--gutter);
+  right: var(--gutter);
+  bottom: calc(var(--dock-room, 80px) + 6px);
+  width: auto;
+}
+
+/* The toast sits in the open corner the climbing line leaves, top left under the HUD. */
+.game.is-portrait .toast {
+  top: calc(var(--hud-bottom, 110px) + 8px);
+  bottom: auto;
+  left: var(--gutter);
+  max-width: min(64%, 260px);
+  text-align: left;
+  transform: translate(0, -6px);
+}
+
+.game.is-portrait .toast.is-on {
+  transform: none;
+}
+
+.game.is-portrait .game-copyright {
+  left: 50%;
+  bottom: 5px;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+/* Sideways: one row of HUD, and a rail down the right with the coach over the dock. */
+.game.is-landscape {
+  --rail: clamp(250px, 36vw, 300px);
+}
+
+.game.is-landscape .hud-top {
+  display: flex;
+  align-items: stretch;
+}
+
+.game.is-landscape .hud-level {
+  flex: 0 1 auto;
+}
+
+.game.is-landscape .hud-round {
+  flex: none;
+}
+
+.game.is-landscape .hud-right {
+  flex: none;
+  margin-left: auto;
+  gap: 6px;
+}
+
+.game.is-landscape .hud-tools {
+  gap: 6px;
+}
+
+.game.is-landscape .hud-bottom {
+  position: absolute;
+  right: var(--gutter);
+  bottom: var(--gutter);
+  width: var(--rail);
+  padding: 0;
+}
+
+.game.is-landscape .dock {
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding: 6px;
+}
+
+/* The tokens only show the order, so they can be small. End turn keeps a full size target. */
+.game.is-landscape .turn-order {
+  gap: 4px;
+  padding-left: 2px;
+}
+
+.game.is-landscape .token {
+  width: 30px;
+  height: 30px;
+  font-size: 0.9375rem;
+}
+
+.game.is-landscape .token-arrow {
+  width: 10px;
+  height: 10px;
+}
+
+.game.is-landscape .end-turn {
+  height: 44px;
+  padding: 0 14px;
+}
+
+.game.is-landscape .turn-who {
+  order: -1;
+  flex: 1 1 100%;
+  padding-left: 2px;
+}
+
+.game.is-landscape .coach.is-check .coach-line {
+  font-size: 0.875rem;
+}
+
+.game.is-landscape .coach.is-check .coach-steps {
+  display: none;
+}
+
+.game.is-landscape .auto-turn {
+  flex: 1 1 100%;
+}
+
+.game.is-landscape .coach,
+.game.is-landscape .machine-panel {
+  top: calc(var(--hud-bottom, 60px) + 6px);
+  left: auto;
+  right: var(--gutter);
+  bottom: auto;
+  width: var(--rail);
+  max-height: calc(100% - var(--hud-bottom, 60px) - var(--dock-room, 80px) - 12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.game.is-landscape .coach-line {
+  font-size: 0.9375rem;
+}
+
+/* Sideways the rail is beside the board, so a leader would cross the whole line. The ring and the
+   lit station name show where to look instead. */
+.game.is-landscape .leader {
+  display: none;
+}
+
+.game.is-landscape .toast {
+  left: calc((100% - var(--rail) - var(--gutter)) / 2);
+  bottom: 18px;
+  max-width: calc(100% - var(--rail) - 4 * var(--gutter));
+}
+
+.game.is-landscape .game-copyright {
+  left: 12px;
+  bottom: 4px;
+}
+
+.game.is-landscape .overlay-card.overlay-wide {
+  grid-template-columns: 200px 1fr;
+  gap: 18px;
+  width: min(820px, 100%);
+}
+
+.game.is-landscape .mode-tiles {
+  grid-template-columns: 1fr;
+}
+
+.game.is-landscape .mode-tile {
+  min-height: 44px;
+}
+
+.game.is-landscape [data-overlay="end"] .overlay-card {
+  width: min(760px, 100%);
+  grid-template-columns: 1fr 190px;
+  grid-template-rows: auto auto 1fr;
+  column-gap: 20px;
+  padding-bottom: 16px;
+}
+
+.game.is-landscape [data-overlay="end"] .overlay-card > :not(.overlay-actions) {
+  grid-column: 1;
+}
+
+.game.is-landscape [data-overlay="end"] .overlay-actions {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: start;
+  top: 0;
+  bottom: auto;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+.game.is-landscape [data-overlay="end"] .overlay-actions .game-btn {
+  flex: none;
+  height: 44px;
+  padding: 0 12px;
+  font-size: 0.875rem;
+}
+
+/* The group's panel opens as a sheet over the board, as tall as the room the keyboard leaves. */
+.game.is-phone .group-side {
+  width: 100%;
+  top: var(--viewport-top, 0px);
+  bottom: auto;
+  height: var(--viewport-h, 100%);
+  padding: 12px var(--gutter) 16px;
+  background: var(--plate);
+}
+
+.game.is-landscape .group-side {
+  width: min(400px, 100%);
+}
+
+/* Back to the line stays at the top of the sheet as it scrolls, on a solid plate. */
+.game.is-phone .group-side-close {
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  flex: none;
+  min-height: 48px;
+  background: color-mix(in srgb, var(--plate) 86%, #fff);
+  box-shadow: 0 -12px 0 var(--plate), 0 10px 14px -6px var(--plate);
+}
+
+/* A finger has no keys to press, so the key hints go. */
+@media (hover: none) and (pointer: coarse) {
+  .game kbd {
+    display: none;
+  }
+}
+
+/* The flat board on a phone: each step's hint goes under its button, every control is a full
+   finger's height, and the floor keeps a size where a machine can be tapped, scrolling sideways
+   inside its plate. Same query as PHONE_QUERY in src/ui/phone.ts. */
+@media (max-width: 760px), (max-height: 500px) {
+  .hand-play .hp-step {
+    grid-template-columns: 2rem minmax(0, 1fr);
+    row-gap: 4px;
+  }
+
+  .hand-play .hp-step-hint {
+    grid-column: 2;
+  }
+
+  .hand-play .btn,
+  .hand-play .seg label {
+    min-height: 44px;
+  }
+
+  .hand-play summary {
+    padding-block: 11px;
+  }
+
+  .hand-play .floor-scroll > .floor {
+    min-width: 680px;
+  }
+
+  .hand-play .hp-turn-foot > .btn,
+  .hand-play .hp-turn-foot .btn-group {
+    flex: 1 1 100%;
+  }
+
+  .hand-play .hp-turn-foot .btn-group .btn {
+    flex: 1 1 auto;
+  }
+}

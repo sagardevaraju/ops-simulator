@@ -80,7 +80,10 @@ export const targetKey = (t: Target) => `${t.kind}.${t.station}`;
 
 export type Anchors = Record<string, { x: number; y: number; visible: boolean }>;
 export type StageOptions = {
-  /** No post processing and no idle motion, for automated tests on a software renderer. */
+  /**
+   * No post processing and no idle motion, for automated tests on a software renderer. A phone
+   * draws the lite board too, whatever this says, unless the address asks for ?quality=full.
+   */
   lite?: boolean;
   /** Render only when the board changes and never tween, for still screenshots. */
   still?: boolean;
@@ -102,17 +105,49 @@ export type StageOptions = {
   view?: StageView;
 };
 
-export type StageView = "standard" | "side";
+export type StageView = "standard" | "side" | "portrait";
 
 /** The camera's turn about the vertical and its tilt down onto the floor, in radians, for each view. */
 const VIEWS: Record<StageView, { yaw: number; pitch: number }> = {
   standard: { yaw: -0.26, pitch: 0.84 },
   side: { yaw: -0.03, pitch: 0.7 },
+  // A phone held upright: the camera swings round to the head of the line and looks further down,
+  // so the line climbs the screen corner to corner and fills a tall, narrow window.
+  portrait: { yaw: -0.78, pitch: 1.05 },
 };
 
 /** The site is dark only, so the stage always uses the night palette. */
 function themeNow(): "day" | "night" {
   return "night";
+}
+
+/**
+ * A phone: a small screen worked by a finger. Its GPU can't afford the full board's ambient
+ * occlusion, two outline passes, bloom and a 4096 shadow map, so it gets the lite board, with a
+ * few cheap stand ins for what the post processing showed.
+ */
+export function phoneDevice(): boolean {
+  try {
+    return matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) <= 600;
+  } catch {
+    return false;
+  }
+}
+
+/** A soft round glow, drawn once, for a lamp that must read without bloom. */
+let glowMap: THREE.CanvasTexture | null = null;
+function glowTexture(): THREE.CanvasTexture {
+  glowMap ??= texture(
+    canvas(64, 64, (g) => {
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, "rgba(255,255,255,1)");
+      grad.addColorStop(0.25, "rgba(255,255,255,0.75)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+    }),
+  );
+  return glowMap;
 }
 
 /** Whether this browser can draw the 3D board at all. */
@@ -279,10 +314,18 @@ export class Stage {
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private opts: StageOptions;
+  /** No post processing, as asked, or because this is a phone. */
+  private lite: boolean;
+  /** A phone's lite board: stand ins for the outlines and the bloom, and taps that forgive a near miss. */
+  private phone = phoneDevice();
+  /** Check round's marking where there is no outline pass: a ring on the floor in the finding's colour. */
+  private focusRing: THREE.Mesh | null = null;
+  private downGlow: Record<number, THREE.Sprite> = {};
 
   constructor(root: HTMLElement, opts: StageOptions = {}) {
     this.root = root;
     this.opts = opts;
+    this.lite = !!opts.lite || (this.phone && new URLSearchParams(location.search).get("quality") !== "full");
     this.setup = opts.board ?? CONWIP_BOARD;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -296,7 +339,7 @@ export class Stage {
     this.palette = PALETTES[themeNow()];
     this.scene.add(this.world);
 
-    if (!opts.lite) {
+    if (!this.lite) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       const ao = new GTAOPass(this.scene, this.camera, 512, 512);
@@ -339,6 +382,13 @@ export class Stage {
     return this.reduced || !!this.opts.still;
   }
 
+  /** Swings the camera to another view, such as a phone turned upright. */
+  setView(view: StageView): void {
+    if ((this.opts.view ?? "standard") === view) return;
+    this.opts = { ...this.opts, view };
+    this.fit();
+  }
+
   setMargins(m: Partial<Stage["margins"]>): void {
     this.margins = { ...this.margins, ...m };
     this.fit();
@@ -362,6 +412,7 @@ export class Stage {
 
   private rebuild(): void {
     this.world.clear();
+    this.downGlow = {};
     this.crates.clear();
     this.tweens = [];
     this.landing = 0;
@@ -405,7 +456,7 @@ export class Stage {
     const sun = new THREE.DirectionalLight(p.sunColor, p.sun);
     sun.position.set(-16, 34, 22);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(this.opts.lite ? 2048 : 4096, this.opts.lite ? 1024 : 2048);
+    sun.shadow.mapSize.set(this.lite ? 2048 : 4096, this.lite ? 1024 : 2048);
     sun.shadow.bias = -0.0003;
     sun.shadow.normalBias = 0.02;
     Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 22, bottom: -22, near: 1, far: 100 });
@@ -455,6 +506,22 @@ export class Stage {
         list.push({ material: own, base: own.color.clone() });
       });
       this.dimmable[k] = list;
+      if (this.lite && this.phone) {
+        // Without bloom a red lamp is a small dull dot, so a down machine gets a glow round its lamp.
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xff4a3a, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+        let lamp: THREE.Object3D | null = null;
+        m.group.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh && (o as THREE.Mesh).material === m.lamps.down) lamp = o;
+        });
+        m.group.updateMatrixWorld(true);
+        const at = lamp ? (lamp as THREE.Object3D).getWorldPosition(new THREE.Vector3()).sub(m.group.position) : new THREE.Vector3(0, 4, 0);
+        glow.position.copy(at);
+        glow.scale.setScalar(3.4);
+        glow.renderOrder = 3;
+        glow.visible = false;
+        m.group.add(glow);
+        this.downGlow[k] = glow;
+      }
     }
     const belt = conveyor(p, 3.6);
     belt.position.copy(LAYOUT.conveyor);
@@ -466,7 +533,10 @@ export class Stage {
     this.tag(t, { kind: "ship", station: 3 });
     this.truckGroup = t;
     for (const k of [1, 2, 3]) {
-      this.hitBox({ kind: "machine", station: k }, [k === 3 ? 5.0 : 4.6, k === 1 ? 7.4 : 5.2, 3.6], LAYOUT.machine[k]!.clone().add(new THREE.Vector3(0, k === 1 ? 3.7 : 2.6, 0)));
+      // On a phone the machine's box also reaches forward over the floor where its name is written,
+      // so a tap on the name works the machine, as a finger on a small board expects.
+      if (this.phone) this.hitBox({ kind: "machine", station: k }, [5.4, k === 1 ? 7.4 : 5.2, 5.4], LAYOUT.machine[k]!.clone().add(new THREE.Vector3(0, k === 1 ? 3.7 : 2.6, 0.9)));
+      else this.hitBox({ kind: "machine", station: k }, [k === 3 ? 5.0 : 4.6, k === 1 ? 7.4 : 5.2, 3.6], LAYOUT.machine[k]!.clone().add(new THREE.Vector3(0, k === 1 ? 3.7 : 2.6, 0)));
       this.hitBox({ kind: "pile", station: k }, [RACK_WIDTH, 2.6, RACK.tierDepth * 3.2], LAYOUT.rack[k]!.clone().add(new THREE.Vector3(0, 1.3, 0)));
     }
     this.hitBox({ kind: "ship", station: 3 }, [9.6, 4.4, 3.6], new THREE.Vector3((LAYOUT.conveyor.x + LAYOUT.truck.x + 2) / 2, 2.2, LAYOUT.truck.z));
@@ -501,6 +571,14 @@ export class Stage {
     this.ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: p.signal, transparent: true, depthWrite: false, toneMapped: false }));
     this.ring.renderOrder = 1;
     this.world.add(this.ring);
+    if (this.lite && this.phone) {
+      const focusGeo = new THREE.RingGeometry(3.7, 4.05, 96);
+      focusGeo.rotateX(-Math.PI / 2);
+      this.focusRing = new THREE.Mesh(focusGeo, new THREE.MeshBasicMaterial({ color: 0xff6b5e, transparent: true, depthWrite: false, toneMapped: false }));
+      this.focusRing.renderOrder = 2;
+      this.focusRing.visible = false;
+      this.world.add(this.focusRing);
+    } else this.focusRing = null;
     this.needsRender = true;
   }
 
@@ -623,12 +701,14 @@ export class Stage {
         m.emissiveIntensity = on ? power : 0;
         m.color.set(on ? 0xffffff : p.lampOff);
       }
+      if (this.downGlow[k]) this.downGlow[k]!.visible = s === "down";
       const dim = view.active !== null && view.active !== k;
       // A machine taken down goes dark, far darker than a station that is only waiting its turn.
       const shade = view.held?.[k] ? 0.34 : dim ? 0.72 : 1;
       for (const d of this.dimmable[k] ?? []) d.material.color.copy(d.base).multiplyScalar(shade);
     }
     this.ring.visible = view.active !== null;
+    this.updateFocusRing();
     if (this.outline) this.outline.selectedObjects = view.active !== null ? [this.machines[view.active]!.group] : [];
     if (view.active !== null) {
       const m = LAYOUT.machine[view.active]!;
@@ -699,6 +779,34 @@ export class Stage {
   setFocus(focus: { zone: string; tone: "wrong" | "todo" } | null): void {
     this.focus = focus;
     this.updateHoverOutline();
+    this.updateFocusRing();
+  }
+
+  /** Where a zone stands on the floor, for the lite board's focus ring. */
+  private zoneSpot(zone: string): THREE.Vector3 | null {
+    const [kind, kText] = zone.split(".");
+    const k = Number(kText);
+    if (kind === "machine" && LAYOUT.machine[k]) return LAYOUT.machine[k]!.clone().add(new THREE.Vector3(0, 0, 0.3));
+    if (kind === "inbound" && LAYOUT.rack[k]) return LAYOUT.rack[k]!.clone().add(new THREE.Vector3(0, 0, 0.6));
+    if (kind === "outbound" && k < 3 && this.setup.outboundPiles) return outboundSpot(k);
+    if (kind === "outbound" || zone === "shipped") return LAYOUT.conveyor.clone().add(new THREE.Vector3(1.6, 0, 0));
+    if (kind === "box") {
+      const own = Number(zone.split(".")[2]);
+      if (this.cabinet && (own === 0 || zone === "box.M.1" || zone === "box.C.0")) return LAYOUT.cabinet.clone().add(new THREE.Vector3(0, 0, 1.4));
+      return LAYOUT.machine[own]?.clone() ?? null;
+    }
+    return null;
+  }
+
+  private updateFocusRing(): void {
+    if (!this.focusRing) return;
+    const at = this.focus ? this.zoneSpot(this.focus.zone) : null;
+    this.focusRing.visible = !!at;
+    if (at) {
+      this.focusRing.position.set(at.x, 0.03, at.z);
+      (this.focusRing.material as THREE.MeshBasicMaterial).color.set(this.focus!.tone === "wrong" ? 0xff6b5e : 0xffc23a);
+    }
+    this.needsRender = true;
   }
 
   private zoneObjects(zone: string): THREE.Object3D[] {
@@ -736,8 +844,29 @@ export class Stage {
   }
 
   private pick(event: PointerEvent | MouseEvent): Target | null {
+    return this.pickAt(event.clientX, event.clientY);
+  }
+
+  /**
+   * A finger is wider than a cursor, and a phone's board is small, so a tap that lands on nothing
+   * takes the nearest target within about 26 pixels: the same as a 52 pixel tap target.
+   */
+  private pickNear(x: number, y: number): Target | null {
+    const exact = this.pickAt(x, y);
+    if (exact || !this.phone) return exact;
+    for (const r of [10, 18, 26]) {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const near = this.pickAt(x + Math.cos(a) * r, y + Math.sin(a) * r);
+        if (near) return near;
+      }
+    }
+    return null;
+  }
+
+  private pickAt(x: number, y: number): Target | null {
     const rect = this.canvas.getBoundingClientRect();
-    this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    this.pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObjects(this.pickables, true);
     for (const hit of hits) {
@@ -766,7 +895,7 @@ export class Stage {
   };
 
   private onClick = (event: MouseEvent) => {
-    const t = this.pick(event);
+    const t = this.pickNear(event.clientX, event.clientY);
     if (t) this.opts.onPick?.(t);
     else this.opts.onMiss?.();
   };
@@ -869,7 +998,7 @@ export class Stage {
 
   private frame(): void {
     const now = performance.now();
-    const idle = !this.opts.lite && !this.instant;
+    const idle = !this.lite && !this.instant;
     const moving = this.tweens.length > 0 || this.shakes.length > 0;
     if (!this.needsRender && !moving && !idle) return;
     const t = idle ? (now - this.start) / 1000 : 0;
