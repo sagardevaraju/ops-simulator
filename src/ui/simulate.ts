@@ -8,6 +8,7 @@
  * The screen is hand play's game frame (src/board/game.css): the line fills the window, the round
  * and the way back home float on top, the run controls sit in a dock at the bottom, the live
  * numbers stand in a slim rail on the right, and the settings slide over that rail when wanted.
+ * On a phone the same parts stack in a grid instead, with Settings and Summary as sheets (see PHONE).
  */
 import "../board/board.css";
 import "../board/game.css";
@@ -64,6 +65,12 @@ type Speed = (typeof SPEEDS)[number];
 const MAX_ROUNDS = 10_000;
 const STATIONS = [1, 2, 3];
 const LINE_NAMES = ["Line A", "Line B"];
+/**
+ * A phone, held either way. Every phone layout in simulate.css sits behind this same query, so a
+ * desktop window never changes. On a phone the round moves into the dock, the right column becomes
+ * sheets, and the board frames itself in the space the grid gives it.
+ */
+const PHONE = "(max-width: 760px), (max-height: 500px)";
 
 type View = "one" | "compare";
 type Draft = { view: View; lines: [LineChoice, LineChoice]; shared: Shared };
@@ -79,6 +86,8 @@ const ICONS = {
   // The Summary handle's chevron points the way the panel will move: left to open it, right to close it.
   opens: "M14.5 6 8.5 12l6 6",
   closes: "M9.5 6l6 6-6 6",
+  // On a phone the Summary handle has no column to point at, so it shows a small chart instead.
+  chart: "M4 19.5h16M7 16v-5m5 5V6.5m5 9.5v-7.5",
 };
 
 function icon(d: string, solid = false): SVGElement {
@@ -347,6 +356,7 @@ export function simulateScreen(): Screen {
   const slow = Math.max(1, Number(query.get("slow") ?? 1) || 1);
   const flat = query.has("flat") || !webglAvailable();
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const phone = matchMedia(PHONE);
 
   const methods = simMethods();
   // One line starts on the first method. Line B starts on another, so Compare shows push against CONWIP straight away.
@@ -389,19 +399,20 @@ export function simulateScreen(): Screen {
   const homeLink = h("a", { class: "plate-hud tool", href: "#/" }, icon(ICONS.home), h("span", {}, "Home"));
   const summaryIcon = h("span", { class: "sim-chevron" });
   const summaryBtn = h("button", { class: "plate-hud tool", type: "button", "data-summary-toggle": "", "aria-controls": "sim-rail", "aria-expanded": "false", onclick: () => setSummary(root.dataset.summary !== "open", true) }, summaryIcon, h("span", {}, "Summary"));
+  const hudRight = h("div", { class: "hud-right" }, h("div", { class: "hud-tools" }, summaryBtn, settingsBtn, homeLink));
   const hudTop = h(
     "header",
     { class: "hud-top" },
     h("div", { class: "plate-hud hud-level sim-title" }, h("div", { class: "hud-level-text" }, h("h1", { class: "hud-title", tabindex: "-1" }, "Run a simulation"), titleSub)),
     roundBox,
-    h("div", { class: "hud-right" }, h("div", { class: "hud-tools" }, summaryBtn, settingsBtn, homeLink)),
+    hudRight,
   );
 
   // ---------- The dock ----------
 
   const playBtn = h("button", { class: "end-turn is-ready sim-play", type: "button", "data-run": "play", onclick: () => setRunning(!running) });
-  const stepBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-run": "step", onclick: () => oneRound() }, icon(ICONS.step, true), "One round", h("kbd", { "aria-label": "Right arrow" }, "→"));
-  const resetBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-run": "reset", onclick: () => reset() }, icon(ICONS.reset), "Reset");
+  const stepBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-run": "step", onclick: () => oneRound() }, icon(ICONS.step, true), h("span", { class: "sim-dock-label" }, "One round"), h("kbd", { "aria-label": "Right arrow" }, "→"));
+  const resetBtn = h("button", { class: "end-turn auto-turn", type: "button", "data-run": "reset", onclick: () => reset() }, icon(ICONS.reset), h("span", { class: "sim-dock-label" }, "Reset"));
   const speedSeg = h(
     "div",
     { class: "seg seg-sm sim-speed-seg", role: "radiogroup", "aria-label": "Speed" },
@@ -728,10 +739,26 @@ export function simulateScreen(): Screen {
     capacityFlag.textContent = "Orders come in at least as fast as the line can finish them, so work piles up somewhere.";
   }
 
+  /**
+   * On a phone the round reads in the dock beside the speed, like the time on a player's controls,
+   * since the top bar has room only for the title and the tools. Anywhere else it floats over the line.
+   */
+  function placeRound(): void {
+    if (phone.matches) {
+      if (roundBox.parentElement !== dock) dock.prepend(roundBox);
+    } else if (roundBox.parentElement !== hudTop) hudTop.insertBefore(roundBox, hudRight);
+  }
+
   // ---------- The settings drawer ----------
 
-  /** Open when the screen first loads, so a first time user sees the choices before pressing Play. */
-  let drawerOpen = true;
+  /**
+   * Open when the screen first loads on a big screen, so a first time user sees the choices before
+   * pressing Play. On a phone the sheet would cover the line, so the line shows first, ready to play
+   * on the default settings, with Settings one tap away in the top bar.
+   */
+  let drawerOpen = !phone.matches;
+  /** Whether the Summary sheet is open on a phone. It starts shut and never opens by itself when Settings close. */
+  let phoneSummary = false;
   const drawerTitle = h("h2", { class: "sim-drawer-title", id: "sim-drawer-h", tabindex: "-1" }, "Settings");
   const drawerBody = h("div", { class: "sim-drawer-body" }, setup);
   const drawer = h(
@@ -751,6 +778,8 @@ export function simulateScreen(): Screen {
 
   function setDrawer(open: boolean, focus = false): void {
     drawerOpen = open;
+    // A phone shows one sheet at a time, so Settings take Summary's place rather than wait behind it.
+    if (open) phoneSummary = false;
     root.dataset.drawer = open ? "open" : "closed";
     drawer.inert = !open;
     settingsBtn.setAttribute("aria-expanded", String(open));
@@ -760,7 +789,8 @@ export function simulateScreen(): Screen {
 
   /** Opens or collapses Summary. Settings and Summary share the right column, so opening Summary closes Settings. */
   function setSummary(open: boolean, focus = false): void {
-    saveSummary(open);
+    if (phone.matches) phoneSummary = open;
+    else saveSummary(open);
     if (open && drawerOpen) setDrawer(false);
     else layoutSide();
     if (focus) (open ? railTitle : summaryBtn).focus({ preventScroll: true });
@@ -772,13 +802,13 @@ export function simulateScreen(): Screen {
    * they take the full width.
    */
   function layoutSide(): void {
-    const shown = summaryWanted && !drawerOpen;
+    const shown = (phone.matches ? phoneSummary : summaryWanted) && !drawerOpen;
     root.dataset.summary = shown ? "open" : "closed";
     root.dataset.side = shown || drawerOpen ? "open" : "closed";
     rail.inert = !shown;
     summaryBtn.setAttribute("aria-expanded", String(shown));
     summaryBtn.setAttribute("aria-label", shown ? "Summary, collapse" : "Summary, open");
-    summaryIcon.replaceChildren(icon(shown ? ICONS.closes : ICONS.opens));
+    summaryIcon.replaceChildren(icon(phone.matches ? ICONS.chart : shown ? ICONS.closes : ICONS.opens));
     reframe();
   }
 
@@ -859,6 +889,11 @@ export function simulateScreen(): Screen {
   let builtHeight = 0;
   const chartHeight = () => (lines.length > 1 ? (innerHeight >= 860 ? 72 : 48) : innerHeight >= 860 ? 96 : 72);
 
+  /** On a phone a compare board's head grows as its sentence wraps, and the line below it moves down to stay clear. */
+  const heads = new ResizeObserver(() => {
+    if (phone.matches && lines.length > 1) fitBoards();
+  });
+
   function ensureBoards(): void {
     if (boards.length === lines.length) return;
     for (const b of boards) b.destroy();
@@ -870,6 +905,11 @@ export function simulateScreen(): Screen {
     boards = lines.map((line, i) => (flat ? flatBoard(host, parts(i)) : stageBoard(host, line, parts(i))));
     boardsEl.replaceChildren(...boards.map((b) => h("div", { class: "sim-lane" }, b.root)));
     boardsEl.dataset.count = String(boards.length);
+    heads.disconnect();
+    for (const b of boards) {
+      const head = b.root.querySelector(".sim-board-head");
+      if (head) heads.observe(head);
+    }
     sayEl.replaceChildren(...(two ? [] : sentences));
     fitBoards();
   }
@@ -880,6 +920,7 @@ export function simulateScreen(): Screen {
    * and a side view, and the top margin is a strip for the board's head and its numbers.
    */
   function margins(): Margins {
+    if (phone.matches) return phoneMargins();
     if (lines.length > 1) return { top: 56, bottom: 6, left: 0, right: 0 };
     const top = hudTop.getBoundingClientRect().bottom;
     const dockTop = dock.getBoundingClientRect().top;
@@ -888,6 +929,24 @@ export function simulateScreen(): Screen {
     // The right column is as wide as whichever of Summary or Settings fills it. Offset widths ignore the slide.
     const right = root.dataset.side === "open" ? Math.max(rail.offsetWidth, drawer.offsetWidth) + 24 + 28 : 28;
     return { top: top + 20, bottom: innerHeight - dockTop + 64, left: 28, right };
+  }
+
+  /**
+   * On a phone the grid gives the boards their own band between the top bar and the dock, so the
+   * margins only keep the floor's words inside it. Each compare board keeps clear of its head, and
+   * held sideways a sheet on the right pushes the line into the space left of it.
+   */
+  function phoneMargins(): Margins {
+    if (lines.length > 1) {
+      const head = Math.max(0, ...boards.map((b) => b.root.querySelector<HTMLElement>(".sim-board-head")?.offsetHeight ?? 0));
+      return { top: head + 14, bottom: 4, left: 34, right: 8 };
+    }
+    const sideways = matchMedia("(orientation: landscape)").matches;
+    const sheet = root.dataset.summary === "open" ? rail : drawerOpen ? drawer : null;
+    // Held sideways a sheet stands on the right of the line. Held upright it stands under it, and the grid already moved the line.
+    const right = sideways && sheet ? Math.max(12, boardsEl.getBoundingClientRect().right - (innerWidth - 12 - sheet.offsetWidth) + 12) : 12;
+    // The shipped count stands over the truck and the orders count hangs under the raw stock, so the band keeps room for both.
+    return sideways ? { top: 26, bottom: 22, left: 14, right } : { top: 26, bottom: 24, left: 12, right };
   }
 
   /** The margins the line stands in now, so a reframe can ease from them. */
@@ -907,7 +966,8 @@ export function simulateScreen(): Screen {
   function reframe(): void {
     const to = margins();
     const from = shownMargins;
-    if (!from || still || reduced || lines.length > 1 || !root.isConnected) return fitBoards(to);
+    // On a phone the grid moves the boards' band at once, so the line follows at once too.
+    if (!from || still || reduced || lines.length > 1 || phone.matches || !root.isConnected) return fitBoards(to);
     cancelAnimationFrame(reframeFrame);
     const t0 = performance.now();
     const step = (now: number) => {
@@ -1059,7 +1119,7 @@ export function simulateScreen(): Screen {
     }
     roundNum.textContent = String(rounds);
     drawerEnd();
-    playBtn.replaceChildren(icon(running ? ICONS.pause : ICONS.play, !running), running ? "Pause" : rounds === 0 ? "Play" : "Keep playing", h("kbd", {}, "Space"));
+    playBtn.replaceChildren(icon(running ? ICONS.pause : ICONS.play, !running), h("span", { class: "sim-dock-label" }, running ? "Pause" : rounds === 0 ? "Play" : "Keep playing"), h("kbd", {}, "Space"));
     playBtn.setAttribute("aria-pressed", String(running));
     playBtn.disabled = rounds >= MAX_ROUNDS;
     stepBtn.disabled = rounds >= MAX_ROUNDS;
@@ -1221,7 +1281,7 @@ export function simulateScreen(): Screen {
 
   const root = h(
     "div",
-    { class: still ? "game sim is-still" : "game sim", "data-sim": "", "data-flat": flat ? "true" : "false", "data-drawer": "open" },
+    { class: still ? "game sim is-still" : "game sim", "data-sim": "", "data-flat": flat ? "true" : "false", "data-drawer": drawerOpen ? "open" : "closed" },
     hudTop,
     boardsEl,
     sayEl,
@@ -1232,13 +1292,22 @@ export function simulateScreen(): Screen {
     actions,
     h("p", { class: "game-copyright" }, COPYRIGHT),
   );
-  layoutSide();
+  placeRound();
+  setDrawer(drawerOpen);
+
+  // A window crossing the phone size moves the round and redraws the Summary handle. Turning a phone keeps it a phone, and the resize refits the line.
+  const onPhone = () => {
+    placeRound();
+    layoutSide();
+  };
+  phone.addEventListener("change", onPhone);
 
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
-      // Escape closes what was opened last: the machine panel, then the settings. Summary stays, and its handle collapses it.
+      // Escape closes what was opened last: the machine panel, then the settings. Summary stays, and its handle collapses it, except on a phone, where it is a sheet like Settings.
       if (selected !== null) select(null);
       else if (drawerOpen) setDrawer(false, true);
+      else if (phone.matches && phoneSummary) setSummary(false, true);
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -1274,7 +1343,9 @@ export function simulateScreen(): Screen {
       alive = false;
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onKey);
+      phone.removeEventListener("change", onPhone);
       resized.disconnect();
+      heads.disconnect();
       cancelAnimationFrame(reframeFrame);
       for (const t of tiles) t.chart.destroy();
       for (const b of boards) b.destroy();
