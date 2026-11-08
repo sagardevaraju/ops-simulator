@@ -490,7 +490,7 @@ test("on phones, the group's board fits, its panel opens as a sheet, and the cha
   const membersTop = (await bo.page.locator(".group-side .group-card").boundingBox())!.y;
   expect(chatTop).toBeLessThan(membersTop);
   await expect(bo.page.locator(".group-side .chat-form input")).toBeInViewport();
-  expect(await board(bo.page).evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("1");
+  await expect.poll(() => board(bo.page).evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("1");
   await bo.page.screenshot({ path: "docs/design_screens/group-play-phone-sheet-750x342.png", scale: "css", animations: "disabled" });
   await bo.page.locator(".group-side").getByRole("button", { name: "Back to the line" }).tap();
   await expect(bo.page.locator(".group-side")).not.toBeInViewport();
