@@ -190,6 +190,11 @@ export function cardLookOf(card: { type: string; owner: number } | null): CardLo
   return card.type === "P" || card.type === "M" ? card.type : "C";
 }
 
+/** The box a card goes home to, as the engine names it: "box.K.2" is Station 2's own 1 card box. */
+export function cardHomeOf(card: { type: string; owner: number } | null): string | null {
+  return card ? `box.${card.type}.${card.owner}` : null;
+}
+
 let made: { palette: Palette; crate: THREE.Group } | null = null;
 const cardMaterials = new Map<string, THREE.MeshStandardMaterial>();
 
