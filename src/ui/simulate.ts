@@ -19,7 +19,7 @@ import { Stage, webglAvailable, type StageView } from "../board/three/stage";
 import { PPM } from "../core/plant";
 import { planned } from "../methods/mrp";
 import type { ParamSpec } from "../core/types";
-import { liveChart, type LiveHandle, type LiveSeries } from "./charts";
+import { liveChart, markerIcon, type LiveHandle, type LiveSeries } from "./charts";
 import { h, svg } from "./dom";
 import type { Screen } from "./screen";
 import { setupOf, viewOf } from "./simBoard";
@@ -53,11 +53,15 @@ import {
   type Shared,
 } from "./simModel";
 
+/**
+ * A kanban card takes about three quarters of a second to fly, so it flies only at the speeds that
+ * give a round that long. At Fast the jobs still move, and each card changes in place.
+ */
 const SPEEDS = [
-  { id: "slow", label: "Slow", ms: 1600, animate: true },
-  { id: "normal", label: "Normal", ms: 850, animate: true },
-  { id: "fast", label: "Fast", ms: 260, animate: true },
-  { id: "fastest", label: "Fastest", ms: 40, animate: false },
+  { id: "slow", label: "Slow", ms: 1600, animate: true, cards: true },
+  { id: "normal", label: "Normal", ms: 850, animate: true, cards: true },
+  { id: "fast", label: "Fast", ms: 260, animate: true, cards: false },
+  { id: "fastest", label: "Fastest", ms: 40, animate: false, cards: false },
 ] as const;
 type Speed = (typeof SPEEDS)[number];
 
@@ -105,7 +109,7 @@ function chip(choice: LineChoice, text = choiceSummary(choice), short: string | 
 
 // ---------- One board ----------
 
-type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null): void; fit(m: Margins): void; view(v: StageView): void; destroy(): void };
+type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null, cardsFly?: boolean): void; fit(m: Margins): void; view(v: StageView): void; destroy(): void };
 
 type BoardHost = {
   lite: boolean;
@@ -419,9 +423,9 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
 
   return {
     root,
-    draw(line, animate, name) {
+    draw(line, animate, name, cardsFly = true) {
       stage.configure(setupOf(line));
-      stage.show(viewOf(line), animate);
+      stage.show(viewOf(line), animate, cardsFly);
       current = line;
       head.set(name, line.choice);
       const s = line.state;
@@ -1054,17 +1058,28 @@ export function simulateScreen(): Screen {
   function seriesFor(): LiveSeries[] {
     return lines.map((line, i) => {
       const style = methodStyle(line.choice.method);
-      const same = i > 0 && lines[0]!.choice.method === line.choice.method;
+      // Two lines that would draw alike, such as push against push or 1 card against 2 card kanban, which share a
+      // colour and a mark: the second line goes dotted with a hollow mark, so the two can be told apart.
+      const same = i > 0 && methodStyle(lines[0]!.choice.method).hue === style.hue;
       return { name: choiceSummary(line.choice), short: lines.length > 1 ? `${LINE_NAMES[i]}, ${methodName(line.choice.method)}` : methodName(line.choice.method), hue: style.hue, dash: same ? [3, 4] : style.dash, marker: style.marker, hollow: same };
     });
   }
 
+  /** A line's chip over its figure. A line drawn with a hollow mark wears the same hollow mark here, so the chip is the chart's key. */
+  function lineChip(choice: LineChoice, i: number, look: LiveSeries): HTMLElement {
+    const c = chip(choice, LINE_NAMES[i]);
+    if (look.hollow) c.querySelector(".marker")?.replaceWith(markerIcon(look.marker, true));
+    return c;
+  }
+
   function buildNumbers(): void {
     for (const t of tiles) t.chart.destroy();
-    const specs = [
-      { key: "shipped", title: "Jobs shipped each round", unit: `average, last ${SIM.window} rounds`, format: (y: number) => y.toFixed(2) },
-      { key: "floor", title: "Jobs on the floor", unit: "right now", format: (y: number) => String(Math.round(y)) },
-      { key: "cycle", title: "How long a job takes, start to finish", unit: `average, last ${SIM.window} rounds`, format: (y: number) => y.toFixed(1) },
+    // read is a value as the hover readout says it. The readout covers the tile's heading, so each value carries its unit,
+    // and the last chart says which of its tile's two times the line is.
+    const specs: { key: string; title: string; unit: string; format: (y: number) => string; read: (y: number) => string; note?: string }[] = [
+      { key: "shipped", title: "Jobs shipped each round", unit: `average, last ${SIM.window} rounds`, format: (y) => y.toFixed(2), read: (y) => `${y.toFixed(2)} a round` },
+      { key: "floor", title: "Jobs on the floor", unit: "right now", format: (y) => String(Math.round(y)), read: (y) => plural(Math.round(y), "job", "jobs") },
+      { key: "cycle", title: "How long a job takes, start to finish", unit: `average, last ${SIM.window} rounds`, format: (y) => y.toFixed(1), read: (y) => `${y.toFixed(1)} rounds`, note: "on the floor" },
     ];
     const series = seriesFor();
     const two = lines.length > 1;
@@ -1074,7 +1089,7 @@ export function simulateScreen(): Screen {
           "div",
           { class: "sim-figure", "data-figure": `${spec.key}.${i}` },
           // The chip names the line and wears its method's colour and mark, which the lane's own chip spells out.
-          two ? chip(line.choice, LINE_NAMES[i]) : null,
+          two ? lineChip(line.choice, i, series[i]!) : null,
           spec.key === "cycle"
             ? h(
                 "div",
@@ -1093,6 +1108,8 @@ export function simulateScreen(): Screen {
         unit: spec.unit,
         description: `${spec.title} by round, ${spec.unit}, for ${series.map((s) => s.name).join(" and ")}.`,
         yFormat: spec.format,
+        readFormat: spec.read,
+        readNote: spec.note,
         // One label style on every chart: the baseline and one round number near the top, with no trailing zeros.
         yTick: (y: number) => String(Number(y.toPrecision(2))),
         yEnds: true,
@@ -1252,7 +1269,20 @@ export function simulateScreen(): Screen {
       sub("shipped", `${plural(one.state.shipped, "job", "jobs")} shipped in all.`);
       const cap = one.totalCards;
       sub("floor", one.waiting > 0 ? `${plural(one.waiting, "more order waits", "more orders wait")} outside the line.` : cap !== null ? `The cards keep it at ${cap} or fewer.` : "No orders are waiting outside.");
-      sub("cycle", one.startToFinish() === null ? `No job has shipped in the last ${SIM.window} rounds.` : one.waiting > 0 ? "The gap is the time orders wait outside the line." : "No orders are waiting outside, so the two match.");
+      // The two times are averages over the last rounds, so they can still differ after the wait outside has cleared.
+      const floorTime = one.startToFinish();
+      const orderTime = one.orderToShip();
+      const same = floorTime !== null && orderTime !== null && floorTime.toFixed(1) === orderTime.toFixed(1);
+      sub(
+        "cycle",
+        floorTime === null
+          ? `No job has shipped in the last ${SIM.window} rounds.`
+          : one.waiting > 0
+            ? "The gap is the time orders wait outside the line."
+            : same
+              ? "No orders are waiting outside, so the two match."
+              : "The gap is from orders that waited earlier.",
+      );
     } else {
       sub("shipped", lines.map((l, i) => `${LINE_NAMES[i]} shipped ${l.state.shipped}`).join(". ") + ".");
       sub("floor", `Orders waiting outside: ${lines.map((l, i) => `${LINE_NAMES[i]} ${l.waiting}`).join(", ")}.`);
@@ -1362,9 +1392,9 @@ export function simulateScreen(): Screen {
     machinePanel.dataset.station = String(k);
   }
 
-  function draw(animate: boolean): void {
+  function draw(animate: boolean, cards = true): void {
     ensureBoards();
-    lines.forEach((line, i) => boards[i]!.draw(line, animate && !reduced, lines.length > 1 ? LINE_NAMES[i]! : null));
+    lines.forEach((line, i) => boards[i]!.draw(line, animate && !reduced, lines.length > 1 ? LINE_NAMES[i]! : null, cards));
     updateNumbers();
     updateSentences();
     updatePanel();
@@ -1394,18 +1424,18 @@ export function simulateScreen(): Screen {
   function tick(): void {
     timer = 0;
     if (!running || !alive) return;
-    advance(speed.animate);
+    advance(speed.animate, speed.cards);
     if (running) schedule();
   }
 
-  function advance(animate: boolean): void {
+  function advance(animate: boolean, cards = true): void {
     if (lines[0]!.rounds >= MAX_ROUNDS) {
       setRunning(false);
       sharedNote.textContent = `The run stops at ${MAX_ROUNDS.toLocaleString("en-US")} rounds. Press Reset to start again.`;
       return;
     }
     for (const line of lines) line.step();
-    draw(animate);
+    draw(animate, cards);
   }
 
   function setRunning(on: boolean): void {
@@ -1413,9 +1443,12 @@ export function simulateScreen(): Screen {
     if (running) {
       // Play gives the line the whole screen, so the settings slide away.
       if (drawerOpen) setDrawer(false);
-      advance(speed.animate);
+      // The first round plays like every round after it, so nothing jumps as Play is pressed.
+      advance(speed.animate, speed.cards);
       schedule();
-    } else window.clearTimeout(timer);
+      return;
+    }
+    window.clearTimeout(timer);
     draw(false);
   }
 

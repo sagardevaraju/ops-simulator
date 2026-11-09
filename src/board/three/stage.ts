@@ -669,8 +669,12 @@ export class Stage {
     this.tweens.push({ obj, points, t0: performance.now(), dur: dur * (this.opts.slow ?? 1), hop, ...extra });
   }
 
-  /** Draws a board. With animate false the board jumps, as after a rewind or a restart. */
-  show(view: BoardView, animate = true): void {
+  /**
+   * Draws a board. With animate false the board jumps, as after a rewind or a restart. With
+   * cardsFly false the jobs still move but a kanban card changes in place, for rounds that come
+   * faster than a card can fly: a card still in the air when its job moved on would never reach it.
+   */
+  show(view: BoardView, animate = true, cardsFly = true): void {
     const before = this.view;
     this.view = view;
     const p = this.palette;
@@ -684,7 +688,7 @@ export class Stage {
     }
     // Under kanban a card travels: home to its owner's box when it comes off a job, and out of
     // that box onto the job when it goes on.
-    const fly = move && this.kanban;
+    const fly = move && cardsFly && this.kanban;
     const seen = new Set<number>();
     for (const [zone, jobs] of Object.entries(view.zones)) {
       jobs.forEach((job, i) => {
@@ -803,7 +807,13 @@ export class Stage {
     }
     this.updateHoverOutline();
     this.needsRender = true;
+    this.markMotion();
+  }
+
+  /** Says on the board's element whether anything is moving, and how many cards are in the air, for tests and for screens that wait. */
+  private markMotion(): void {
     this.root.dataset.animating = String(this.animating);
+    this.root.dataset.cardsInAir = String(this.flights.children.length);
   }
 
   /** Cards waiting in the post: those the engine counts free, less any still riding home. */
@@ -1237,7 +1247,7 @@ export class Stage {
       }
       this.tweens = this.tweens.filter((tw) => !finished.includes(tw));
       for (const tw of finished) tw.done?.();
-      this.root.dataset.animating = String(this.animating);
+      this.markMotion();
       // Shakes: the post wobbles side to side, the truck dips as a crate lands in it.
       this.shakes = this.shakes.filter((sh) => {
         const u = (now - sh.t0) / (420 * (this.opts.slow ?? 1));
@@ -1250,7 +1260,7 @@ export class Stage {
         else sh.obj.position.x = sh.base + Math.sin(u * Math.PI * 6) * 0.45 * (1 - u);
         return true;
       });
-      this.root.dataset.animating = String(this.animating);
+      this.markMotion();
     }
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
