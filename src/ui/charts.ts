@@ -318,6 +318,10 @@ export type LiveSpec = {
   yFormat: (y: number) => string;
   /** The y axis labels, when they differ from yFormat: a count labels whole numbers only, so a small range never shows 0, 1, 1. */
   yTick?: (y: number) => string;
+  /** A value in the readout, with its unit. The readout can cover the chart's heading, so it has to read alone. */
+  readFormat?: (y: number) => string;
+  /** Words in the readout that say which reading the line is, such as "on the floor", when the heading names more than one. */
+  readNote?: string;
   series: LiveSeries[];
   height?: number;
   /** Two y labels only, the baseline and a round number near the top, for a small sparkline. */
@@ -382,6 +386,7 @@ export function liveChart(spec: LiveSpec): LiveHandle {
   let plot: uPlot | null = null;
   let liveTimer: number | undefined;
   const word = (v: number | null | undefined) => (v === null || v === undefined ? "none yet" : spec.yFormat(v));
+  const read = (v: number | null | undefined) => (v === null || v === undefined ? "none yet" : (spec.readFormat ?? spec.yFormat)(v));
 
   const fillTable = () => {
     if (!table.open) return;
@@ -471,10 +476,15 @@ export function liveChart(spec: LiveSpec): LiveHandle {
               readout.textContent = "";
               return;
             }
-            const rest = spec.series.map((s, i) => `${s.short}: ${word(values[i]![idx])}`).join(". ");
-            readout.replaceChildren(h("strong", {}, `Round ${xs[idx]}`), `. ${rest}.`);
+            // One line needs no name, so its readout stays on one row: "Round 12. 6.0 rounds on the floor."
+            const only = spec.series.length === 1 ? values[0]![idx] : undefined;
+            const hasOnly = spec.series.length === 1 && only !== null && only !== undefined;
+            const note = spec.readNote ?? "";
+            const lead = spec.series.length > 1 && note ? `, ${note}` : "";
+            const rest = spec.series.length > 1 ? spec.series.map((s, i) => `${s.short}: ${read(values[i]![idx])}`).join(". ") : hasOnly ? `${read(only)}${note ? ` ${note}` : ""}` : "None yet";
+            readout.replaceChildren(h("strong", {}, `Round ${xs[idx]}`), `${lead}. ${rest}.`);
             window.clearTimeout(liveTimer);
-            liveTimer = window.setTimeout(() => (live.textContent = `Round ${xs[idx]}. ${rest}.`), 600);
+            liveTimer = window.setTimeout(() => (live.textContent = `Round ${xs[idx]}${lead}. ${rest}.`), 600);
           },
         ],
       },

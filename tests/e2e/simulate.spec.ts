@@ -668,6 +668,68 @@ for (const width of WIDTHS) {
   });
 }
 
+test("kanban cards fly at Slow and change in place at Fast, where a round is shorter than a flight", async ({ page }) => {
+  await open(page, "#/simulate", 1440, "dark");
+  await pick(page, "1 card Kanban");
+  const stage = page.locator(".sim-stage");
+  const inAir = async () => Number(await stage.getAttribute("data-cards-in-air"));
+  // One round at a time, a card leaves the post for the new job, and lands.
+  await page.locator('[data-run="step"]').click();
+  await expect.poll(inAir).toBeGreaterThan(0);
+  await expect(stage).toHaveAttribute("data-animating", "false");
+  expect(await inAir()).toBe(0);
+  // At Fast the next round starts before a card could land, so none takes off, and the first round after Play still animates.
+  await page.getByRole("radio", { name: "Fast", exact: true }).check({ force: true });
+  await page.locator('[data-run="play"]').click();
+  let most = 0;
+  let moved = false;
+  for (let i = 0; i < 25; i++) {
+    most = Math.max(most, await inAir());
+    moved ||= (await stage.getAttribute("data-animating")) === "true";
+    await page.waitForTimeout(80);
+  }
+  await page.locator('[data-run="play"]').click();
+  expect(most).toBe(0);
+  expect(moved).toBe(true);
+  expect(pageErrors(page)).toEqual([]);
+});
+
+test("a chart's readout carries its unit, and two lines of one method family are told apart", async ({ page }) => {
+  await open(page, "#/simulate", 1440, "dark");
+  await pick(page, "1 card Kanban");
+  await runTo(page, 40);
+  const read = async (key: string) => {
+    const box = (await page.locator(`#sim-chart-${key}`).boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    return page.locator(`[data-number="${key}"] .chart-readout`);
+  };
+  // The readout covers the tile's heading while the pointer is on the chart, so it has to read alone.
+  await expect(await read("shipped")).toHaveText(/^Round \d+\. \d\.\d\d a round\.$/);
+  await expect(await read("floor")).toHaveText(/^Round \d+\. \d+ jobs?\.$/);
+  await expect(await read("cycle")).toHaveText(/^Round \d+\. \d+\.\d rounds on the floor\.$/);
+  await page.mouse.move(10, 500);
+  // The two times are averages, so the tile says they match only when the numbers on it do.
+  const times = await page.locator('[data-number="cycle"] .sim-big').allInnerTexts();
+  const sub = page.locator('[data-number="cycle"] .sim-sub');
+  if (times[0] === times[1]) await expect(sub).toHaveText("No orders are waiting outside, so the two match.");
+  else await expect(sub).not.toHaveText("No orders are waiting outside, so the two match.");
+
+  // 1 card against 2 card kanban share a colour and a mark, so Line B goes hollow in its chips, as in the charts.
+  await openSettings(page);
+  await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+  await pick(page, "2 card Kanban", 1);
+  await page.locator('[data-run="reset"]').click();
+  const chips = page.locator('[data-number="floor"] .sim-figure .chip');
+  await expect(chips.nth(0).locator(".marker")).toHaveCount(1);
+  await expect(chips.nth(1).locator("svg.legend-marker")).toHaveCount(1);
+  // Push against CONWIP already differ, so both keep their own solid mark.
+  await pick(page, "Push", 0);
+  await pick(page, "CONWIP", 1);
+  await page.locator('[data-run="reset"]').click();
+  await expect(page.locator('[data-number="floor"] .sim-figure .chip svg.legend-marker')).toHaveCount(0);
+  expect(pageErrors(page)).toEqual([]);
+});
+
 test("Compare runs a kanban line against push on the same luck, and a machine clicked on either line goes down on both", async ({ page }, info) => {
   await open(page, "#/simulate", 1440, "dark");
   await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
