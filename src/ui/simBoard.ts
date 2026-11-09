@@ -2,7 +2,7 @@
  * A simulated line in the shape the 3D stage draws, shared by the simulation screen and the home
  * page's two live boards. It only reads the engine's state through SimLine and never decides a rule.
  */
-import { cardLookOf } from "../board/three/models";
+import { cardHomeOf, cardLookOf } from "../board/three/models";
 import { CONWIP_BOARD, type BoardSetup, type BoardView } from "../board/three/stage";
 import type { SimLine } from "./simModel";
 
@@ -29,7 +29,7 @@ export function setupOf(line: SimLine): BoardSetup {
 export function viewOf(line: SimLine): BoardView {
   const s = line.state;
   const zones: BoardView["zones"] = {};
-  for (const [zone, ids] of Object.entries(s.zones)) zones[zone] = ids.map((id) => ({ id, card: cardLookOf(s.jobs[id]?.card ?? null) }));
+  for (const [zone, ids] of Object.entries(s.zones)) zones[zone] = ids.map((id) => ({ id, card: cardLookOf(s.jobs[id]?.card ?? null), home: cardHomeOf(s.jobs[id]?.card ?? null) }));
   const status: BoardView["status"] = {};
   for (const k of STATIONS) status[k] = line.wasDown(k) ? "down" : (s.zones[`machine.${k}`]?.length ?? 0) > 0 ? "working" : "idle";
   const held: NonNullable<BoardView["held"]> = {};

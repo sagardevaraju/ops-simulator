@@ -339,7 +339,32 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
     onShippedShown: (n) => {
       shipped.querySelector("b")!.textContent = String(n);
     },
+    // A kanban card landing back in its box counts as free from then on.
+    onCardHome: () => {
+      if (current) drawCardCounts(current);
+    },
   });
+  /** The line last drawn, so a card landing between rounds can update the counts. */
+  let current: SimLine | null = null;
+  /** Free cards in the post and in each station's tray, less those still flying home. */
+  const drawCardCounts = (line: SimLine): void => {
+    const total = line.releaseCards;
+    if (planNext(line) === null && total !== null) {
+      const free = Math.max(0, (line.freeCards ?? 0) - stage.cardsComing(stage.postCardBox()));
+      cards.replaceChildren(h("b", {}, String(free), h("em", {}, ` of ${total}`)), h("small", {}, freeWords(line)));
+    }
+    STATIONS.forEach((k, i) => {
+      const own = stationBoxes(line, k);
+      const el = boxChips[i]!;
+      el.hidden = own.length === 0;
+      el.replaceChildren(
+        ...(own.length > 0 ? [h("small", {}, "Free cards")] : []),
+        ...own.map((b) =>
+          h("span", { class: `card-chip card-${b.look}` }, h("i", { "aria-hidden": "true" }, cardMark(b.look, b.box)), h("b", {}, String(Math.max(0, b.free - stage.cardsComing(b.box)))), h("em", {}, ` of ${b.of}`)),
+        ),
+      );
+    });
+  };
   // Every machine can be clicked to take it down, so each one shows the pointer and its outline on hover.
   stage.setActionable(STATIONS.map((k) => `machine.${k}`));
 
@@ -397,6 +422,7 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
     draw(line, animate, name) {
       stage.configure(setupOf(line));
       stage.show(viewOf(line), animate);
+      current = line;
       head.set(name, line.choice);
       const s = line.state;
       waits.forEach((el, i) => (el.querySelector("b")!.textContent = String(s.zones[`inbound.${i + 1}`]?.length ?? 0)));
@@ -406,21 +432,15 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
       // Push has no cards and no plan, so nothing stands over the post. Its title chip already says Push.
       cards.hidden = plan === null && total === null;
       if (plan !== null) cards.replaceChildren(h("b", {}, String(plan)), h("small", {}, "Planned next round"));
-      else if (total !== null) cards.replaceChildren(h("b", {}, String(line.freeCards ?? 0), h("em", {}, ` of ${total}`)), h("small", {}, freeWords(line)));
+      else if (total !== null) drawCardCounts(line);
       // Only 2 card has finished piles before the last station.
       const piles = "outbound.1" in s.zones;
       outs.forEach((el, i) => {
         el.hidden = !piles;
         el.querySelector("b")!.textContent = String(s.zones[`outbound.${i + 1}`]?.length ?? 0);
       });
+      drawCardCounts(line);
       STATIONS.forEach((k, i) => {
-        const own = stationBoxes(line, k);
-        const el = boxChips[i]!;
-        el.hidden = own.length === 0;
-        el.replaceChildren(
-          ...(own.length > 0 ? [h("small", {}, "Free cards")] : []),
-          ...own.map((b) => h("span", { class: `card-chip card-${b.look}` }, h("i", { "aria-hidden": "true" }, cardMark(b.look, b.box)), h("b", {}, String(b.free)), h("em", {}, ` of ${b.of}`))),
-        );
         const words = machineWords(line, k);
         const tag = tags[i]!;
         tag.hidden = words.tag === null;

@@ -16,7 +16,7 @@ import { HandSession, MODE_IDS, type HoldStatus, type ModeId, type Outcome, type
 import type { HandGame } from "../core/replay";
 import type { ActionBody, RunSettings } from "../core/types";
 import { modeLesson, stationsTakenDown } from "../board/summary";
-import { PRODUCTION_PINK } from "../board/three/models";
+import { cardHomeOf, PRODUCTION_PINK } from "../board/three/models";
 import { Stage, targetKey, webglAvailable, type BoardView, type StageView, type Target } from "../board/three/stage";
 import { h, svg } from "./dom";
 import { handPlayFlatScreen } from "./handPlayFlat";
@@ -52,7 +52,7 @@ function arrow(): SVGElement {
 function viewOf(session: HandSession): BoardView {
   const s = session.state;
   const zones: BoardView["zones"] = {};
-  for (const [zone, ids] of Object.entries(s.zones)) zones[zone] = ids.map((id) => ({ id, card: jobLook(session, id) }));
+  for (const [zone, ids] of Object.entries(s.zones)) zones[zone] = ids.map((id) => ({ id, card: jobLook(session, id), home: cardHomeOf(s.jobs[id]?.card ?? null) }));
   const status: BoardView["status"] = {};
   const held: Record<number, boolean> = {};
   for (const k of [1, 2, 3]) {
@@ -481,6 +481,8 @@ function gameScreen(link?: GroupLink): GameBoard {
       freeCount.querySelector("b")?.replaceChildren(String(free), h("em", {}, ` of ${session.releaseCards}`));
       if (landed) pulse(freeCount);
     },
+    // Under kanban a card counts as free again once it lands back in its box.
+    onCardHome: () => drawFloorWords(),
     // The shipped count moves when the crate reaches the truck, not at the click.
     onShippedShown: (shipped, arrived) => {
       shippedCount.querySelector("b")!.textContent = String(shipped);
@@ -666,7 +668,8 @@ function gameScreen(link?: GroupLink): GameBoard {
       const plan = session.planFor(Math.min(session.round, rounds()));
       freeCount.replaceChildren(h("b", {}, String(plan)), h("small", {}, "Planned this round"));
     } else if (mode !== "conwip") {
-      freeCount.replaceChildren(h("b", {}, String(session.freeCards), h("em", {}, ` of ${session.releaseCards}`)), h("small", {}, mode === "kanban1" ? "Free raw cards" : "Free move cards"));
+      const free = Math.max(0, session.freeCards - stage.cardsComing(stage.postCardBox()));
+      freeCount.replaceChildren(h("b", {}, String(free), h("em", {}, ` of ${session.releaseCards}`)), h("small", {}, mode === "kanban1" ? "Free raw cards" : "Free move cards"));
     }
     freeCount.dataset.anchor = cap ? "cards" : "raw.top";
     for (const [i, el] of outCounts.entries()) {
@@ -681,7 +684,7 @@ function gameScreen(link?: GroupLink): GameBoard {
       const k = i + 1;
       const chips: HTMLElement[] = [];
       const own = (look: string, box: string, of: number) =>
-        h("span", { class: `card-chip card-${look}`, title: "" }, h("i", { "aria-hidden": "true" }, look === "P" ? "P" : look === "M" ? "M" : String(k)), h("b", {}, String(session.boxCards(box))), h("em", {}, ` of ${of}`));
+        h("span", { class: `card-chip card-${look}`, title: "" }, h("i", { "aria-hidden": "true" }, look === "P" ? "P" : look === "M" ? "M" : String(k)), h("b", {}, String(Math.max(0, session.boxCards(box) - stage.cardsComing(box)))), h("em", {}, ` of ${of}`));
       const params = session.settings.params;
       if (mode === "kanban1" && Array.isArray(params.cards)) chips.push(own("K", `box.K.${k}`, params.cards[k]!));
       if (mode === "kanban2" && Array.isArray(params.production) && Array.isArray(params.move)) {

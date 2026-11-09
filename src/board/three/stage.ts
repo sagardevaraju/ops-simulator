@@ -45,8 +45,13 @@ const FRAME_ZOOM = 1.5;
 const MOVE_MS = 560;
 const SHIFT_MS = 320;
 const FLIGHT_MS = 1700;
+/** A kanban card's hop between a station's tray, or the post, and a crate. */
+const CARD_MS = 760;
+/** Where a card's foot stands on a crate, from the crate's own origin. Matches the clip in crate(). */
+const CARD_ON_CRATE = new THREE.Vector3(0, 1.18, 0.375);
 
-export type JobView = { id: number; card: CardLook | null };
+/** A job on the board: its card's look, and the box that card goes home to (as "box.K.2"), if it has one. */
+export type JobView = { id: number; card: CardLook | null; home?: string | null };
 export type BoardView = {
   /** Jobs in each zone, in queue order. */
   zones: Record<string, JobView[]>;
@@ -99,6 +104,8 @@ export type StageOptions = {
   onCardsShown?(free: number, landed: boolean): void;
   /** Called with the shipped count as crates reach the truck, so the number moves when the job arrives. */
   onShippedShown?(shipped: number, arrived: boolean): void;
+  /** Called as a kanban card lands back in its owner's box, so the screen can count it free again. */
+  onCardHome?(box: string): void;
   board?: BoardSetup;
   /**
    * The camera. "standard" is hand play's three quarter view. "side" looks at the line almost from
@@ -303,7 +310,14 @@ export class Stage {
   private actionable = new Set<string>();
   private hovered: Target | null = null;
   private focus: { zone: string; tone: "wrong" | "todo" } | null = null;
-  private crates = new Map<number, { obj: THREE.Group; zone: string; card: CardLook | null }>();
+  /**
+   * Each job's crate. card is the card the job holds now, home its owner's box, and shown the card
+   * drawn in the crate's clip, which stays empty while a kanban card is still flying on. token
+   * goes up at each change, so a card that lands after a newer change leaves the clip alone.
+   */
+  private crates = new Map<number, { obj: THREE.Group; zone: string; card: CardLook | null; home: string | null; shown: CardLook | null; token: number }>();
+  /** Kanban cards in the air on their way home to a station's own box, by box. */
+  private homing = new Map<string, number>();
   private setup: BoardSetup;
   private tweens: Tween[] = [];
   private landing = 0;
@@ -469,6 +483,7 @@ export class Stage {
     this.crates.clear();
     this.tweens = [];
     this.landing = 0;
+    this.homing.clear();
     this.build();
     if (this.view) this.show(this.view, false);
   }
@@ -665,28 +680,24 @@ export class Stage {
       this.tweens = this.tweens.filter((t) => !this.flights.children.includes(t.obj));
       this.flights.clear();
       this.landing = 0;
+      this.homing.clear();
     }
+    // Under kanban a card travels: home to its owner's box when it comes off a job, and out of
+    // that box onto the job when it goes on.
+    const fly = move && this.kanban;
     const seen = new Set<number>();
     for (const [zone, jobs] of Object.entries(view.zones)) {
       jobs.forEach((job, i) => {
         const at = this.place(zone, i);
         if (!at) return;
         seen.add(job.id);
+        const home = job.home ?? null;
         let entry = this.crates.get(job.id);
-        if (entry && entry.card !== job.card) {
-          // The card came on or off this job: swap the model where it stands.
-          const pos = entry.obj.position.clone();
-          this.jobLayer.remove(entry.obj);
-          const obj = crate(p, job.card);
-          obj.position.copy(pos);
-          this.jobLayer.add(obj);
-          entry = { obj, zone: entry.zone, card: job.card };
-          this.crates.set(job.id, entry);
-        }
         if (!entry) {
-          const obj = crate(p, job.card);
+          const flyOn = fly && job.card !== null;
+          const obj = crate(p, flyOn ? null : job.card);
           this.jobLayer.add(obj);
-          entry = { obj, zone, card: job.card };
+          entry = { obj, zone, card: job.card, home, shown: flyOn ? null : job.card, token: 0 };
           this.crates.set(job.id, entry);
           if (move && job.id > this.lastMaxId) {
             // A new job comes off the raw stock.
@@ -694,8 +705,27 @@ export class Stage {
             obj.position.copy(from);
             this.tween(obj, [from, at], MOVE_MS + 120, 2.2);
           } else obj.position.copy(at);
+          if (flyOn) this.flyCardOn(job.id, job.card!, home, at);
           return;
         }
+        if (entry.card !== job.card) {
+          entry.token++;
+          if (fly) {
+            // The old card leaves for home from where it stands, and the new one flies on.
+            if (entry.card && entry.shown === entry.card) this.flyCardOff(this.cardSpot(entry.obj), entry.card, entry.home);
+            this.clipCard(entry, null);
+            entry.card = job.card;
+            entry.home = home;
+            if (job.card) this.flyCardOn(job.id, job.card, home, at);
+          } else {
+            this.clipCard(entry, job.card);
+            entry.card = job.card;
+          }
+        } else if (!move && entry.shown !== entry.card) {
+          entry.token++;
+          this.clipCard(entry, entry.card);
+        }
+        entry.home = home;
         if (entry.obj.position.distanceTo(at) > 0.001) {
           if (move) {
             const changed = entry.zone !== zone;
@@ -717,11 +747,14 @@ export class Stage {
         this.jobLayer.remove(entry.obj);
         continue;
       }
-      // A shipped job rides into the truck, and its card flies home along the card lane.
+      // A shipped job rides into the truck, and its card flies home: along the card lane to the post
+      // under CONWIP, or back to its owner's box under kanban.
       const rear = new THREE.Vector3(LAYOUT.truck.x - 1.6, 1.0, LAYOUT.truck.z);
-      // Only CONWIP's card rides home to the post. Under kanban it goes back to a station's own box.
       const hadCard = !!entry.card && this.setup.cardLane;
       if (hadCard) this.landing++;
+      const kanbanCard = fly && entry.card !== null && entry.shown === entry.card ? { look: entry.card, home: entry.home } : null;
+      // Counted as on its way home from the moment it leaves, as the engine already counts it free.
+      if (kanbanCard) this.countHoming(kanbanCard.home, 1);
       this.tween(entry.obj, [entry.obj.position.clone(), rear], MOVE_MS, 1.2, {
         shrink: true,
         done: () => {
@@ -730,6 +763,7 @@ export class Stage {
           this.opts.onShippedShown?.(this.shownShipped, true);
           if (this.truckGroup) this.shakes.push({ obj: this.truckGroup, t0: performance.now(), base: this.truckGroup.position.y });
           if (hadCard) this.flyCardHome(new THREE.Vector3(LAYOUT.truck.x - 2.4, 1.3, LAYOUT.truck.z + 0.6));
+          if (kanbanCard) this.flyCardOff(new THREE.Vector3(LAYOUT.truck.x - 2.4, 1.3, LAYOUT.truck.z + 0.6), kanbanCard.look, kanbanCard.home, true);
         },
       });
     }
@@ -810,6 +844,111 @@ export class Stage {
         this.flights.remove(card);
         this.landing = Math.max(0, this.landing - 1);
         this.drawCards(true);
+      },
+    });
+  }
+
+  /** True for the kanban floors, whose cards travel between a station's box and its jobs. */
+  private get kanban(): boolean {
+    return !this.setup.cardLane && this.setup.releaseSlots > 0;
+  }
+
+  /** The box whose cards wait in the post: raw cards under 1 card, Station 1's move cards under 2 card. */
+  postCardBox(): string {
+    return this.setup.releaseLook === "K0" ? "box.K.0" : this.setup.releaseLook === "M" ? "box.M.1" : "box.C.0";
+  }
+
+  /**
+   * Cards the engine already counts free in a box that are still in the air on their way to it.
+   * A screen takes these off its count, so the number goes up as each card lands.
+   */
+  cardsComing(box: string): number {
+    if (box === this.postCardBox()) return this.kanban ? this.landing : 0;
+    return this.homing.get(box) ?? 0;
+  }
+
+  private countHoming(home: string | null, change: number): void {
+    if (!home) return;
+    if (home === this.postCardBox()) this.landing = Math.max(0, this.landing + change);
+    else {
+      const n = Math.max(0, (this.homing.get(home) ?? 0) + change);
+      if (n === 0) this.homing.delete(home);
+      else this.homing.set(home, n);
+    }
+  }
+
+  /** Puts a card in a crate's clip, or empties it, keeping the crate itself so its move goes on. */
+  private clipCard(entry: { obj: THREE.Group; shown: CardLook | null }, look: CardLook | null): void {
+    const old = entry.obj.getObjectByName("card");
+    if (old) entry.obj.remove(old);
+    if (look) {
+      const holder = crate(this.palette, look).getObjectByName("card");
+      if (holder) entry.obj.add(holder);
+    }
+    entry.shown = look;
+    this.needsRender = true;
+  }
+
+  /** Where the card in a crate's clip stands now. */
+  private cardSpot(obj: THREE.Object3D): THREE.Vector3 {
+    return obj.position.clone().add(CARD_ON_CRATE);
+  }
+
+  /** A box's place on the floor: a slot in the post, or the tray under a station's name. */
+  private homeSpot(home: string | null): THREE.Vector3 {
+    if (home && home === this.postCardBox() && this.cabinet && this.view) {
+      // Either way it is the first slot past the cards standing there: the one a leaving card just
+      // emptied, or the one a card coming home fills.
+      const free = Math.max(0, this.view.freeCards - this.landing);
+      const index = Math.min(this.setup.releaseSlots - 1, free);
+      this.cabinet.group.updateMatrixWorld();
+      return this.cabinet.group.localToWorld(this.cabinet.slot(Math.max(0, index)).clone());
+    }
+    const k = Number(home?.split(".")[2] ?? 1) || 1;
+    const m = LAYOUT.machine[k] ?? LAYOUT.machine[1]!;
+    return new THREE.Vector3(m.x, 0.3, m.z + 3.6);
+  }
+
+  /** A kanban card in the air, the size and lean it has in a crate's clip. */
+  private flyingCard(look: CardLook, at: THREE.Vector3): THREE.Group {
+    const card = cardTag(this.palette, look);
+    card.scale.setScalar(1.3);
+    card.rotation.set(-0.42, -0.26, 0);
+    card.position.copy(at);
+    this.flights.add(card);
+    return card;
+  }
+
+  /** A card comes off a job and flies home. counted is true when it was already counted as on its way. */
+  private flyCardOff(from: THREE.Vector3, look: CardLook, home: string | null, counted = false): void {
+    if (!home) return;
+    if (!counted) this.countHoming(home, 1);
+    const to = this.homeSpot(home);
+    const card = this.flyingCard(look, from);
+    this.tween(card, [from, to], CARD_MS, 1.4, {
+      gentle: true,
+      done: () => {
+        this.flights.remove(card);
+        this.countHoming(home, -1);
+        if (home === this.postCardBox()) this.drawCards(true);
+        this.opts.onCardHome?.(home);
+        this.needsRender = true;
+      },
+    });
+  }
+
+  /** A card leaves its owner's box and flies onto a job, which holds it in its clip once it lands. */
+  private flyCardOn(id: number, look: CardLook, home: string | null, at: THREE.Vector3): void {
+    const entry = this.crates.get(id);
+    if (!entry) return;
+    const token = ++entry.token;
+    const from = this.homeSpot(home);
+    const card = this.flyingCard(look, from);
+    this.tween(card, [from, at.clone().add(CARD_ON_CRATE)], CARD_MS, 1.4, {
+      gentle: true,
+      done: () => {
+        this.flights.remove(card);
+        if (this.crates.get(id) === entry && entry.token === token && entry.card === look) this.clipCard(entry, look);
       },
     });
   }
