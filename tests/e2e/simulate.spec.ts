@@ -694,19 +694,61 @@ test("kanban cards fly at Slow and change in place at Fast, where a round is sho
   expect(pageErrors(page)).toEqual([]);
 });
 
+/** Puts the pointer on a chart's plot, a fraction of the way across, and returns the chart's readout. */
+async function readChart(page: Page, key: string, across = 0.6) {
+  const plot = (await page.locator(`#sim-chart-${key} .u-over`).boundingBox())!;
+  await page.mouse.move(plot.x + plot.width * across, plot.y + plot.height / 2);
+  return page.locator(`[data-number="${key}"] .chart-readout`);
+}
+
+/**
+ * A chart's readout, shown, never ends partway through a row of words in its tile: every title, chip,
+ * caption, figure and note is either wholly under the readout or wholly clear of it.
+ */
+async function expectReadoutClean(page: Page, key: string): Promise<void> {
+  const readout = await readChart(page, key);
+  await expect(readout).toHaveText(/^Round \d+\./);
+  const cut = await page.locator(`[data-number="${key}"]`).evaluate((tile) => {
+    const r = tile.querySelector(".chart-readout")!.getBoundingClientRect();
+    const found: string[] = [];
+    for (const e of tile.querySelectorAll<HTMLElement>(".sim-tile-title > span, .sim-figure > .chip, .sim-caption, .sim-big, .sim-sub")) {
+      if (e.getClientRects().length === 0) continue;
+      const b = e.getBoundingClientRect();
+      for (const edge of [r.top, r.bottom]) if (b.top < edge - 0.5 && b.bottom > edge + 0.5) found.push(`"${e.textContent?.trim()}" at ${Math.round(edge - b.top)} of ${Math.round(b.height)}`);
+    }
+    if (r.bottom > tile.querySelector(".chart-box")!.getBoundingClientRect().top + 0.5) found.push("the chart");
+    return found;
+  });
+  expect(cut, `the ${key} readout's edge cuts through`).toEqual([]);
+  await page.mouse.move(10, 500);
+}
+
+/** What the time chart draws, read from its uPlot: series names in drawing order, the bands and the last value of each series. */
+async function drawn(page: Page) {
+  return page.locator("#sim-chart-cycle").evaluate((box) => {
+    const u = (box as HTMLElement & { uplot: { series: { label?: string }[]; bands: { series: number[] }[]; data: (number | null)[][]; scales: { y: { max: number } } } }).uplot;
+    return { labels: u.series.slice(1).map((s) => s.label ?? ""), bands: u.bands.map((b) => b.series), last: u.data.slice(1).map((d) => d[d.length - 1] ?? null), top: u.scales.y.max, data: u.data.slice(1) };
+  });
+}
+
+/** The round a chart's readout names, such as 12 from "Round 12. 0.62 a round." */
+async function readoutRound(page: Page, key: string, across: number): Promise<number> {
+  const readout = await readChart(page, key, across);
+  await expect(readout).toHaveText(/^Round \d+\./);
+  return Number(/^Round (\d+)/.exec(await readout.innerText())![1]);
+}
+
 test("a chart's readout carries its unit, and two lines of one method family are told apart", async ({ page }) => {
   await open(page, "#/simulate", 1440, "dark");
   await pick(page, "1 card Kanban");
   await runTo(page, 40);
-  const read = async (key: string) => {
-    const box = (await page.locator(`#sim-chart-${key}`).boundingBox())!;
-    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
-    return page.locator(`[data-number="${key}"] .chart-readout`);
-  };
   // The readout covers the tile's heading while the pointer is on the chart, so it has to read alone.
-  await expect(await read("shipped")).toHaveText(/^Round \d+\. \d\.\d\d a round\.$/);
-  await expect(await read("floor")).toHaveText(/^Round \d+\. \d+ jobs?\.$/);
-  await expect(await read("cycle")).toHaveText(/^Round \d+\. \d+\.\d rounds on the floor\.$/);
+  await expect(await readChart(page, "shipped")).toHaveText(/^Round \d+\. \d\.\d\d a round\.$/);
+  await expect(await readChart(page, "floor")).toHaveText(/^Round \d+\. \d+ jobs?\.$/);
+  // The time chart reads both its times, on one row so it covers only the heading.
+  const cycle = await readChart(page, "cycle");
+  await expect(cycle).toHaveText(/^Round \d+\. \d+\.\d rounds on the floor, \d+\.\d from order\.$/);
+  expect((await cycle.boundingBox())!.height, "one row").toBeLessThan(50);
   await page.mouse.move(10, 500);
   // The two times are averages, so the tile says they match only when the numbers on it do.
   const times = await page.locator('[data-number="cycle"] .sim-big').allInnerTexts();
@@ -722,11 +764,217 @@ test("a chart's readout carries its unit, and two lines of one method family are
   const chips = page.locator('[data-number="floor"] .sim-figure .chip');
   await expect(chips.nth(0).locator(".marker")).toHaveCount(1);
   await expect(chips.nth(1).locator("svg.legend-marker")).toHaveCount(1);
+  // The time chart's key tells the four lines apart. Line B's floor line is the short dotted dash with a hollow mark.
+  // The times from order are hairlines with no mark: Line A's solid, Line B's in long thin dashes, so the two differ
+  // from each other and neither can be taken for Line B's floor.
+  const keys = page.locator('[data-number="cycle"] .sim-caption svg.live-key');
+  await expect(keys).toHaveCount(4);
+  await expect(keys.nth(0).locator("path").first()).toHaveAttribute("stroke-dasharray", "10 4 2 4");
+  await expect(keys.nth(2).locator("path").first()).toHaveAttribute("stroke-dasharray", "3 4");
+  await expect(keys.nth(2).locator("path").nth(1)).toHaveAttribute("fill", "var(--surface)");
+  for (const i of [1, 3]) await expect(keys.nth(i).locator("path")).toHaveCount(1);
+  await expect(keys.nth(1).locator("path")).not.toHaveAttribute("stroke-dasharray", /./);
+  await expect(keys.nth(3).locator("path")).toHaveAttribute("stroke-dasharray", "7 3");
+  await runTo(page, 30);
+  const both = await readChart(page, "cycle", 0.9);
+  const reading = "(\\d+\\.\\d rounds on the floor, \\d+\\.\\d from order|none yet)";
+  await expect(both).toHaveText(new RegExp(`^Round \\d+\\. Line A, 1 card Kanban: ${reading}\\. Line B, 2 card Kanban: ${reading}\\.$`));
+  // The readout's edge falls between rows of words, so no chip, caption or figure is cut in half under it.
+  for (const key of ["shipped", "floor", "cycle"]) await expectReadoutClean(page, key);
   // Push against CONWIP already differ, so both keep their own solid mark.
   await pick(page, "Push", 0);
   await pick(page, "CONWIP", 1);
   await page.locator('[data-run="reset"]').click();
   await expect(page.locator('[data-number="floor"] .sim-figure .chip svg.legend-marker')).toHaveCount(0);
+  expect(pageErrors(page)).toEqual([]);
+});
+
+test("the time chart draws the time from order over the time on the floor, in its key, its readout and its table", async ({ page }) => {
+  await open(page, "#/simulate", 1440, "dark");
+  // Few cards, so orders wait outside the line and the two times part.
+  await pick(page, "CONWIP");
+  await page.getByRole("slider", { name: "Cards" }).fill("5");
+  await runTo(page, 120);
+  const tile = page.locator('[data-number="cycle"]');
+  const onFloor = (await tile.locator(".sim-big:not(.sim-big-order)").innerText()).replace(" rounds", "");
+  const fromOrder = (await tile.locator(".sim-big-order").innerText()).replace(" rounds", "");
+  expect(Number(fromOrder)).toBeGreaterThan(Number(onFloor));
+  // Each caption leads with its line as the chart draws it, so the two captions are the chart's key. They sit level, on
+  // one row each, and the note under them says what the gap between the two times is.
+  await expect(tile.locator(".sim-tile-title > span").first()).toHaveText("How long a job takes");
+  await expect(tile.locator(".sim-caption")).toHaveText(["On the floor", "From order"]);
+  const captions = await tile.locator(".sim-caption").evaluateAll((list) => list.map((c) => c.getBoundingClientRect()).map((r) => [Math.round(r.top), Math.round(r.height)]));
+  expect(captions[0]).toEqual(captions[1]);
+  expect(captions[0]![1]).toBeLessThan(20);
+  await expect(tile.locator(".sim-sub")).toHaveText("The gap is the time orders wait outside the line.");
+  await expect(tile.locator(".sim-caption svg.live-key")).toHaveCount(2);
+  await expect(tile.locator(".chart-box")).toHaveAttribute("aria-label", /The thin line over it is the time from order/);
+  // At the last round the readout says the two figures over the chart.
+  const now = await round(page);
+  await expect(await readChart(page, "cycle", 0.999)).toHaveText(`Round ${now}. ${onFloor} rounds on the floor, ${fromOrder} from order.`);
+  await page.mouse.move(10, 500);
+  // What is drawn: the time from order first, so the line on the floor draws over it, and one band from it down to the
+  // line on the floor. The last values drawn are the figures, so a swapped series fails here.
+  let chart = await drawn(page);
+  expect(chart.labels).toEqual(["CONWIP, 5 cards, from order", "CONWIP, 5 cards"]);
+  expect(chart.bands).toEqual([[1, 2]]);
+  expect(chart.last.map((v) => v!.toFixed(1))).toEqual([fromOrder, onFloor]);
+  // The table twin has a column for each time, newest round first, and the time from order is never the shorter.
+  await tile.locator("summary").click();
+  const table = tile.locator("table");
+  await expect(table.locator("thead th")).toHaveText(["Round", "On the floor", "From order"]);
+  await expect(table.locator("tbody tr")).toHaveCount(20);
+  await expect(table.locator("tbody tr").first().locator("td")).toHaveText([String(now), onFloor, fromOrder]);
+  for (const row of await table.locator("tbody tr").all()) {
+    const [floor, order] = (await row.locator("td.num").allInnerTexts()).map(Number);
+    expect(order!).toBeGreaterThanOrEqual(floor!);
+  }
+  await tile.locator("summary").click();
+  await expectHouseWords(page);
+  await expectNoStatsWords(page);
+
+  // Two lines: each line's name spans its two times in the table, and the readout reads all four.
+  await openSettings(page);
+  await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+  await pick(page, "Push", 0);
+  await pick(page, "CONWIP", 1);
+  await page.getByRole("slider", { name: "Cards" }).fill("5");
+  await page.locator('[data-run="reset"]').click();
+  await runTo(page, 60);
+  const later = await round(page);
+  await expect(tile.locator(".sim-caption")).toHaveText(["On the floor", "From order", "On the floor", "From order"]);
+  const figures = (await tile.locator(".sim-big").allInnerTexts()).map((t) => t.replace(" rounds", ""));
+  await expect(await readChart(page, "cycle", 0.999)).toHaveText(
+    `Round ${later}. Line A, Push: ${figures[0]} rounds on the floor, ${figures[1]} from order. Line B, CONWIP: ${figures[2]} rounds on the floor, ${figures[3]} from order.`,
+  );
+  await page.mouse.move(10, 500);
+  // Both times from order draw first, then both lines on the floor, and each band joins one line's two times.
+  chart = await drawn(page);
+  expect(chart.labels).toEqual(["Push, pace 1.00, from order", "CONWIP, 5 cards, from order", "Push, pace 1.00", "CONWIP, 5 cards"]);
+  expect(chart.bands).toEqual([
+    [1, 3],
+    [2, 4],
+  ]);
+  expect(chart.last.map((v) => v!.toFixed(1))).toEqual([figures[1], figures[3], figures[0], figures[2]]);
+  await tile.locator("summary").click();
+  await expect(table.locator("thead tr").first().locator("th")).toHaveText(["Round", "Line A, Push", "Line B, CONWIP"]);
+  await expect(table.locator("thead tr").nth(1).locator("th")).toHaveText(["On the floor", "From order", "On the floor", "From order"]);
+  await expect(table.locator("tbody tr").first().locator("td")).toHaveText([String(later), ...figures]);
+  // An open table runs on under the chart, so the rail fits its column again once it is shut.
+  await tile.locator("summary").click();
+  await expectOneScreen(page);
+  await expectHouseWords(page);
+  expect(pageErrors(page)).toEqual([]);
+});
+
+test("every chart says its x axis counts rounds, in the corner under its y axis, with no extra height", async ({ page }) => {
+  await open(page, "#/simulate", 1280, "dark");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await runTo(page, 20);
+  for (const key of ["shipped", "floor", "cycle"]) {
+    const label = page.locator(`#sim-chart-${key} .chart-x-label`);
+    await expect(label).toHaveText("Round");
+    await expect(label).toBeVisible();
+    await expect(label).toHaveAttribute("aria-hidden", "true");
+    // Left of the plot and below it, on the row of the axis numbers, inside the chart.
+    const [box, plot, chart] = [(await label.boundingBox())!, (await page.locator(`#sim-chart-${key} .u-over`).boundingBox())!, (await page.locator(`#sim-chart-${key}`).boundingBox())!];
+    expect(box.x + box.width).toBeLessThanOrEqual(plot.x);
+    expect(box.y).toBeGreaterThanOrEqual(plot.y + plot.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(chart.y + chart.height + 0.5);
+  }
+  // A 720 pixel projector holds the rail with nothing scrolling, one line and two, the note under the times still says
+  // what the gap is, and no readout ends partway through a row of words.
+  await expectOneScreen(page);
+  const gapNote = page.locator('[data-number="cycle"] .sim-sub');
+  await expect(gapNote).toBeVisible();
+  await expect(gapNote).toContainText(/gap|outside/);
+  for (const key of ["shipped", "floor", "cycle"]) await expectReadoutClean(page, key);
+  await openSettings(page);
+  await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+  await runTo(page, 20);
+  await expectOneScreen(page);
+  await expectNoOverlap(page);
+  await expect(gapNote).toBeVisible();
+  await expect(gapNote).toHaveText("The gap is the time orders wait outside the line.");
+  for (const key of ["shipped", "floor", "cycle"]) await expectReadoutClean(page, key);
+  // And at the next laptop size up.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await twoFrames(page);
+  await expectOneScreen(page);
+  await expect(gapNote).toBeVisible();
+  for (const key of ["shipped", "floor", "cycle"]) await expectReadoutClean(page, key);
+  expect(pageErrors(page)).toEqual([]);
+});
+
+test("when the wait outside runs away, the time on the floor keeps a quarter of the chart and the time from order leaves through the top", async ({ page }) => {
+  await open(page, "#/simulate", 1440, "dark");
+  // Three cards on the class's luck: orders pile up outside, and from about round 90 the time from order is more than
+  // three times the time on the floor.
+  await pick(page, "CONWIP");
+  await page.getByRole("slider", { name: "Cards" }).fill("3");
+  await runTo(page, 160);
+  const chart = await drawn(page);
+  const own = Math.max(...chart.data[1]!.filter((v): v is number => v !== null));
+  const order = chart.last[0]!;
+  expect(own / chart.top, "the line on the floor keeps a quarter of the plot").toBeGreaterThanOrEqual(0.25);
+  expect(order, "the time from order runs past the top").toBeGreaterThan(chart.top);
+  // The figure, the readout and the table still say the true time.
+  const fromOrder = (await page.locator('[data-number="cycle"] .sim-big-order').innerText()).replace(" rounds", "");
+  expect(fromOrder).toBe(order.toFixed(1));
+  await expect(await readChart(page, "cycle", 0.999)).toContainText(`${fromOrder} from order`);
+  await page.mouse.move(10, 500);
+  await page.locator('[data-number="cycle"] summary').click();
+  await expect(page.locator('[data-number="cycle"] tbody tr').first().locator("td").nth(2)).toHaveText(fromOrder);
+  expect(pageErrors(page)).toEqual([]);
+});
+
+test("a long run's charts switch between the whole run and the last 200 rounds, from the keyboard too, and Reset brings back the whole run", async ({ page }, info) => {
+  test.slow();
+  await open(page, "#/simulate", 1440, "dark");
+  const range = page.getByRole("radiogroup", { name: "Rounds the charts show" });
+  const whole = range.getByRole("radio", { name: "Whole run" });
+  const recent = range.getByRole("radio", { name: "Last 200 rounds" });
+  // A short run shows the same either way, so the choice waits until the run is longer than the recent rounds: hidden
+  // at round 200, shown at round 201.
+  // Fastest can run some rounds past its target before the pause lands, so it stops well short and steps the rest.
+  await runTo(page, 150);
+  expect(await round(page)).toBeLessThan(200);
+  while ((await round(page)) < 200) await page.locator('[data-run="step"]').click();
+  await expect.poll(() => round(page)).toBe(200);
+  await expect(range).toBeHidden();
+  await page.locator('[data-run="step"]').click();
+  await expect.poll(() => round(page)).toBe(201);
+  await expect(range).toBeVisible();
+  await runTo(page, 240);
+  await expect(range).toBeVisible();
+  await expect(whole).toBeChecked();
+  expect(await readoutRound(page, "shipped", 0.002)).toBeLessThan(5);
+  await page.mouse.move(10, 500);
+  // From the keyboard: the arrow moves the choice, and the line stays where it is.
+  const at = await round(page);
+  await whole.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(recent).toBeChecked();
+  await expect(recent).toBeFocused();
+  expect(await round(page)).toBe(at);
+  for (const key of ["shipped", "floor", "cycle"]) {
+    const first = await readoutRound(page, key, 0.002);
+    expect(first).toBeGreaterThanOrEqual(at - 199);
+    expect(first).toBeLessThan(at - 190);
+  }
+  await page.mouse.move(10, 500);
+  await expectOneScreen(page);
+  await expectNoOverlap(page);
+  await shoot(page, "simulate-recent-1440-dark", info);
+  // The table twin keeps its last 20 rounds either way.
+  await page.locator('[data-number="floor"] summary').click();
+  await expect(page.locator('[data-number="floor"] tbody tr')).toHaveCount(20);
+  await page.locator('[data-number="floor"] summary').click();
+  // Reset starts a new run on the whole run, with the choice out of sight again.
+  await page.locator('[data-run="reset"]').click();
+  await expect.poll(() => round(page)).toBe(0);
+  await expect(range).toBeHidden();
+  await expect(page.locator('input[name="sim-range"][value="all"]')).toBeChecked();
   expect(pageErrors(page)).toEqual([]);
 });
 
@@ -1323,6 +1571,42 @@ test.describe("on the first iPhone SE held upright", () => {
     expect(pageErrors(page)).toEqual([]);
   });
 });
+
+for (const phone of [PHONES[4], PHONES[5], PHONES[6]]) {
+  test.describe(`on ${phone.name}, ${phone.width} by ${phone.height}, with two lines past round 200`, () => {
+    test.use(phoneOptions(phone));
+
+    test("Summary's head holds its title, the range and its close button inside the sheet", async ({ page }) => {
+      test.slow();
+      await openPhone(page);
+      await settingsButton(page).tap();
+      await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+      await page.locator("[data-drawer-close]").tap();
+      await tapRunTo(page, 205);
+      await summaryHandle(page).tap();
+      await expect(summary(page)).toBeVisible();
+      const range = page.getByRole("radiogroup", { name: "Rounds the charts show" });
+      await expect(range).toBeVisible();
+      await expect(range.getByRole("radio", { name: "Whole run" })).toBeChecked();
+      await expect(range.getByRole("radio", { name: "Last 200 rounds" })).toHaveCount(1);
+      const fit = await page.evaluate(() => {
+        const sheet = document.querySelector(".sim-rail")!.getBoundingClientRect();
+        const head = document.querySelector<HTMLElement>(".sim-rail-head")!;
+        const out = [...head.children].map((e) => e.getBoundingClientRect()).filter((b) => b.left < sheet.left - 0.5 || b.right > sheet.right + 0.5 || b.right > innerWidth + 0.5).length;
+        return { out, height: head.offsetHeight };
+      });
+      expect(fit.out, "parts of the head outside the sheet").toBe(0);
+      expect(fit.height).toBeLessThanOrEqual(54);
+      await expectReachable(page, "[data-summary-close]");
+      await expectReachable(page, '[data-range] input[value="recent"]');
+      await expectPhoneFits(page);
+      // A tap on the range moves the charts to the recent rounds.
+      await page.locator("[data-range] label").nth(1).tap();
+      await expect(range.getByRole("radio", { name: "Last 200 rounds" })).toBeChecked();
+      expect(pageErrors(page)).toEqual([]);
+    });
+  });
+}
 
 test.describe("on the first iPhone SE held sideways", () => {
   const OLD = PHONES[4];

@@ -19,7 +19,7 @@ import { Stage, webglAvailable, type StageView } from "../board/three/stage";
 import { PPM } from "../core/plant";
 import { planned } from "../methods/mrp";
 import type { ParamSpec } from "../core/types";
-import { liveChart, markerIcon, type LiveHandle, type LiveSeries } from "./charts";
+import { liveChart, liveKey, markerIcon, type LiveHandle, type LiveSeries } from "./charts";
 import { h, svg } from "./dom";
 import type { Screen } from "./screen";
 import { setupOf, viewOf } from "./simBoard";
@@ -1012,6 +1012,8 @@ export function simulateScreen(): Screen {
     root.dataset.summary = shown ? "open" : "closed";
     // On a phone the sheet opens at its first reading, not wherever it was last left.
     if (opening && phone.matches) railBody.scrollTop = 0;
+    // On a big screen the charts take their share of the rail as it opens, not a frame later, so it never shows scrolling.
+    if (opening && !phone.matches) fitCharts();
     root.dataset.side = shown || drawerOpen ? "open" : "closed";
     rail.inert = !shown;
     summaryBtn.setAttribute("aria-expanded", String(shown));
@@ -1028,10 +1030,43 @@ export function simulateScreen(): Screen {
   // Summary: the live numbers, in a panel that slides over the right column like Settings and collapses to its handle.
   const railTitle = h("h2", { class: "sim-drawer-title", id: "sim-rail-h", tabindex: "-1" }, "Summary");
   const railBody = h("div", { class: "sim-rail-body" });
+  /**
+   * The charts plot the whole run, or only the recent rounds, so a long run's last rounds are not
+   * squeezed into a blur. The choice shows once a run is longer than the recent rounds, since before
+   * that the two look the same, and a new run starts on the whole run again.
+   */
+  let recent = false;
+  // Each choice is named by its own words, so a screen reader says it once. The words a narrow head leaves off, such as
+  // "rounds", stay for screen readers, so the name is whole at every width.
+  const RANGES = [
+    { id: "all", shown: "Whole", narrow: " run", hidden: "" },
+    { id: "recent", shown: `Last ${SIM.recentRounds}`, narrow: "", hidden: " rounds" },
+  ] as const;
+  const rangeInputs = RANGES.map((r) => {
+    const input = h("input", { type: "radio", name: "sim-range", value: r.id, checked: r.id === "all" });
+    input.addEventListener("change", () => {
+      if (!input.checked) return;
+      recent = r.id === "recent";
+      updateNumbers();
+    });
+    return input;
+  });
+  const rangeSeg = h(
+    "div",
+    { class: "seg sim-range", role: "radiogroup", "aria-label": "Rounds the charts show", "data-range": "", hidden: true },
+    // The words sit in one span, so the label's flex gap never opens between "Whole" and "run".
+    RANGES.map((r, i) =>
+      h("label", {}, rangeInputs[i]!, h("span", {}, r.shown, r.narrow ? h("span", { class: "sim-range-more" }, r.narrow) : null, r.hidden ? h("span", { class: "visually-hidden" }, r.hidden) : null)),
+    ),
+  );
+  function wholeRun(): void {
+    recent = false;
+    rangeInputs.forEach((input, i) => (input.checked = RANGES[i]!.id === "all"));
+  }
   const rail = h(
     "section",
     { class: "plate-hud sim-rail", id: "sim-rail", "aria-labelledby": "sim-rail-h" },
-    h("div", { class: "sim-rail-head" }, railTitle, h("button", { class: "machine-panel-close", type: "button", "aria-label": "Collapse summary", "data-summary-close": "", onclick: () => setSummary(false, true) }, "×")),
+    h("div", { class: "sim-rail-head" }, railTitle, rangeSeg, h("button", { class: "machine-panel-close", type: "button", "aria-label": "Collapse summary", "data-summary-close": "", onclick: () => setSummary(false, true) }, "×")),
     railBody,
   );
   // On a phone a chart's table opens below the sheet's fold, so the sheet scrolls it into view.
@@ -1059,9 +1094,18 @@ export function simulateScreen(): Screen {
     return lines.map((line, i) => {
       const style = methodStyle(line.choice.method);
       // Two lines that would draw alike, such as push against push or 1 card against 2 card kanban, which share a
-      // colour and a mark: the second line goes dotted with a hollow mark, so the two can be told apart.
+      // colour and a mark: the second line goes dotted with a hollow mark, so the two can be told apart. Its time from
+      // order, a hairline, takes long thin dashes for the same reason, which its weight keeps clear of the dotted line.
       const same = i > 0 && methodStyle(lines[0]!.choice.method).hue === style.hue;
-      return { name: choiceSummary(line.choice), short: lines.length > 1 ? `${LINE_NAMES[i]}, ${methodName(line.choice.method)}` : methodName(line.choice.method), hue: style.hue, dash: same ? [3, 4] : style.dash, marker: style.marker, hollow: same };
+      return {
+        name: choiceSummary(line.choice),
+        short: lines.length > 1 ? `${LINE_NAMES[i]}, ${methodName(line.choice.method)}` : methodName(line.choice.method),
+        hue: style.hue,
+        dash: same ? [3, 4] : style.dash,
+        marker: style.marker,
+        hollow: same,
+        secondDash: same ? [7, 3] : undefined,
+      };
     });
   }
 
@@ -1075,11 +1119,11 @@ export function simulateScreen(): Screen {
   function buildNumbers(): void {
     for (const t of tiles) t.chart.destroy();
     // read is a value as the hover readout says it. The readout covers the tile's heading, so each value carries its unit,
-    // and the last chart says which of its tile's two times the line is.
-    const specs: { key: string; title: string; unit: string; format: (y: number) => string; read: (y: number) => string; note?: string }[] = [
+    // and the last chart, a pair, reads both of its tile's times.
+    const specs: { key: string; title: string; unit: string; format: (y: number) => string; read: (y: number) => string; pair?: boolean }[] = [
       { key: "shipped", title: "Jobs shipped each round", unit: `average, last ${SIM.window} rounds`, format: (y) => y.toFixed(2), read: (y) => `${y.toFixed(2)} a round` },
       { key: "floor", title: "Jobs on the floor", unit: "right now", format: (y) => String(Math.round(y)), read: (y) => plural(Math.round(y), "job", "jobs") },
-      { key: "cycle", title: "How long a job takes, start to finish", unit: `average, last ${SIM.window} rounds`, format: (y) => y.toFixed(1), read: (y) => `${y.toFixed(1)} rounds`, note: "on the floor" },
+      { key: "cycle", title: "How long a job takes", unit: `average, last ${SIM.window} rounds`, format: (y) => y.toFixed(1), read: (y) => `${y.toFixed(1)} rounds`, pair: true },
     ];
     const series = seriesFor();
     const two = lines.length > 1;
@@ -1094,9 +1138,11 @@ export function simulateScreen(): Screen {
             ? h(
                 "div",
                 { class: "sim-pair" },
-                // Each caption stands over its number. In compare the tile's own line says what the gap is, so the caption stays short.
-                h("div", { class: "sim-pair-item" }, h("span", { class: "sim-caption" }, "On the floor"), h("b", { class: "sim-big" }, "0")),
-                h("div", { class: "sim-pair-item" }, h("span", { class: "sim-caption" }, two ? "From order" : "From order, with the wait outside"), h("b", { class: "sim-big sim-big-order" }, "0")),
+                // Each caption stands over its number, short enough to sit on one row level with the other, since the note
+                // under the figures says what the gap is. Each leads with its line as the chart draws it, the line's own look
+                // for the floor and a hairline over a shade for from order, so the captions are the chart's key.
+                h("div", { class: "sim-pair-item" }, h("span", { class: "sim-caption" }, liveKey(series[i]!), h("span", {}, "On the floor")), h("b", { class: "sim-big" }, "0")),
+                h("div", { class: "sim-pair-item" }, h("span", { class: "sim-caption" }, liveKey(series[i]!, true), h("span", {}, "From order")), h("b", { class: "sim-big sim-big-order" }, "0")),
               )
             : h("b", { class: "sim-big" }, "0"),
         ),
@@ -1106,10 +1152,19 @@ export function simulateScreen(): Screen {
         id: `sim-chart-${spec.key}`,
         title: spec.title,
         unit: spec.unit,
-        description: `${spec.title} by round, ${spec.unit}, for ${series.map((s) => s.name).join(" and ")}.`,
+        description:
+          `${spec.title} by round, ${spec.unit}, for ${series.map((s) => s.name).join(" and ")}.` +
+          (spec.pair
+            ? " The line with marks is the time on the floor. The thin line over it is the time from order, and the shade between them is the wait outside. A thin line that runs past the top shows a row of small marks over the chart."
+            : ""),
         yFormat: spec.format,
         readFormat: spec.read,
-        readNote: spec.note,
+        pair: spec.pair
+          ? [
+              { note: "on the floor", head: "On the floor" },
+              { note: "from order", head: "From order" },
+            ]
+          : undefined,
         // One label style on every chart: the baseline and one round number near the top, with no trailing zeros.
         yTick: (y: number) => String(Number(y.toPrecision(2))),
         yEnds: true,
@@ -1123,11 +1178,103 @@ export function simulateScreen(): Screen {
     // On a phone the sheet starts again at its first reading when the view changes under it.
     if (phone.matches) railBody.scrollTop = 0;
     builtHeight = chartHeight();
+    lastLayout = "";
+    tileSizes.disconnect();
+    tileSizes.observe(railBody);
+    for (const t of tiles) tileSizes.observe(t.root);
+    fitCharts();
   }
 
-  /** The charts take the rail's spare height: taller on a window of 860 pixels or more, never so tall that the rail scrolls. */
+  /**
+   * Chart heights on a big screen, axes included. At 60 the plot is 32 pixels tall, about the least that
+   * two readings of two lines can be told apart in, so the notes give way below that. Under 44 there is
+   * hardly a plot left, so the rail scrolls instead, which only a window far shorter than a laptop's needs.
+   */
+  const CHART_READABLE = 60;
+  const CHART_FLOOR = 44;
+
+  /**
+   * A phone's charts: taller on a window of 860 pixels or more. Its sheet scrolls, so they keep this
+   * height, and two lines get 64 at least, which leaves a 36 pixel plot for the time chart's four lines.
+   */
   let builtHeight = 0;
-  const chartHeight = () => (lines.length > 1 ? (innerHeight >= 860 ? 72 : 48) : innerHeight >= 860 ? 96 : 72);
+  const chartHeight = () => (lines.length > 1 ? (innerHeight >= 860 ? 72 : 64) : innerHeight >= 860 ? 96 : 72);
+
+  /**
+   * On a big screen the charts share the rail's spare height, so the rail fills its column and never
+   * scrolls: each the same height, no taller than 96 pixels, and no shorter than a line stays readable
+   * at. On a short window, such as a 720 pixel projector, that floor would push the rail past the
+   * window, so the notes under the first two readings give way, whose counts the board shows too, then
+   * the tiles pack closer, and with two lines the time tile's chips go, since its captions wear the
+   * same marks. The note under the times always stays, since it says what the gap between them is. An
+   * open table is left out of the sums, so opening one never shrinks the charts.
+   */
+  function fitCharts(): void {
+    cancelAnimationFrame(fitFrame);
+    if (tiles.length === 0) return;
+    if (phone.matches) {
+      delete rail.dataset.tight;
+      for (const t of tiles) t.chart.setHeight(chartHeight());
+      coverHeads();
+      return;
+    }
+    // A collapsed rail has no height to share, so the charts keep their last share until it opens again.
+    const view = railBody.clientHeight;
+    if (view === 0) return;
+    const most = 96;
+    let share = 0;
+    for (const level of [0, 1, 2]) {
+      if (level === 0) delete rail.dataset.tight;
+      else rail.dataset.tight = String(level);
+      // Heights to the fraction of a pixel, rounded up, so a share that fits on paper never overflows by one.
+      const fixed = Math.ceil(tiles.reduce((sum, t) => sum + t.root.getBoundingClientRect().height - t.chart.root.getBoundingClientRect().height, 0));
+      share = Math.floor((view - fixed) / tiles.length);
+      if (share >= CHART_READABLE) break;
+    }
+    // With every note gone the charts take what is left, down to a floor under which the rail scrolls instead.
+    const each = Math.max(CHART_FLOOR, Math.min(most, share));
+    for (const t of tiles) t.chart.setHeight(each);
+    coverHeads();
+  }
+
+  /**
+   * Tells each chart where its readout may end: halfway across each clear space between the tile's rows
+   * of words, so the readout's edge never cuts through a caption, a figure or a chip. A caption and its
+   * figure count as one row. On a phone the readout stands just over the chart, where the finger is, and
+   * grows up from there, since the tile's heading may be scrolled out of the sheet.
+   */
+  function coverHeads(): void {
+    for (const t of tiles) {
+      const top = t.root.getBoundingClientRect().top;
+      const box = t.chart.root.querySelector(".chart-box");
+      if (!box || t.root.offsetHeight === 0) {
+        t.chart.setReadoutSpots(null);
+        continue;
+      }
+      const rows = [...t.root.querySelectorAll<HTMLElement>(".sim-tile-title, .sim-figure > .chip, .sim-figure > .sim-big, .sim-pair-item, .sim-sub")]
+        .filter((e) => e.getClientRects().length > 0)
+        .map((e) => e.getBoundingClientRect())
+        .map((r) => [r.top - top, r.bottom - top] as [number, number])
+        .sort((a, b) => a[0] - b[0]);
+      // Rows side by side, such as the two lines' figures, merge into one band.
+      const bands: [number, number][] = [];
+      for (const [a, b] of rows) {
+        const last = bands[bands.length - 1];
+        if (last && a < last[1] + 0.5) last[1] = Math.max(last[1], b);
+        else bands.push([a, b]);
+      }
+      const chartTop = box.getBoundingClientRect().top - top;
+      const gaps = [0, ...bands.map(([, b], i) => (b + (bands[i + 1]?.[0] ?? chartTop)) / 2)];
+      t.chart.setReadoutSpots({ gaps: gaps.map((g) => Math.round(g * 2) / 2), anchor: phone.matches ? "bottom" : "top" });
+    }
+  }
+
+  /** A tile changes height as its figures and note change, so the charts share the room again on the next frame, outside the observer's own pass. */
+  let fitFrame = 0;
+  const tileSizes = new ResizeObserver(() => {
+    cancelAnimationFrame(fitFrame);
+    fitFrame = requestAnimationFrame(fitCharts);
+  });
 
   /** On a phone a compare board's head grows as its sentence wraps, and the line below it moves down to stay clear. */
   const heads = new ResizeObserver(() => {
@@ -1245,6 +1392,9 @@ export function simulateScreen(): Screen {
     reframeFrame = requestAnimationFrame(step);
   }
 
+  /** The notes and empty figures last drawn, so the charts share the rail again only when a tile's height may change. */
+  let lastLayout = "";
+
   function updateNumbers(): void {
     const big = (tile: string, i: number) => tiles.find((t) => t.key === tile)!.figures[i]!.querySelector<HTMLElement>(".sim-big")!;
     lines.forEach((line, i) => {
@@ -1269,7 +1419,8 @@ export function simulateScreen(): Screen {
       sub("shipped", `${plural(one.state.shipped, "job", "jobs")} shipped in all.`);
       const cap = one.totalCards;
       sub("floor", one.waiting > 0 ? `${plural(one.waiting, "more order waits", "more orders wait")} outside the line.` : cap !== null ? `The cards keep it at ${cap} or fewer.` : "No orders are waiting outside.");
-      // The two times are averages over the last rounds, so they can still differ after the wait outside has cleared.
+      // The two times are averages over the last rounds, so they can still differ after the wait outside has cleared. Every
+      // note here says what the gap is, and fits one row at the rail's narrowest, so the charts never change height with it.
       const floorTime = one.startToFinish();
       const orderTime = one.orderToShip();
       const same = floorTime !== null && orderTime !== null && floorTime.toFixed(1) === orderTime.toFixed(1);
@@ -1281,19 +1432,32 @@ export function simulateScreen(): Screen {
             ? "The gap is the time orders wait outside the line."
             : same
               ? "No orders are waiting outside, so the two match."
-              : "The gap is from orders that waited earlier.",
+              : "The gap is from orders that waited outside earlier.",
       );
     } else {
       sub("shipped", lines.map((l, i) => `${LINE_NAMES[i]} shipped ${l.state.shipped}`).join(". ") + ".");
       sub("floor", `Orders waiting outside: ${lines.map((l, i) => `${LINE_NAMES[i]} ${l.waiting}`).join(", ")}.`);
       sub("cycle", "The gap is the time orders wait outside the line.");
     }
-    const xs = lines[0]!.history.map((r) => r.round);
+    // A note's new words or a first figure in place of "None yet" can change a tile's height, so the charts share the
+    // rail again in this same pass, before the frame is drawn, and the rail never shows scrolling for a frame.
+    const layout = tiles.map((t) => `${t.sub.textContent}|${t.root.querySelectorAll(".is-none").length}`).join("/");
+    if (layout !== lastLayout) {
+      lastLayout = layout;
+      fitCharts();
+    }
+    // The averages run over the whole history, so the first rounds of a recent view still average the rounds before them.
+    const played = lines[0]!.history.length;
+    const short = played <= SIM.recentRounds;
+    if (rangeSeg.hidden !== short) rangeSeg.hidden = short;
+    const from = recent ? Math.max(0, played - SIM.recentRounds) : 0;
+    const cut = <T>(list: T[]) => (from > 0 ? list.slice(from) : list);
+    const xs = cut(lines[0]!.history.map((r) => r.round));
     const runs = lines.map((l) => runningSeries(l.history));
     for (const t of tiles) {
-      if (t.key === "shipped") t.chart.set(xs, runs.map((r) => r.shipped));
-      if (t.key === "floor") t.chart.set(xs, runs.map((r) => r.floor));
-      if (t.key === "cycle") t.chart.set(xs, runs.map((r) => r.cycle));
+      if (t.key === "shipped") t.chart.set(xs, runs.map((r) => cut(r.shipped)));
+      if (t.key === "floor") t.chart.set(xs, runs.map((r) => cut(r.floor)));
+      if (t.key === "cycle") t.chart.set(xs, [...runs.map((r) => cut(r.cycle)), ...runs.map((r) => cut(r.order))]);
     }
   }
 
@@ -1466,6 +1630,7 @@ export function simulateScreen(): Screen {
     const count = applied.view === "compare" ? 2 : 1;
     lines = applied.lines.slice(0, count).map((choice) => new SimLine(clone(choice), applied.shared, seed));
     keepers = lines.map(() => new SentenceKeeper());
+    wholeRun();
     ensureBoards();
     buildNumbers();
     lastSentence = "";
@@ -1653,6 +1818,8 @@ export function simulateScreen(): Screen {
       phone.removeEventListener("change", onPhone);
       resized.disconnect();
       heads.disconnect();
+      tileSizes.disconnect();
+      cancelAnimationFrame(fitFrame);
       cancelAnimationFrame(reframeFrame);
       for (const t of tiles) t.chart.destroy();
       for (const b of boards) b.destroy();

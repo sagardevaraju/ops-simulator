@@ -459,6 +459,71 @@
   font-size: 1.0625rem;
 }
 
+/*
+  The head never widens the panel past its column. Its title, the range and a phone's 44 pixel close
+  need 284 pixels inside it, so a narrower head, on the smallest phones, says "Whole" for "Whole run",
+  the rest kept for screen readers. Two lines' sheet on the smallest phone held sideways is narrower
+  still, so there the title steps down a size and the range's choices sit closer.
+*/
+.sim-rail-head {
+  container: sim-rail-head / inline-size;
+}
+
+@container sim-rail-head (max-width: 283px) {
+  .sim-range-more {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+@container sim-rail-head (max-width: 262px) {
+  .sim-rail-head .sim-drawer-title {
+    font-size: 0.9375rem;
+  }
+
+  .sim-rail-head .sim-range label {
+    padding: 0 6px;
+  }
+}
+
+/* The charts' range sits beside the title in the dock's quiet plate look, no taller than the close button, so the head keeps its height. */
+.sim-range {
+  margin-left: auto;
+  gap: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--plate-sunk);
+}
+
+.sim-range[hidden] {
+  display: none;
+}
+
+.sim-range label {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--plate-muted);
+}
+
+.sim-range label:hover {
+  color: var(--plate-ink);
+}
+
+.sim-range label:has(input:checked) {
+  background: var(--plate-ink);
+  color: var(--plate);
+  box-shadow: none;
+}
+
 .sim-rail-body {
   display: flex;
   flex-direction: column;
@@ -591,6 +656,19 @@
   color: var(--plate-muted);
 }
 
+/* The time chart draws both captions, so each leads with its own line as the key. A caption that wraps keeps its words clear of the line. */
+.sim-pair .sim-caption {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.live-key {
+  flex: none;
+  margin-top: 1.5px;
+  overflow: visible;
+}
+
 .sim-sub {
   margin: 0;
   min-height: 1.35em;
@@ -598,6 +676,28 @@
   font-size: 0.8125rem;
   line-height: 1.35;
   color: var(--plate-muted);
+}
+
+/*
+  A short window has no room for every note and a chart a line reads on, so the screen gives some up for
+  the charts, as the rail's fit decides: first the notes under the first two readings, whose counts the
+  board shows too, then the tiles pack a little closer, and with two lines the time tile's chips go,
+  since its captions wear the same marks as the chips over them. The note under the times always stays,
+  since it says what the gap between them is.
+*/
+.sim-rail[data-tight] .sim-tile:not([data-number="cycle"]) .sim-sub,
+.sim.is-compare .sim-rail[data-tight="2"] [data-number="cycle"] .sim-figure > .chip {
+  display: none;
+}
+
+.sim-rail[data-tight="2"] .sim-tile {
+  gap: 4px;
+  padding-top: 6px;
+  padding-bottom: 5px;
+}
+
+.sim-rail[data-tight="2"] .sim-tile .chart-table summary {
+  top: 25px;
 }
 
 .sim-tile .live-chart {
@@ -608,7 +708,12 @@
   display: none;
 }
 
-/* The readout covers the tile's heading, and only while the pointer is on the chart, so it never moves the chart. */
+/*
+  The readout covers the tile's heading, and only while the pointer is on the chart, so it never moves
+  the chart. It is set a touch narrower, as the headings are, so one line's two times read on one row,
+  and two lines' three rows fit over the heading and the chips. The script stands it between rows of
+  words (see coverHeads), so its edge never cuts through one.
+*/
 .sim-tile .chart-readout {
   position: absolute;
   z-index: 1;
@@ -616,9 +721,10 @@
   left: 0;
   right: 0;
   min-height: 0;
-  padding: 12px 14px;
+  padding: 10px 14px;
   border-radius: 6px 6px 0 0;
   font-size: 0.8125rem;
+  font-stretch: 90%;
   line-height: 1.35;
   background: var(--plate);
   color: var(--plate-muted);
@@ -628,13 +734,36 @@
   display: none;
 }
 
+/* Show as table hides while the readout covers the heading, so its words never peek out under the readout's edge. */
+.sim-tile:has(.chart-readout:not(:empty)) .chart-table summary {
+  visibility: hidden;
+}
+
 .sim-tile .chart-readout strong {
   color: var(--plate-ink);
 }
 
 /* The sweep chart's box reserves 230 pixels. A live chart draws its own height. */
 .sim-tile .chart-box {
+  position: relative;
   min-height: 0;
+}
+
+/*
+  The word that says the x axis counts rounds, in the corner under the y axis where nothing is drawn,
+  set like the axis numbers beside it: Archivo at 12 pixels in the axis colour, on the same line as
+  them. The y axis is 48 pixels wide, and the word ends 6 short of the plot.
+*/
+.chart-x-label {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  bottom: 2px;
+  width: 42px;
+  font: 600 12px/12px var(--font-display);
+  text-align: right;
+  color: var(--muted);
+  pointer-events: none;
 }
 
 /* Show as table stays one small link beside the tile's unit until it is opened. The table then opens under the chart. */
@@ -653,6 +782,17 @@
 
 .sim-tile .chart-table table {
   font-size: 0.75rem;
+}
+
+/* Two lines with two times each make five columns, so the heads wrap and the cells sit closer, and the table fits the rail without scrolling sideways. */
+.sim-tile .chart-table table.is-grouped th,
+.sim-tile .chart-table table.is-grouped td {
+  padding-inline: 6px;
+}
+
+.sim-tile .chart-table table.is-grouped thead th {
+  white-space: normal;
+  vertical-align: bottom;
 }
 
 /* A chart's table twin scrolls inside the tile, so an open table never widens it. */
@@ -1416,6 +1556,12 @@
 
   .sim-rail-head {
     padding: 4px 4px 4px 16px;
+  }
+
+  /* The range takes a whole fingertip, as tall as the close button beside it. */
+  .sim-range label {
+    min-height: 40px;
+    padding: 0 10px;
   }
 
   .sim-drawer-lede {

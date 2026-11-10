@@ -316,6 +316,51 @@ describe("the running averages", () => {
     expect(run.cycle).toEqual([null, 4, 14 / 3]);
     expect(run.floor).toEqual([1, 0, 2]);
   });
+
+  it("average order to shipping over the same jobs, by hand, with a gap before anything ships", () => {
+    // Round 2 ships one job that waited 3 rounds outside: 4 on the floor, 7 from its order.
+    // Round 3 ships two that took 10 rounds on the floor between them and 16 from their orders.
+    // Round 4 ships nothing, so over the last 2 rounds only round 3's two jobs count.
+    const history = [
+      { round: 1, shipped: 0, released: 1, floor: 1, waiting: 2, cycleSum: 0, waitSum: 0, totalShipped: 0 },
+      { round: 2, shipped: 1, released: 0, floor: 0, waiting: 2, cycleSum: 4, waitSum: 7, totalShipped: 1 },
+      { round: 3, shipped: 2, released: 2, floor: 2, waiting: 1, cycleSum: 10, waitSum: 16, totalShipped: 3 },
+      { round: 4, shipped: 0, released: 0, floor: 2, waiting: 1, cycleSum: 0, waitSum: 0, totalShipped: 3 },
+      { round: 5, shipped: 0, released: 0, floor: 2, waiting: 1, cycleSum: 0, waitSum: 0, totalShipped: 3 },
+    ];
+    const run = runningSeries(history, 2);
+    expect(run.order).toEqual([null, 7, 23 / 3, 8, null]);
+    expect(run.cycle).toEqual([null, 4, 14 / 3, 5, null]);
+  });
+
+  it("end on the line's own figures, and never put the time from order under the time on the floor", () => {
+    // Few cards and busy orders, so orders queue outside and the two times part.
+    const line = new SimLine({ method: "conwip", params: { cards: 5 } }, { ordersPpm: 700_000, breakdownPpm: 20_000, breakdownRounds: 5 }, 3);
+    let parted = 0;
+    for (let i = 0; i < 400; i++) {
+      line.step();
+      const run = runningSeries(line.history);
+      const last = run.order.length - 1;
+      expect(run.order[last]).toBe(line.orderToShip());
+      expect(run.cycle[last]).toBe(line.startToFinish());
+      const order = run.order[last] ?? null;
+      const cycle = run.cycle[last] ?? null;
+      expect(order === null).toBe(cycle === null);
+      if (order !== null && cycle !== null) {
+        expect(order).toBeGreaterThanOrEqual(cycle);
+        if (order > cycle + 1) parted++;
+      }
+    }
+    expect(line.waiting, "orders queue outside this line").toBeGreaterThan(0);
+    expect(parted, "rounds where the two times differ by more than a round").toBeGreaterThan(100);
+  });
+
+  it("keep the two times equal when every order goes straight onto the floor", () => {
+    const line = new SimLine({ method: "push", params: { ...defaultChoice("push").params, onArrival: 1 } }, calm, 5);
+    for (let i = 0; i < 200; i++) line.step();
+    const run = runningSeries(line.history);
+    expect(run.order).toEqual(run.cycle);
+  });
 });
 
 describe("kanban and MRP lines", () => {
