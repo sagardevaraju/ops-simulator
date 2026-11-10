@@ -26,6 +26,8 @@ export const SIM = {
   window: 50,
   /** Rounds behind each trend the sentence reads. */
   trendWindow: 100,
+  /** Rounds the Summary charts show when set to the recent rounds rather than the whole run. */
+  recentRounds: 200,
   ordersMinPpm: 300_000,
   ordersMaxPpm: 1_000_000,
   ordersStepPpm: 50_000,
@@ -401,28 +403,40 @@ export function floorJobs(state: State): number {
   return state.nextJobId - 1 - state.shipped;
 }
 
-/** Running averages for a chart: the value at each round over the rounds before it, null where nothing applies. */
-export function runningSeries(history: readonly RoundRecord[], window: number = SIM.window): { shipped: (number | null)[]; floor: number[]; cycle: (number | null)[] } {
+/**
+ * Running averages for a chart: the value at each round over the rounds before it, null where nothing
+ * applies. cycle is start to finish and order is order to shipping, each over the jobs shipped in the
+ * window, so their last values are startToFinish and orderToShip.
+ */
+export function runningSeries(
+  history: readonly RoundRecord[],
+  window: number = SIM.window,
+): { shipped: (number | null)[]; floor: number[]; cycle: (number | null)[]; order: (number | null)[] } {
   const shipped: (number | null)[] = [];
   const cycle: (number | null)[] = [];
+  const order: (number | null)[] = [];
   const floor: number[] = [];
   let sumShipped = 0;
   let sumCycle = 0;
+  let sumWait = 0;
   for (let i = 0; i < history.length; i++) {
     const r = history[i]!;
     sumShipped += r.shipped;
     sumCycle += r.cycleSum;
+    sumWait += r.waitSum;
     const old = history[i - window];
     if (old) {
       sumShipped -= old.shipped;
       sumCycle -= old.cycleSum;
+      sumWait -= old.waitSum;
     }
     const n = Math.min(i + 1, window);
     shipped.push(sumShipped / n);
     cycle.push(sumShipped > 0 ? sumCycle / sumShipped : null);
+    order.push(sumShipped > 0 ? sumWait / sumShipped : null);
     floor.push(r.floor);
   }
-  return { shipped, floor, cycle };
+  return { shipped, floor, cycle, order };
 }
 
 // ---------- The plain sentence ----------
