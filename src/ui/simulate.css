@@ -1136,9 +1136,9 @@
   display: none;
 }
 
-/* The post's count stands to the post's right in the side view, over the low rack, clear of the board's head. */
+/* The post's count stands to the post's right in the side view, over the low rack, clear of the board's head, and further out beside a post wider than seven cards. */
 .sim.is-compare .sim-stage [data-count="free"] {
-  translate: calc(-50% + var(--u) * 5.4) calc(-100% + var(--u) * 2.6);
+  translate: calc(-50% + var(--u) * (5.4 + var(--post-over, 0))) calc(-100% + var(--u) * 2.6);
 }
 
 .sim.is-compare[data-side="open"] .sim-panel {
@@ -1271,6 +1271,11 @@
 
   .sim-stage .floor-num em {
     font-size: 11px;
+  }
+
+  /* On a phone the post's count reads large beside a small post, so with two lines it starts just right of the post's edge, at any card count, rather than centred on a spot beside it. */
+  .sim.is-compare .sim-stage [data-count="free"] {
+    translate: calc(var(--u) * (3 + var(--post-over, 0))) calc(-100% + var(--u) * 2.6);
   }
 
   .sim-stage [data-count^="out."] b {

@@ -6,7 +6,7 @@
  * station, and that marking lives in stage.ts.
  */
 import * as THREE from "three";
-import { block, box, canvas, cyl, hazardPlane, mat, mesh, metal, texture, type Palette } from "./kit";
+import { block, box, canvas, cyl, hazardPlane, keep, mat, mesh, metal, texture, type Palette } from "./kit";
 
 export const CRATE = 1.15;
 /** Rows of five, each row behind one step back and half a crate up, so no row hides more than its bottom fifth. */
@@ -232,7 +232,7 @@ function cardMaterial(p: Palette, look: CardLook): THREE.MeshStandardMaterial {
       }
     }),
   );
-  const material = new THREE.MeshStandardMaterial({ map: t, roughness: 0.45 });
+  const material = keep(new THREE.MeshStandardMaterial({ map: keep(t), roughness: 0.45 }));
   cardMaterials.set(key, material);
   return material;
 }
@@ -326,13 +326,20 @@ export function flowRack(p: Palette): THREE.Group {
   return g;
 }
 
-/** Where slot i of a rack holds its crate, front row first and right aligned toward the machine. */
-export function rackSlot(i: number): THREE.Vector3 | null {
+/**
+ * Where slot i of a rack holds its crate, front row first and right aligned toward the machine. A
+ * rack given two layers stacks crates past its slots on top of the first layer, back row first, so
+ * the stack hides as little as it can and every job in a long queue is still drawn.
+ */
+export function rackSlot(i: number, layers = 1): THREE.Vector3 | null {
   const { slots, tiers, slotStep, tierDepth, tierRise, deckHeight } = RACK;
-  if (i >= slots * tiers) return null;
-  const tier = Math.floor(i / slots);
+  const perLayer = slots * tiers;
+  if (i >= perLayer * layers) return null;
+  const layer = Math.floor(i / perLayer);
+  const row = Math.floor((i % perLayer) / slots);
+  const tier = layer === 0 ? row : tiers - 1 - row;
   const slot = i % slots;
-  return new THREE.Vector3(((slots - 1) / 2) * slotStep - slot * slotStep, deckHeight + tier * tierRise, (1 - tier) * tierDepth);
+  return new THREE.Vector3(((slots - 1) / 2) * slotStep - slot * slotStep, deckHeight + tier * tierRise + layer * CRATE, (1 - tier) * tierDepth);
 }
 
 export function pallet(p: Palette, w = 3.6, d = 3.2): THREE.Group {
@@ -407,15 +414,56 @@ export function truck(p: Palette): THREE.Group {
   return g;
 }
 
-/** The card post at the head of the line: an upright board with a card shaped slot for each card, in two rows. */
-export function cardCabinet(p: Palette, slots: number): { group: THREE.Group; slot(i: number): THREE.Vector3; header: THREE.Vector3; light(free: number): void } {
+/** A full size slot's step across and down the post. */
+const POST_STEP = { x: 1.1, y: 1.9 };
+/** The post's board is two full rows tall at any count, so its header and its count never move. */
+const POST_ROWS_TALL = 2;
+/** Columns of full size cards the post has room for between the slab's edge and the first shelf. */
+const POST_ROOM = 5;
+/** A slot's own shape, across against down, which a post of many cards keeps its cells close to. */
+const SLOT_ASPECT = 0.9 / 1.3;
+
+export type PostGrid = { perRow: number; rows: number; scale: number; stepX: number; stepY: number; width: number };
+
+/**
+ * How the post lays out its slots: rows of perRow cards at scale times full size, a step apart.
+ * Up to eight cards it is two rows of full size cards, as it always was. Past eight the board keeps
+ * one footprint, POST_ROOM full columns wide and two full rows tall, and the rows and columns fill
+ * it, so only the card size changes. The layout that keeps the cards largest wins, and of two
+ * that tie, the one whose cells are closest to a slot's own shape.
+ */
+export function postGrid(slots: number): PostGrid {
+  if (slots <= 8) {
+    const perRow = Math.max(1, Math.ceil(slots / 2));
+    return { perRow, rows: POST_ROWS_TALL, scale: 1, stepX: POST_STEP.x, stepY: POST_STEP.y, width: perRow * POST_STEP.x + 0.4 };
+  }
+  const roomX = POST_ROOM * POST_STEP.x;
+  const roomY = POST_ROWS_TALL * POST_STEP.y;
+  let best: PostGrid | null = null;
+  let bestShape = Infinity;
+  for (let tried = 2; tried <= 8; tried++) {
+    const perRow = Math.ceil(slots / tried);
+    const rows = Math.ceil(slots / perRow);
+    const stepX = roomX / perRow;
+    const stepY = roomY / rows;
+    const scale = Math.min(1, stepX / POST_STEP.x, stepY / POST_STEP.y);
+    const shape = Math.abs(Math.log(stepX / stepY / SLOT_ASPECT));
+    if (!best || scale > best.scale + 1e-9 || (Math.abs(scale - best.scale) <= 1e-9 && shape < bestShape)) {
+      best = { perRow, rows, scale, stepX, stepY, width: roomX + 0.4 };
+      bestShape = shape;
+    }
+  }
+  return best!;
+}
+
+/** The card post at the head of the line: an upright board with a card shaped slot for each card, in rows. */
+export function cardCabinet(p: Palette, slots: number): { group: THREE.Group; slot(i: number): THREE.Vector3; scale: number; width: number; header: THREE.Vector3; light(free: number): void; dispose(): void } {
   const g = new THREE.Group();
-  const perRow = Math.ceil(slots / 2);
-  const stepX = 1.1;
-  const stepY = 1.9;
-  const width = perRow * stepX + 0.4;
-  const height = stepY * 2 + 0.3;
+  const { perRow, rows, scale, stepX, stepY, width } = postGrid(slots);
+  const height = POST_STEP.y * POST_ROWS_TALL + 0.3;
   const y0 = 0.6;
+  // The rows stand in the middle of the board, so smaller cards keep an even margin above and below.
+  const top = y0 + height / 2 + ((rows - 1) * stepY) / 2;
   const blue = Number.parseInt(p.card.slice(1), 16);
   for (const x of [-width / 2 + 0.2, width / 2 - 0.2]) block(g, 0.16, y0 + height + 0.3, 0.16, p.char, x, (y0 + height + 0.3) / 2, -0.12, 0.02);
   block(g, width, height, 0.14, p.steelDark, 0, y0 + height / 2, 0, 0.05);
@@ -436,25 +484,42 @@ export function cardCabinet(p: Palette, slots: number): { group: THREE.Group; sl
   const at = (i: number) => {
     const row = Math.floor(i / perRow);
     const col = i % perRow;
-    const inRow = row === 0 ? perRow : slots - perRow;
-    return new THREE.Vector3(-((inRow - 1) * stepX) / 2 + col * stepX, y0 + height - 0.15 - stepY / 2 - row * stepY, 0.075);
+    // Every row is full but the last, and each row is centred.
+    const inRow = row < Math.ceil(slots / perRow) - 1 ? perRow : slots - row * perRow;
+    return new THREE.Vector3(-((inRow - 1) * stepX) / 2 + col * stepX, top - row * stepY, 0.075);
   };
-  const glows: THREE.MeshStandardMaterial[] = [];
+  // Two looks shared by every slot: a filled slot goes dark behind its card, an empty one keeps a
+  // faint glow, so "0 of 7" reads without a label.
+  const look = (glow: number) => new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: glow, roughness: 0.6, map: outline, emissiveMap: outline, transparent: true });
+  const filled = look(0);
+  const empty = look(p.name === "night" ? 0.55 : 0.25);
+  const shape = new THREE.PlaneGeometry(0.9, 1.3);
+  const marks: THREE.Mesh[] = [];
   for (let i = 0; i < slots; i++) {
-    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.3, roughness: 0.6, map: outline, emissiveMap: outline, transparent: true });
-    const slot = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.3), m);
+    const slot = new THREE.Mesh(shape, empty);
     slot.position.copy(at(i));
+    slot.scale.setScalar(scale);
     g.add(slot);
-    glows.push(m);
+    marks.push(slot);
   }
   return {
     group: g,
-    slot: (i) => at(i).add(new THREE.Vector3(0, -0.58, 0.04)),
+    slot: (i) => at(i).add(new THREE.Vector3(0, -0.58 * scale, 0.04)),
+    /** The size of a card standing in the post, against a card at full size. */
+    scale,
+    /** The board's width across, in world units. */
+    width,
     /** The face of the blue header, in the post's own space, where its sign goes. */
     header: new THREE.Vector3(0, y0 + height + 0.35, 0.12),
     light(free) {
-      // A filled slot goes dark behind its card, an empty one keeps a faint glow, so "0 of 7" reads without a label.
-      glows.forEach((m, i) => (m.emissiveIntensity = i < free ? 0 : p.name === "night" ? 0.55 : 0.25));
+      marks.forEach((m, i) => (m.material = i < free ? filled : empty));
+    },
+    /** Frees what this post made for itself. Its blocks share the kit's geometry and materials, which stay. */
+    dispose() {
+      outline.dispose();
+      filled.dispose();
+      empty.dispose();
+      shape.dispose();
     },
   };
 }

@@ -14,7 +14,7 @@ import { OutlinePass } from "three/addons/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { canvas, mat, texture, PALETTES, type Palette } from "./kit";
+import { canvas, keep, kept, mat, texture, PALETTES, type Palette } from "./kit";
 import { cardCabinet, cardTag, conveyor, crate, flowRack, outboundTable, packer, press, RACK, RACK_WIDTH, rackSlot, rawStock, robotArm, truck, type CardLook, type Machine } from "./models";
 
 /** Where everything stands on the floor, in world units. The line runs along x, its front faces +z. */
@@ -45,8 +45,17 @@ const FRAME_ZOOM = 1.5;
 const MOVE_MS = 560;
 const SHIFT_MS = 320;
 const FLIGHT_MS = 1700;
+/** Half the width of a post of seven cards, which the words beside a post are set out from. */
+const POST_HALF = 2.4;
 /** A kanban card's hop between a station's tray, or the post, and a crate. */
 const CARD_MS = 760;
+/**
+ * Where every card is drawn once, the share of a round a card's hop between a box and a job takes,
+ * and the share a CONWIP card's flight home along the lane takes. A hop and a flight home in a row
+ * still finish inside the round. Neither is ever longer than CARD_MS or FLIGHT_MS.
+ */
+const HOP_SHARE = 0.3;
+const LANE_SHARE = 0.55;
 /** Where a card's foot stands on a crate, from the crate's own origin. Matches the clip in crate(). */
 const CARD_ON_CRATE = new THREE.Vector3(0, 1.18, 0.375);
 
@@ -62,6 +71,8 @@ export type BoardView = {
   status: Record<number, "working" | "idle" | "down">;
   /** Stations a player has taken down, drawn darker than a breakdown so a hold reads as switched off. */
   held?: Record<number, boolean>;
+  /** Free cards in each box, as the engine counts them, so a card still in the air is never drawn twice. */
+  boxes?: Record<string, number>;
 };
 
 /**
@@ -106,6 +117,14 @@ export type StageOptions = {
   onShippedShown?(shipped: number, arrived: boolean): void;
   /** Called as a kanban card lands back in its owner's box, so the screen can count it free again. */
   onCardHome?(box: string): void;
+  /**
+   * Every card is drawn once, and travels where the rounds give it time. A CONWIP card hops from
+   * the post onto each new job, as a kanban card does. A job handed a card that is still flying
+   * home waits for it with an empty clip and takes it as it lands. When cards change in place, a
+   * shipped job's card is home the moment the job ships. The Watch screen asks for it. Play and
+   * the home page keep the card on a new crate, as before.
+   */
+  liveCards?: boolean;
   board?: BoardSetup;
   /**
    * The camera. "standard" is hand play's three quarter view. "side" looks at the line almost from
@@ -146,7 +165,7 @@ export function phoneDevice(): boolean {
 /** A soft round glow, drawn once, for a lamp that must read without bloom. */
 let glowMap: THREE.CanvasTexture | null = null;
 function glowTexture(): THREE.CanvasTexture {
-  glowMap ??= texture(
+  glowMap ??= keep(texture(
     canvas(64, 64, (g) => {
       const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
       grad.addColorStop(0, "rgba(255,255,255,1)");
@@ -155,8 +174,30 @@ function glowTexture(): THREE.CanvasTexture {
       g.fillStyle = grad;
       g.fillRect(0, 0, 64, 64);
     }),
-  );
+  ));
   return glowMap;
+}
+
+/**
+ * Frees the geometry, materials, textures and shadow maps under an object that it made for itself.
+ * What the kit shares between boards stays, and so does a sprite's shape, which every sprite shares.
+ */
+function freeTree(root: THREE.Object3D): void {
+  const textures = new Set<THREE.Texture>();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    // A light's shadow map is the renderer's to free only when asked.
+    if ((o as THREE.DirectionalLight).isDirectionalLight) (o as THREE.DirectionalLight).shadow.dispose();
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
+    if (m.geometry && !(o as THREE.Sprite).isSprite && !kept(m.geometry)) m.geometry.dispose();
+    const list = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
+    for (const material of list) {
+      if (kept(material)) continue;
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture && !kept(value)) textures.add(value);
+      material.dispose();
+    }
+  });
+  for (const t of textures) t.dispose();
 }
 
 /** Whether this browser can draw the 3D board at all. */
@@ -260,7 +301,24 @@ function floorTexture(p: Palette, size: { w: number; d: number; x0: number; z0: 
 }
 
 type Dimmable = { material: THREE.MeshStandardMaterial; base: THREE.Color };
-type Tween = { obj: THREE.Object3D; points: THREE.Vector3[]; t0: number; dur: number; hop: number; shrink?: boolean; gentle?: boolean; done?: () => void };
+type Tween = { obj: THREE.Object3D; points: THREE.Vector3[]; t0: number; dur: number; hop: number; shrink?: boolean; gentle?: boolean; size?: (e: number) => number; aim?: () => THREE.Vector3; done?: () => void };
+/** A crate on the board, as the stage keeps it. See Stage.crates. */
+type CrateEntry = {
+  obj: THREE.Group;
+  zone: string;
+  card: CardLook | null;
+  home: string | null;
+  shown: CardLook | null;
+  token: number;
+  flying: THREE.Object3D | null;
+  /** A move that waits until the job's card is on it. */
+  hold: { to: THREE.Vector3; dur: number; hop: number } | null;
+  /** The old card still in the clip, counted as on its way home, which leaves as the new one lands. */
+  leaving: { look: CardLook; home: string } | null;
+};
+
+/** A card's size along a flight, from one size to another over the part of the way between from and to. */
+const resize = (a: number, b: number, from: number, to: number) => (e: number) => a + (b - a) * Math.min(1, Math.max(0, (e - from) / (to - from)));
 
 const ease = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 
@@ -304,6 +362,8 @@ export class Stage {
   private resizeObserver: ResizeObserver;
   private margins = { top: 96, bottom: 120, left: 24, right: 24 };
   private cabinet: ReturnType<typeof cardCabinet> | null = null;
+  /** The room's reflections, made once for the stage. */
+  private environment: THREE.Texture | null = null;
   private looseCards = new THREE.Group();
   private targets = new Map<string, THREE.Object3D[]>();
   private pickables: THREE.Object3D[] = [];
@@ -314,10 +374,26 @@ export class Stage {
    * Each job's crate. card is the card the job holds now, home its owner's box, and shown the card
    * drawn in the crate's clip, which stays empty while a kanban card is still flying on. token
    * goes up at each change, so a card that lands after a newer change leaves the clip alone.
+   * flying is the card in the air on its way to the crate, if one is.
    */
-  private crates = new Map<number, { obj: THREE.Group; zone: string; card: CardLook | null; home: string | null; shown: CardLook | null; token: number }>();
+  private crates = new Map<number, CrateEntry>();
   /** Kanban cards in the air on their way home to a station's own box, by box. */
   private homing = new Map<string, number>();
+  /**
+   * Jobs waiting for their card, by the box it comes from, oldest first. The engine can hand a
+   * freed card to a new job before that card has flown home, so the job waits with an empty clip
+   * and takes the card as it lands. That way every card is drawn once: in a box, on a job or in the air.
+   */
+  private owed = new Map<string, number[]>();
+  /** Whether cards fly in the round last drawn, or change in place because rounds come too fast. */
+  private cardsFly = true;
+  /** How long a card's hop and a CONWIP card's flight home take in the round being drawn, where every card is drawn once. */
+  private hopMs = CARD_MS;
+  private laneMs = FLIGHT_MS;
+  /** One card per slot in the post, made with the post and shown or hidden as cards come and go. */
+  private postCards: THREE.Object3D[] = [];
+  /** Cards standing in the post when it was last drawn. */
+  private inPost = 0;
   private setup: BoardSetup;
   private tweens: Tween[] = [];
   private landing = 0;
@@ -461,11 +537,20 @@ export class Stage {
     this.fit();
   }
 
-  /** Rebuilds the floor for another mode: the card post, the card lane and the finished piles. */
+  /**
+   * Rebuilds the floor for another mode: the card post, the card lane and the finished piles. A new
+   * card count alone rebuilds only the post, so dragging a cards slider stays light.
+   */
   configure(setup: BoardSetup): void {
-    const same = JSON.stringify(setup) === JSON.stringify(this.setup);
+    const was = this.setup;
     this.setup = setup;
-    if (same) return;
+    if (JSON.stringify(setup) === JSON.stringify(was)) return;
+    if (setup.releaseLook === was.releaseLook && setup.cardLane === was.cardLane && setup.outboundPiles === was.outboundPiles) {
+      this.buildPost();
+      if (this.view) this.show(this.view, false);
+      this.needsRender = true;
+      return;
+    }
     this.rebuild();
   }
 
@@ -478,14 +563,57 @@ export class Stage {
   }
 
   private rebuild(): void {
+    freeTree(this.world);
     this.world.clear();
     this.downGlow = {};
     this.crates.clear();
     this.tweens = [];
     this.landing = 0;
     this.homing.clear();
+    this.owed.clear();
     this.build();
     if (this.view) this.show(this.view, false);
+  }
+
+  /**
+   * The card post and a card for each of its slots, made once and shown or hidden as cards come and
+   * go. It is built apart from the rest of the floor, so a new card count replaces only the post and
+   * frees the old one.
+   */
+  private buildPost(): void {
+    if (this.cabinet) {
+      const old = this.cabinet.group;
+      this.world.remove(old);
+      this.pickables = this.pickables.filter((o) => o !== old);
+      this.targets.set("release.1", (this.targets.get("release.1") ?? []).filter((o) => o !== old));
+      this.cabinet.dispose();
+      this.cabinet = null;
+    }
+    this.postCards = [];
+    this.looseCards = new THREE.Group();
+    if (this.setup.releaseSlots > 0) {
+      const cabinet = cardCabinet(this.palette, this.setup.releaseSlots);
+      cabinet.group.position.copy(LAYOUT.cabinet);
+      cabinet.group.rotation.x = -0.12;
+      this.world.add(cabinet.group);
+      this.tag(cabinet.group, { kind: "release", station: 1 });
+      cabinet.group.add(this.looseCards);
+      for (let i = 0; i < this.setup.releaseSlots; i++) {
+        const c = cardTag(this.palette, this.setup.releaseLook);
+        c.position.copy(cabinet.slot(i));
+        c.scale.setScalar(cabinet.scale);
+        c.visible = false;
+        // A card flat against the board casts no shadow worth drawing, so thirty cost no more than seven.
+        c.traverse((o) => (o.castShadow = false));
+        this.looseCards.add(c);
+        this.postCards.push(c);
+      }
+      this.cabinet = cabinet;
+    }
+    this.inPost = 0;
+    this.root.dataset.postSlots = String(this.setup.releaseSlots);
+    // How far a post of many cards reaches past a post of seven on each side, so a count beside it can stand clear.
+    this.root.style.setProperty("--post-over", String(this.cabinet ? Math.max(0, this.cabinet.width / 2 - POST_HALF) : 0));
   }
 
   /** An invisible box over a target, so a click between slats or over a crate still lands. */
@@ -509,8 +637,15 @@ export class Stage {
     const p = this.palette;
     this.targets.clear();
     this.pickables = [];
-    const pm = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    // The room's reflections are the same for every floor and palette, so they are made once.
+    if (!this.environment) {
+      const pm = new THREE.PMREMGenerator(this.renderer);
+      const room = new RoomEnvironment();
+      this.environment = pm.fromScene(room, 0.04).texture;
+      room.dispose();
+      pm.dispose();
+    }
+    this.scene.environment = this.environment;
     this.scene.environmentIntensity = p.env;
     this.renderer.toneMappingExposure = p.exposure;
     if (this.bloom) this.bloom.enabled = p.name === "night";
@@ -609,13 +744,6 @@ export class Stage {
     }
     this.hitBox({ kind: "ship", station: 3 }, [9.6, 4.4, 3.6], new THREE.Vector3((LAYOUT.conveyor.x + LAYOUT.truck.x + 2) / 2, 2.2, LAYOUT.truck.z));
 
-    if (this.setup.releaseSlots > 0) {
-      this.cabinet = cardCabinet(p, this.setup.releaseSlots);
-      this.cabinet.group.position.copy(LAYOUT.cabinet);
-      this.cabinet.group.rotation.x = -0.12;
-      this.world.add(this.cabinet.group);
-      this.tag(this.cabinet.group, { kind: "release", station: 1 });
-    } else this.cabinet = null;
     this.tag(raw, { kind: "release", station: 1 });
     if (this.setup.outboundPiles) {
       for (const k of [1, 2]) {
@@ -630,9 +758,10 @@ export class Stage {
 
     this.jobLayer = new THREE.Group();
     this.flights = new THREE.Group();
-    this.looseCards = new THREE.Group();
     this.world.add(this.jobLayer, this.flights);
-    if (this.cabinet) this.cabinet.group.add(this.looseCards);
+    // The whole floor was just cleared, the old post with it.
+    this.cabinet = null;
+    this.buildPost();
 
     const ringGeo = new THREE.RingGeometry(3.5, 3.68, 96);
     ringGeo.rotateX(-Math.PI / 2);
@@ -654,7 +783,8 @@ export class Stage {
     const [kind, kText] = zone.split(".");
     const k = Number(kText);
     if (kind === "inbound") {
-      const s = rackSlot(i);
+      // Where every card is drawn once, a rack of carded jobs stacks a second layer rather than leave any out.
+      const s = rackSlot(i, this.opts.liveCards && this.setup.releaseSlots > 0 ? 2 : 1);
       return s ? s.add(LAYOUT.rack[k]!) : null;
     }
     if (kind === "machine") return this.machines[k]!.bed.clone().add(LAYOUT.machine[k]!).add(new THREE.Vector3(0, i * 1.2, 0));
@@ -673,12 +803,19 @@ export class Stage {
    * Draws a board. With animate false the board jumps, as after a rewind or a restart. With
    * cardsFly false the jobs still move but a kanban card changes in place, for rounds that come
    * faster than a card can fly: a card still in the air when its job moved on would never reach it.
+   * roundMs is the time until the next round, which a screen drawing every card once (liveCards)
+   * fits its card moves inside. Play and the home page draw as they always have.
    */
-  show(view: BoardView, animate = true, cardsFly = true): void {
+  show(view: BoardView, animate = true, cardsFly = true, roundMs?: number): void {
+    if (this.opts.liveCards) {
+      this.showLive(view, animate, cardsFly, roundMs);
+      return;
+    }
     const before = this.view;
     this.view = view;
     const p = this.palette;
     const move = animate && !this.instant && before !== null;
+    this.cardsFly = move && cardsFly;
     if (!move) {
       // A jump, such as a rewind: cards still riding home land at once.
       this.tweens = this.tweens.filter((t) => !this.flights.children.includes(t.obj));
@@ -701,7 +838,7 @@ export class Stage {
           const flyOn = fly && job.card !== null;
           const obj = crate(p, flyOn ? null : job.card);
           this.jobLayer.add(obj);
-          entry = { obj, zone, card: job.card, home, shown: flyOn ? null : job.card, token: 0 };
+          entry = { obj, zone, card: job.card, home, shown: flyOn ? null : job.card, token: 0, flying: null, hold: null, leaving: null };
           this.crates.set(job.id, entry);
           if (move && job.id > this.lastMaxId) {
             // A new job comes off the raw stock.
@@ -730,16 +867,7 @@ export class Stage {
           this.clipCard(entry, entry.card);
         }
         entry.home = home;
-        if (entry.obj.position.distanceTo(at) > 0.001) {
-          if (move) {
-            const changed = entry.zone !== zone;
-            this.tween(entry.obj, [entry.obj.position.clone(), at], changed ? MOVE_MS : SHIFT_MS, changed ? 1.6 : 0);
-          } else {
-            this.tweens = this.tweens.filter((t) => t.obj !== entry.obj);
-            entry.obj.position.copy(at);
-          }
-        }
-        entry.zone = zone;
+        this.moveCrate(entry, zone, at, move);
       });
     }
     for (const [id, entry] of [...this.crates]) {
@@ -753,24 +881,167 @@ export class Stage {
       }
       // A shipped job rides into the truck, and its card flies home: along the card lane to the post
       // under CONWIP, or back to its owner's box under kanban.
-      const rear = new THREE.Vector3(LAYOUT.truck.x - 1.6, 1.0, LAYOUT.truck.z);
       const hadCard = !!entry.card && this.setup.cardLane;
       if (hadCard) this.landing++;
       const kanbanCard = fly && entry.card !== null && entry.shown === entry.card ? { look: entry.card, home: entry.home } : null;
       // Counted as on its way home from the moment it leaves, as the engine already counts it free.
       if (kanbanCard) this.countHoming(kanbanCard.home, 1);
-      this.tween(entry.obj, [entry.obj.position.clone(), rear], MOVE_MS, 1.2, {
-        shrink: true,
-        done: () => {
-          this.jobLayer.remove(entry.obj);
-          this.shownShipped++;
-          this.opts.onShippedShown?.(this.shownShipped, true);
-          if (this.truckGroup) this.shakes.push({ obj: this.truckGroup, t0: performance.now(), base: this.truckGroup.position.y });
-          if (hadCard) this.flyCardHome(new THREE.Vector3(LAYOUT.truck.x - 2.4, 1.3, LAYOUT.truck.z + 0.6));
-          if (kanbanCard) this.flyCardOff(new THREE.Vector3(LAYOUT.truck.x - 2.4, 1.3, LAYOUT.truck.z + 0.6), kanbanCard.look, kanbanCard.home, true);
-        },
+      this.shipCrate(entry, () => {
+        if (hadCard) this.flyCardHome(new THREE.Vector3(LAYOUT.truck.x - 2.4, 1.3, LAYOUT.truck.z + 0.6));
+        if (kanbanCard) this.flyCardOff(new THREE.Vector3(LAYOUT.truck.x - 2.4, 1.3, LAYOUT.truck.z + 0.6), kanbanCard.look, kanbanCard.home, true);
       });
     }
+    this.drawRest(view, move);
+  }
+
+  /**
+   * Draws a board where every card is drawn once and a round's card moves finish inside the round,
+   * the card first and then its job. A shipped job's card lifts off as the crate leaves the line. A
+   * new job waits on the raw stock pallet with an empty clip until its card is on it, then rolls in.
+   * A job that takes a new card holds where it is, with its old card, until the new one lands on it,
+   * then the old one flies home and the job moves on. Any card still moving when the next round
+   * comes lands at once, so waits never stack up.
+   */
+  private showLive(view: BoardView, animate: boolean, cardsFly: boolean, roundMs: number | undefined): void {
+    const before = this.view;
+    this.view = view;
+    const p = this.palette;
+    const move = animate && !this.instant && before !== null;
+    this.cardsFly = move && cardsFly;
+    // The round's card moves take a share of the round, never longer than they ever took.
+    const round = roundMs ?? Infinity;
+    this.hopMs = Math.min(CARD_MS, HOP_SHARE * round);
+    this.laneMs = Math.min(FLIGHT_MS, LANE_SHARE * round);
+    this.endCardMoves(move);
+    const seen = new Set<number>();
+    let onPallet = 0;
+    for (const [zone, jobs] of Object.entries(view.zones)) {
+      jobs.forEach((job, i) => {
+        const at = this.place(zone, i);
+        if (!at) return;
+        seen.add(job.id);
+        const home = job.home ?? null;
+        let entry = this.crates.get(job.id);
+        if (!entry) {
+          // Only a job new to the line comes off the raw stock. One the board drew nowhere before,
+          // such as a job from past a full rack's last slot, simply appears with its card.
+          const fresh = move && job.id > this.lastMaxId;
+          const waits = fresh && this.cardsFly && job.card !== null && home !== null;
+          const obj = crate(p, waits ? null : job.card);
+          this.jobLayer.add(obj);
+          entry = { obj, zone, card: job.card, home, shown: waits ? null : job.card, token: 0, flying: null, hold: null, leaving: null };
+          this.crates.set(job.id, entry);
+          if (waits) {
+            obj.position.copy(this.palletSpot(onPallet++));
+            entry.hold = { to: at, dur: MOVE_MS + 120, hop: 2.2 };
+            this.waitForCard(job.id, home);
+          } else if (fresh) {
+            const from = this.palletSpot(0);
+            obj.position.copy(from);
+            this.tween(obj, [from, at], MOVE_MS + 120, 2.2);
+          } else obj.position.copy(at);
+          return;
+        }
+        if (entry.card !== job.card) {
+          entry.token++;
+          if (!this.cardsFly) {
+            // Cards change in place.
+            this.clipCard(entry, job.card);
+            entry.card = job.card;
+            entry.home = home;
+          } else {
+            // The old card stays in the clip, counted as on its way home, until the new one is on.
+            if (entry.card && entry.home) {
+              this.countHoming(entry.home, 1);
+              if (job.card) entry.leaving = { look: entry.card, home: entry.home };
+              else this.hopHome(this.cardSpot(entry.obj), entry.card, entry.home);
+            }
+            if (!job.card) this.clipCard(entry, null);
+            entry.card = job.card;
+            entry.home = home;
+            if (job.card && home) {
+              // The job holds where it is until its new card is on it.
+              const changed = entry.zone !== zone;
+              entry.hold = { to: at, dur: changed ? MOVE_MS : SHIFT_MS, hop: changed ? 1.6 : 0 };
+              entry.zone = zone;
+              this.waitForCard(job.id, home);
+              return;
+            }
+          }
+        } else if (!move && entry.shown !== entry.card) {
+          entry.token++;
+          this.clipCard(entry, entry.card);
+        }
+        entry.home = home;
+        this.moveCrate(entry, zone, at, move);
+      });
+    }
+    // Cards that come off shipped jobs leave as their crates leave the line.
+    const lane: THREE.Vector3[] = [];
+    const off: { from: THREE.Vector3; look: CardLook; home: string }[] = [];
+    for (const [id, entry] of [...this.crates]) {
+      if (seen.has(id)) continue;
+      this.crates.delete(id);
+      const shipped = move && before !== null && view.shipped > before.shipped;
+      if (!shipped) {
+        this.tweens = this.tweens.filter((t) => t.obj !== entry.obj);
+        this.jobLayer.remove(entry.obj);
+        continue;
+      }
+      if (entry.card && entry.shown === entry.card) {
+        const from = this.cardSpot(entry.obj);
+        this.clipCard(entry, null);
+        // Where cards change in place the card is home at once, and the engine already counts it there.
+        if (this.cardsFly && this.setup.cardLane) {
+          this.landing++;
+          lane.push(from);
+        } else if (this.cardsFly && entry.home) {
+          this.countHoming(entry.home, 1);
+          off.push({ from, look: entry.card, home: entry.home });
+        }
+      }
+      this.shipCrate(entry);
+    }
+    // Waiting jobs take a card as soon as one stands in its box, from the slot it stands in. Cards
+    // coming home set off after, so each aims at the slot it will fill.
+    this.settleBoxes();
+    for (const from of lane) this.laneHome(from);
+    for (const card of off) this.hopHome(card.from, card.look, card.home);
+    this.drawRest(view, move);
+  }
+
+  /** A crate goes to its spot: a short slide within its zone, a hop to another zone, or a jump. */
+  private moveCrate(entry: CrateEntry, zone: string, at: THREE.Vector3, move: boolean): void {
+    if (entry.obj.position.distanceTo(at) > 0.001) {
+      if (move) {
+        const changed = entry.zone !== zone;
+        this.tween(entry.obj, [entry.obj.position.clone(), at], changed ? MOVE_MS : SHIFT_MS, changed ? 1.6 : 0);
+      } else {
+        this.tweens = this.tweens.filter((t) => t.obj !== entry.obj);
+        entry.obj.position.copy(at);
+      }
+    }
+    entry.zone = zone;
+  }
+
+  /** A shipped job rides into the truck, which dips as it lands. then runs once it is in. */
+  private shipCrate(entry: CrateEntry, then?: () => void): void {
+    const rear = new THREE.Vector3(LAYOUT.truck.x - 1.6, 1.0, LAYOUT.truck.z);
+    this.tween(entry.obj, [entry.obj.position.clone(), rear], MOVE_MS, 1.2, {
+      shrink: true,
+      done: () => {
+        this.jobLayer.remove(entry.obj);
+        this.shownShipped++;
+        this.opts.onShippedShown?.(this.shownShipped, true);
+        if (this.truckGroup) this.shakes.push({ obj: this.truckGroup, t0: performance.now(), base: this.truckGroup.position.y });
+        then?.();
+      },
+    });
+  }
+
+  /** The rest of a board's drawing once its jobs and cards are placed: the counts, the post and the machines. */
+  private drawRest(view: BoardView, move: boolean): void {
+    const p = this.palette;
     if (!move) {
       this.shownShipped = view.shipped;
       this.opts.onShippedShown?.(view.shipped, false);
@@ -810,25 +1081,175 @@ export class Stage {
     this.markMotion();
   }
 
-  /** Says on the board's element whether anything is moving, and how many cards are in the air, for tests and for screens that wait. */
+  /**
+   * The round before is over. On a jump every card is where the engine says at once: cards in the
+   * air are gone, waiting jobs hold their cards and stand where they belong, and jobs still riding
+   * into the truck arrive. Otherwise every card still moving lands now, in turn, and so does any card
+   * a waiting job takes as one lands, so the round starts with every card in its place.
+   */
+  private endCardMoves(move: boolean): void {
+    if (!move) {
+      const live = new Set([...this.crates.values()].map((e) => e.obj));
+      const riding = this.jobLayer.children.filter((o) => !live.has(o as THREE.Group));
+      this.tweens = this.tweens.filter((t) => !this.flights.children.includes(t.obj) && !riding.includes(t.obj));
+      for (const o of riding) this.jobLayer.remove(o);
+      this.flights.clear();
+      this.landing = 0;
+      this.homing.clear();
+      this.owed.clear();
+      for (const entry of this.crates.values()) {
+        entry.flying = null;
+        entry.leaving = null;
+        if (entry.hold) entry.obj.position.copy(entry.hold.to);
+        entry.hold = null;
+      }
+      return;
+    }
+    for (let guard = 0; guard < 10_000; guard++) {
+      const tw = this.tweens.find((t) => this.flights.children.includes(t.obj));
+      if (!tw) break;
+      this.tweens = this.tweens.filter((t) => t !== tw);
+      tw.obj.position.copy(tw.points[tw.points.length - 1]!);
+      tw.done?.();
+    }
+  }
+
+  /** True for a crate standing on the raw stock pallet, where a new job may wait for its card. */
+  private onPallet(obj: THREE.Object3D): boolean {
+    return Math.abs(obj.position.x - LAYOUT.raw.x) <= 2.2 && Math.abs(obj.position.z - LAYOUT.raw.z) <= 1.6;
+  }
+
+  /** Where a new job waits on the raw stock pallet for its card, side by side when several do. */
+  private palletSpot(i: number): THREE.Vector3 {
+    return LAYOUT.raw.clone().add(new THREE.Vector3(1.2 - (i % 3) * 1.4, 1.7, 0.4));
+  }
+
+  /** A job waits for a card from a box, after any job waiting there before it. */
+  private waitForCard(id: number, box: string): void {
+    const list = this.owed.get(box) ?? [];
+    list.push(id);
+    list.sort((a, b) => a - b);
+    this.owed.set(box, list);
+  }
+
+  /** A card hops from its box onto a job that holds still for it. */
+  private hopOn(id: number, entry: CrateEntry, box: string): void {
+    const look = entry.card!;
+    const from = this.homeSpot(box);
+    const card = this.flyingCard(look, from);
+    const post = box === this.postCardBox() && this.cabinet && this.cabinet.scale < 1 ? this.cabinet.scale : null;
+    entry.flying = card;
+    const token = ++entry.token;
+    this.tween(card, [from, this.cardSpot(entry.obj)], this.hopMs, 1.4, {
+      gentle: true,
+      // The job may still be finishing last round's slide, so the card follows it.
+      aim: () => this.cardSpot(entry.obj),
+      size: post !== null ? resize(post, card.scale.x, 0, 0.4) : undefined,
+      done: () => {
+        this.flights.remove(card);
+        if (entry.flying === card) entry.flying = null;
+        if (this.crates.get(id) === entry && entry.token === token) this.cardOn(entry);
+      },
+    });
+  }
+
+  /** A job's card is on it: the old card it still showed flies home, and the job moves on. */
+  private cardOn(entry: CrateEntry): void {
+    this.clipCard(entry, entry.card);
+    if (entry.leaving) {
+      const { look, home } = entry.leaving;
+      entry.leaving = null;
+      if (this.cardsFly) this.hopHome(this.cardSpot(entry.obj), look, home);
+      else this.cardHome(home);
+    }
+    if (entry.hold) {
+      const { to, dur, hop } = entry.hold;
+      entry.hold = null;
+      this.tween(entry.obj, [entry.obj.position.clone(), to], dur, hop);
+    }
+  }
+
+  /** A card already counted as on its way home flies there in a hop, and aims at its box as it goes. */
+  private hopHome(from: THREE.Vector3, look: CardLook, home: string): void {
+    const card = this.flyingCard(look, from);
+    const post = home === this.postCardBox() && this.cabinet && this.cabinet.scale < 1 ? this.cabinet.scale : null;
+    this.tween(card, [from, this.homeSpot(home)], this.hopMs, 1.4, {
+      gentle: true,
+      aim: () => this.homeSpot(home),
+      size: post !== null ? resize(card.scale.x, post, 0.6, 1) : undefined,
+      done: () => {
+        this.flights.remove(card);
+        this.cardHome(home);
+      },
+    });
+  }
+
+  /** A CONWIP card flies home along the card lane, from the job that just left the line to the post. */
+  private laneHome(from: THREE.Vector3): void {
+    if (!this.cabinet) return;
+    const card = cardTag(this.palette);
+    card.position.copy(from);
+    this.flights.add(card);
+    const lane = LAYOUT.cardLaneZ;
+    const path = [
+      from.clone(),
+      new THREE.Vector3(LAYOUT.truck.x - 1.6, 0.35, lane),
+      new THREE.Vector3(LAYOUT.slab.x0 + 2.0, 0.35, lane),
+      new THREE.Vector3(LAYOUT.slab.x0 + 2.0, 0.35, LAYOUT.cabinet.z + 1.6),
+      this.postSlot(),
+    ];
+    // Large on the lane, where it travels far, and down to the post's card size as it turns in.
+    const size = this.cabinet.scale;
+    this.tween(card, path, this.laneMs, 0, {
+      gentle: true,
+      aim: () => this.postSlot(),
+      size: (e) => (e < 0.12 ? 1 + (0.8 * e) / 0.12 : e < 0.88 ? 1.8 : 1.8 + ((size - 1.8) * (e - 0.88)) / 0.12),
+      done: () => {
+        this.flights.remove(card);
+        this.landing = Math.max(0, this.landing - 1);
+        this.settleBox(this.postCardBox());
+        this.drawCards(true);
+      },
+    });
+  }
+
+  /**
+   * Says on the board's element whether anything is moving, how many cards are in the air and how
+   * many ride on jobs, for tests and for screens that wait.
+   */
   private markMotion(): void {
     this.root.dataset.animating = String(this.animating);
     this.root.dataset.cardsInAir = String(this.flights.children.length);
+    let onJobs = 0;
+    for (const obj of this.jobLayer.children) if (obj.getObjectByName("card")) onJobs++;
+    this.root.dataset.cardsOnJobs = String(onJobs);
+    // Jobs off the raw stock pallet whose card the engine has given them but whose clip is empty.
+    let bare = 0;
+    for (const e of this.crates.values()) if (e.card !== null && !e.obj.getObjectByName("card") && !this.onPallet(e.obj)) bare++;
+    this.root.dataset.bareJobs = String(bare);
   }
 
-  /** Cards waiting in the post: those the engine counts free, less any still riding home. */
+  /** Cards waiting in the post: those the engine counts free, less any still riding home and not yet promised to a job. */
   private drawCards(landed = false): void {
     if (!this.cabinet || !this.view) return;
-    const shown = Math.max(0, this.view.freeCards - this.landing);
-    this.looseCards.clear();
-    for (let i = 0; i < shown; i++) {
-      const c = cardTag(this.palette, this.setup.releaseLook);
-      c.position.copy(this.cabinet.slot(i));
-      this.looseCards.add(c);
-    }
+    const shown = Math.min(this.postCards.length, this.standing(this.postCardBox()));
+    this.postCards.forEach((c, i) => (c.visible = i < shown));
     this.cabinet.light(shown);
-    this.opts.onCardsShown?.(shown, landed);
+    this.root.dataset.cardsInPost = String(shown);
+    // A card that lands only to go straight on a waiting job adds nothing to the post, so it is not
+    // called a landing. On Play no job waits for a card, so there every landing still counts, as before.
+    const grew = shown > this.inPost;
+    this.inPost = shown;
+    this.opts.onCardsShown?.(shown, landed && grew);
     this.needsRender = true;
+  }
+
+  /** The post's slot a card leaves from or lands in, in world space: the first one past the cards standing there. */
+  private postSlot(): THREE.Vector3 {
+    const cabinet = this.cabinet!;
+    const index = Math.max(0, Math.min(this.setup.releaseSlots - 1, this.standing(this.postCardBox())));
+    cabinet.group.updateMatrixWorld();
+    return cabinet.group.localToWorld(cabinet.slot(index).clone());
   }
 
   private flyCardHome(from: THREE.Vector3): void {
@@ -837,9 +1258,7 @@ export class Stage {
     card.position.copy(from);
     card.scale.setScalar(1.8);
     this.flights.add(card);
-    const slotIndex = Math.max(0, this.view.freeCards - this.landing);
-    this.cabinet.group.updateMatrixWorld();
-    const slot = this.cabinet.group.localToWorld(this.cabinet.slot(slotIndex).clone());
+    const slot = this.postSlot();
     const lane = LAYOUT.cardLaneZ;
     const path = [
       from.clone(),
@@ -848,11 +1267,15 @@ export class Stage {
       new THREE.Vector3(LAYOUT.slab.x0 + 2.0, 0.35, LAYOUT.cabinet.z + 1.6),
       slot,
     ];
+    // A post of small cards takes the card down to their size as it turns in from the lane.
+    const small = this.cabinet.scale < 1;
     this.tween(card, path, FLIGHT_MS, 0, {
       gentle: true,
+      size: small ? resize(1.8, this.cabinet.scale, 0.88, 1) : undefined,
       done: () => {
         this.flights.remove(card);
         this.landing = Math.max(0, this.landing - 1);
+        this.settleBox(this.postCardBox());
         this.drawCards(true);
       },
     });
@@ -869,12 +1292,99 @@ export class Stage {
   }
 
   /**
-   * Cards the engine already counts free in a box that are still in the air on their way to it.
-   * A screen takes these off its count, so the number goes up as each card lands.
+   * Cards the engine already counts free in a box that are not standing in it yet: in the air on
+   * their way to it, less those already promised to a job waiting for its card. A screen takes these
+   * off its count, so the number is the cards standing there and goes up as each card lands.
    */
   cardsComing(box: string): number {
-    if (box === this.postCardBox()) return this.kanban ? this.landing : 0;
-    return this.homing.get(box) ?? 0;
+    return this.inAir(box) - (this.owed.get(box)?.length ?? 0);
+  }
+
+  /** Cards in the air on their way home to a box. */
+  private inAir(box: string): number {
+    return box === this.postCardBox() ? this.landing : (this.homing.get(box) ?? 0);
+  }
+
+  /** The engine's free cards in a box, or null when the board was not told them. */
+  private boxFree(box: string): number | null {
+    if (!this.view) return null;
+    if (this.cabinet && box === this.postCardBox()) return this.view.freeCards;
+    return this.view.boxes?.[box] ?? null;
+  }
+
+  /** Cards standing in a box now, as drawn. */
+  private standing(box: string): number {
+    return Math.max(0, (this.boxFree(box) ?? 0) - this.cardsComing(box));
+  }
+
+  /** Every box the board knows the count of, settled. */
+  private settleBoxes(): void {
+    const boxes = new Set([...this.owed.keys(), ...Object.keys(this.view?.boxes ?? {})]);
+    if (this.cabinet) boxes.add(this.postCardBox());
+    for (const box of boxes) this.settleBox(box);
+  }
+
+  /**
+   * Keeps a box's cards drawn once each. When the engine has handed a job a card that is still in
+   * the air on its way home, the newest job holding that kind of card waits for it with an empty
+   * clip. When a card stands in the box while a job waits, it goes on that job, flying where cards fly.
+   */
+  private settleBox(box: string): void {
+    const free = this.boxFree(box);
+    if (free === null || !this.opts.liveCards) return;
+    const waiting = (this.owed.get(box) ?? []).filter((id) => {
+      const e = this.crates.get(id);
+      return !!e && e.home === box && e.card !== null && e.shown !== e.card && !e.flying;
+    });
+    this.owed.set(box, waiting);
+    let standing = free - this.inAir(box) + waiting.length;
+    if (standing < 0) {
+      const holders = [...this.crates.entries()]
+        .filter(([id, e]) => e.home === box && e.card !== null && (e.shown === e.card || e.flying) && !waiting.includes(id))
+        .sort((a, b) => b[0] - a[0]);
+      for (const [id, e] of holders) {
+        if (standing >= 0) break;
+        this.dropFlight(e);
+        e.token++;
+        this.clipCard(e, null);
+        waiting.push(id);
+        standing++;
+      }
+      waiting.sort((a, b) => a - b);
+    }
+    while (standing > 0 && waiting.length > 0) {
+      // Taken off the waiting list first, so the card leaves from the slot it stood in.
+      const id = waiting.shift()!;
+      const e = this.crates.get(id)!;
+      if (this.cardsFly) this.hopOn(id, e, box);
+      else {
+        e.token++;
+        this.cardOn(e);
+      }
+      standing--;
+    }
+    if (waiting.length === 0) this.owed.delete(box);
+  }
+
+  /** Takes a card out of the air that was flying to a crate, and says where it was. */
+  private dropFlight(entry: CrateEntry): THREE.Vector3 {
+    const card = entry.flying;
+    if (!card) return this.cardSpot(entry.obj);
+    entry.flying = null;
+    entry.token++;
+    this.tweens = this.tweens.filter((t) => t.obj !== card);
+    this.flights.remove(card);
+    return card.position.clone();
+  }
+
+  /** A card is home in its box, so the screen counts it free, or it goes straight on a job waiting for it. */
+  private cardHome(home: string): void {
+    this.countHoming(home, -1);
+    this.settleBox(home);
+    if (home === this.postCardBox()) this.drawCards(true);
+    this.opts.onCardHome?.(home);
+    this.markMotion();
+    this.needsRender = true;
   }
 
   private countHoming(home: string | null, change: number): void {
@@ -906,23 +1416,18 @@ export class Stage {
 
   /** A box's place on the floor: a slot in the post, or the tray under a station's name. */
   private homeSpot(home: string | null): THREE.Vector3 {
-    if (home && home === this.postCardBox() && this.cabinet && this.view) {
-      // Either way it is the first slot past the cards standing there: the one a leaving card just
-      // emptied, or the one a card coming home fills.
-      const free = Math.max(0, this.view.freeCards - this.landing);
-      const index = Math.min(this.setup.releaseSlots - 1, free);
-      this.cabinet.group.updateMatrixWorld();
-      return this.cabinet.group.localToWorld(this.cabinet.slot(Math.max(0, index)).clone());
-    }
+    // Either way it is the first slot past the cards standing there: the one a leaving card just
+    // emptied, or the one a card coming home fills.
+    if (home && home === this.postCardBox() && this.cabinet && this.view) return this.postSlot();
     const k = Number(home?.split(".")[2] ?? 1) || 1;
     const m = LAYOUT.machine[k] ?? LAYOUT.machine[1]!;
     return new THREE.Vector3(m.x, 0.3, m.z + 3.6);
   }
 
-  /** A kanban card in the air, the size and lean it has in a crate's clip. */
+  /** A card in the air, the size and lean it has in a crate's clip. A kanban card stands larger there. */
   private flyingCard(look: CardLook, at: THREE.Vector3): THREE.Group {
     const card = cardTag(this.palette, look);
-    card.scale.setScalar(1.3);
+    card.scale.setScalar(look === "C" ? 1 : 1.3);
     card.rotation.set(-0.42, -0.26, 0);
     card.position.copy(at);
     this.flights.add(card);
@@ -935,14 +1440,14 @@ export class Stage {
     if (!counted) this.countHoming(home, 1);
     const to = this.homeSpot(home);
     const card = this.flyingCard(look, from);
+    const post = home === this.postCardBox() && this.cabinet && this.cabinet.scale < 1 ? this.cabinet.scale : null;
     this.tween(card, [from, to], CARD_MS, 1.4, {
       gentle: true,
+      // Down to a small post's card size as it comes in to land.
+      size: post !== null ? resize(card.scale.x, post, 0.6, 1) : undefined,
       done: () => {
         this.flights.remove(card);
-        this.countHoming(home, -1);
-        if (home === this.postCardBox()) this.drawCards(true);
-        this.opts.onCardHome?.(home);
-        this.needsRender = true;
+        this.cardHome(home);
       },
     });
   }
@@ -954,11 +1459,17 @@ export class Stage {
     const token = ++entry.token;
     const from = this.homeSpot(home);
     const card = this.flyingCard(look, from);
+    const post = home === this.postCardBox() && this.cabinet && this.cabinet.scale < 1 ? this.cabinet.scale : null;
+    entry.flying = card;
     this.tween(card, [from, at.clone().add(CARD_ON_CRATE)], CARD_MS, 1.4, {
       gentle: true,
+      // Up from a small post's card size as it takes off.
+      size: post !== null ? resize(post, card.scale.x, 0, 0.4) : undefined,
       done: () => {
         this.flights.remove(card);
+        if (entry.flying === card) entry.flying = null;
         if (this.crates.get(id) === entry && entry.token === token && entry.card === look) this.clipCard(entry, look);
+        this.markMotion();
       },
     });
   }
@@ -1239,10 +1750,13 @@ export class Stage {
       for (const tw of this.tweens) {
         const u = Math.min(1, (now - tw.t0) / tw.dur);
         const e = tw.gentle ? (1 - Math.cos(Math.PI * u)) / 2 : ease(u);
+        // A card bound for a box aims at the slot it will fill now, which can change while it flies.
+        if (tw.aim) tw.points[tw.points.length - 1] = tw.aim();
         along(tw.points, e, at);
         at.y += Math.sin(Math.PI * e) * tw.hop;
         tw.obj.position.copy(at);
         if (tw.shrink) tw.obj.scale.setScalar(u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3 * 0.8);
+        if (tw.size) tw.obj.scale.setScalar(tw.size(e));
         if (u >= 1) finished.push(tw);
       }
       this.tweens = this.tweens.filter((tw) => !finished.includes(tw));

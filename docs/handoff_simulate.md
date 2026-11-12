@@ -41,7 +41,8 @@ These are in `docs/rule_table.md` under "The simulation mode" where they touch t
    * A run stops at 10,000 rounds.
    * Switching between one line and compare starts the run over.
    * Compare opens on two different methods.
-   * The card post on the 3D board has seven slots, so it shows at most seven cards, and the count beside it gives the real number.
+   * The card post on the 3D board has a slot for every card in its loop, up to CONWIP's 30. Up to eight cards it is two rows of full size cards, as before. Past eight it keeps one footprint, five full columns wide and two full rows tall, and only the card size changes. The count over it is always the cards standing in it, so a card still flying home is not counted until it lands.
+   * Every card is drawn once, and a round's card moves finish inside the round, the card first and then its job. A shipped job's card lifts off as its crate leaves the line and flies home in 0.55 of a round. A card's hop between a box and a job takes 0.3 of a round. Neither is ever longer than before. A new job waits on the raw stock pallet until its card is on it, and a job taking a new card holds where it is until that card lands on it. Any card still moving when the next round comes lands at once. At Fast cards change in place.
    * Push's post reads "No cards in Push".
 
 ## Notes for the merge with `build/modes`

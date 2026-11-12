@@ -64,6 +64,8 @@ const SPEEDS = [
   { id: "fastest", label: "Fastest", ms: 40, animate: false, cards: false },
 ] as const;
 type Speed = (typeof SPEEDS)[number];
+/** The time between rounds at Normal, which One round's card moves take at the least. */
+const NORMAL_MS = SPEEDS[1].ms;
 
 /** A run stops here, so a forgotten tab never runs the floor up without end. */
 const MAX_ROUNDS = 10_000;
@@ -109,7 +111,7 @@ function chip(choice: LineChoice, text = choiceSummary(choice), short: string | 
 
 // ---------- One board ----------
 
-type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null, cardsFly?: boolean): void; fit(m: Margins): void; view(v: StageView): void; destroy(): void };
+type BoardHandle = { root: HTMLElement; draw(line: SimLine, animate: boolean, name: string | null, cardsFly?: boolean, roundMs?: number): void; fit(m: Margins): void; view(v: StageView): void; destroy(): void };
 
 type BoardHost = {
   lite: boolean;
@@ -343,6 +345,12 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
     onShippedShown: (n) => {
       shipped.querySelector("b")!.textContent = String(n);
     },
+    // Every card is drawn once and travels where rounds give it time, CONWIP's from the post onto each new job too.
+    liveCards: true,
+    // The count over the post follows the post, so it goes up as each card lands in it.
+    onCardsShown: () => {
+      if (current) drawCardCounts(current);
+    },
     // A kanban card landing back in its box counts as free from then on.
     onCardHome: () => {
       if (current) drawCardCounts(current);
@@ -423,10 +431,10 @@ function stageBoard(host: BoardHost, first: SimLine, parts: BoardParts): BoardHa
 
   return {
     root,
-    draw(line, animate, name, cardsFly = true) {
-      stage.configure(setupOf(line));
-      stage.show(viewOf(line), animate, cardsFly);
+    draw(line, animate, name, cardsFly = true, roundMs) {
       current = line;
+      stage.configure(setupOf(line));
+      stage.show(viewOf(line), animate, cardsFly, roundMs);
       head.set(name, line.choice);
       const s = line.state;
       waits.forEach((el, i) => (el.querySelector("b")!.textContent = String(s.zones[`inbound.${i + 1}`]?.length ?? 0)));
@@ -1556,9 +1564,10 @@ export function simulateScreen(): Screen {
     machinePanel.dataset.station = String(k);
   }
 
-  function draw(animate: boolean, cards = true): void {
+  /** Draws every line. roundMs is the time until the next round, which the board fits its card moves inside. */
+  function draw(animate: boolean, cards = true, roundMs?: number): void {
     ensureBoards();
-    lines.forEach((line, i) => boards[i]!.draw(line, animate && !reduced, lines.length > 1 ? LINE_NAMES[i]! : null, cards));
+    lines.forEach((line, i) => boards[i]!.draw(line, animate && !reduced, lines.length > 1 ? LINE_NAMES[i]! : null, cards, roundMs));
     updateNumbers();
     updateSentences();
     updatePanel();
@@ -1592,14 +1601,14 @@ export function simulateScreen(): Screen {
     if (running) schedule();
   }
 
-  function advance(animate: boolean, cards = true): void {
+  function advance(animate: boolean, cards = true, roundMs: number = speed.ms): void {
     if (lines[0]!.rounds >= MAX_ROUNDS) {
       setRunning(false);
       sharedNote.textContent = `The run stops at ${MAX_ROUNDS.toLocaleString("en-US")} rounds. Press Reset to start again.`;
       return;
     }
     for (const line of lines) line.step();
-    draw(animate, cards);
+    draw(animate, cards, roundMs);
   }
 
   function setRunning(on: boolean): void {
@@ -1621,7 +1630,8 @@ export function simulateScreen(): Screen {
       running = false;
       window.clearTimeout(timer);
     }
-    advance(true);
+    // One round always shows its cards travelling, at Normal's pace or the chosen speed's if slower.
+    advance(true, true, Math.max(speed.ms, NORMAL_MS));
   }
 
   function restart(): void {

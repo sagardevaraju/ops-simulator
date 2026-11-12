@@ -6,13 +6,11 @@ import { cardHomeOf, cardLookOf } from "../board/three/models";
 import { CONWIP_BOARD, type BoardSetup, type BoardView } from "../board/three/stage";
 import type { SimLine } from "./simModel";
 
-/** The card post on the 3D board has seven slots. Past that the count says the real number. */
-export const POST_SLOTS = 7;
 const STATIONS = [1, 2, 3];
 
-/** The floor for a line's method, as hand play sets it up: CONWIP's post and lane, a kanban post of the release loop's cards, or none. */
+/** The floor for a line's method, as hand play sets it up: CONWIP's post and lane, a kanban post of the release loop's cards, or none. The post has a slot for every card in its loop. */
 export function setupOf(line: SimLine): BoardSetup {
-  const slots = Math.min(line.releaseCards ?? 0, POST_SLOTS);
+  const slots = line.releaseCards ?? 0;
   switch (line.choice.method) {
     case "conwip":
       return { ...CONWIP_BOARD, releaseSlots: slots };
@@ -25,7 +23,7 @@ export function setupOf(line: SimLine): BoardSetup {
   }
 }
 
-/** The engine's board in the shape the 3D stage draws. The post shows up to seven cards, and the words say the real count. */
+/** The engine's board in the shape the 3D stage draws, every free card in the post included. */
 export function viewOf(line: SimLine): BoardView {
   const s = line.state;
   const zones: BoardView["zones"] = {};
@@ -34,6 +32,5 @@ export function viewOf(line: SimLine): BoardView {
   for (const k of STATIONS) status[k] = line.wasDown(k) ? "down" : (s.zones[`machine.${k}`]?.length ?? 0) > 0 ? "working" : "idle";
   const held: NonNullable<BoardView["held"]> = {};
   for (const k of STATIONS) held[k] = line.holdStatus(k) === "held";
-  const free = line.freeCards ?? 0;
-  return { zones, freeCards: Math.min(free, POST_SLOTS), totalCards: Math.min(line.releaseCards ?? 0, POST_SLOTS), shipped: s.shipped, active: null, status, held };
+  return { zones, freeCards: line.freeCards ?? 0, totalCards: line.releaseCards ?? 0, shipped: s.shipped, active: null, status, held, boxes: { ...s.boxes } };
 }
