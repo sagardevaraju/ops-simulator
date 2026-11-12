@@ -110,6 +110,133 @@ export async function twoFrames(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
+/**
+ * One drawn frame of a game board's cards: in the post, on jobs, in the air and riding the return lane,
+ * and the Free cards count shown. t is when the frame was recorded, after the board drew it.
+ */
+export type CardFrame = { t: number; inPost: number; onJobs: number; inAir: number; onLane: number; free: number };
+type CardWatch = { cardFrames: CardFrame[]; rideClick: number | null; afterClick: { inAir: number; onLane: number } | null; cardWatch?: number };
+
+/** A card's ride home along the return lane on Play, and its hop from the post onto a new job: PLAY_LANE_MS and CARD_MS in src/board/three/stage.ts. */
+export const LANE_RIDE_MS = 1600;
+export const CARD_HOP_MS = 760;
+
+/**
+ * Records the board's cards on every frame from now on, in place of any recording before, and returns
+ * once the first frame is in, so the record starts before anything the test does next. Given a
+ * selector, the first frame that shows a card riding the return lane also clicks it, in the page and on
+ * that very frame, which draws the board again in the middle of the ride, and notes what the board says
+ * the moment that drawing is done. A click sent from the test could arrive after the ride on a busy
+ * machine, and a poll of the board from the test could step over the ride altogether.
+ */
+export async function watchCards(page: Page, clickOnRide?: string): Promise<void> {
+  await page.evaluate(
+    (click) =>
+      new Promise<void>((started) => {
+        const w = window as unknown as CardWatch;
+        const watch = (w.cardWatch ?? 0) + 1;
+        w.cardWatch = watch;
+        w.cardFrames = [];
+        w.rideClick = null;
+        w.afterClick = null;
+        const sample = () => {
+          if (w.cardWatch !== watch) return;
+          requestAnimationFrame(sample);
+          const st = document.querySelector<HTMLElement>("[data-game] [data-cards-in-air]");
+          const free = document.querySelector('[data-game] [data-count="free"] b');
+          if (!st || !free) return;
+          const n = (k: string) => Number(st.dataset[k]);
+          const f = { t: performance.now(), inPost: n("cardsInPost"), onJobs: n("cardsOnJobs"), inAir: n("cardsInAir"), onLane: n("cardsOnLane"), free: Number(free.firstChild!.textContent) };
+          w.cardFrames.push(f);
+          started();
+          if (click && w.rideClick === null && f.onLane > 0) {
+            w.rideClick = f.t;
+            document.querySelector<HTMLElement>(click)!.click();
+            w.afterClick = { inAir: n("cardsInAir"), onLane: n("cardsOnLane") };
+          }
+        };
+        requestAnimationFrame(sample);
+      }),
+    clickOnRide ?? null,
+  );
+}
+
+export const cardFrames = (page: Page) => page.evaluate(() => (window as unknown as CardWatch).cardFrames);
+
+/** The frames where anything changed, one line each, for a failure to show what the board did. */
+export function cardStory(frames: CardFrame[]): string {
+  const t0 = frames[0]?.t ?? 0;
+  const lines: string[] = [];
+  let last = "";
+  for (const f of frames) {
+    const now = `post ${f.inPost}, jobs ${f.onJobs}, air ${f.inAir}, lane ${f.onLane}, free ${f.free}`;
+    if (now !== last) lines.push(`+${Math.round(f.t - t0)} ms: ${now}`);
+    last = now;
+  }
+  return `${frames.length} frames\n${lines.join("\n")}`;
+}
+
+/**
+ * One card's trip in the frames, checked as exactly as the frames can tell however few a slow renderer
+ * draws: the card was in the air on every frame from the first that showed it gone until it landed, it
+ * landed only once, and it was not home before its trip of ms was due. The trip starts between two
+ * frames, after the one before it is first seen in the air, so the frame it is first seen home must come
+ * at least ms after that one. Returns the first frame in the air and the first frame home.
+ */
+export function expectTrip(frames: CardFrame[], ms: number): { left: number; home: number } {
+  const story = cardStory(frames);
+  const left = frames.findIndex((f) => f.inAir > 0);
+  const home = frames.findIndex((f, i) => i > left && f.inAir === 0);
+  expect(left, story).toBeGreaterThan(0);
+  expect(home, story).toBeGreaterThan(left);
+  expect(frames.slice(left, home).filter((f) => f.inAir !== 1), story).toEqual([]);
+  expect(frames.slice(home).filter((f) => f.inAir !== 0), story).toEqual([]);
+  expect(frames[home]!.t - frames[left - 1]!.t, story).toBeGreaterThan(ms);
+  return { left, home };
+}
+
+/**
+ * After watchCards with a click, as a job ships: waits in the page, which sees every frame, until the
+ * Free cards count has risen and held for a few frames, then checks the trip frame by frame. The card
+ * left the job and was not home before its 1.6 second ride was due. It rode the return lane on an
+ * unbroken run of frames, the click came on the first of them, and the moment that click had drawn the
+ * board again the card was still in the air on the lane. From the last frame before it joined the lane
+ * to the first after it left, the run spans most of the ride. Each of these holds however few frames a
+ * busy machine draws. The count held until the card landed in the post, rose by one on that very frame
+ * and stayed. Every one of the 7 cards was drawn exactly once on every frame.
+ */
+export async function expectLaneRideHome(page: Page, timeout = 15_000): Promise<void> {
+  await page.waitForFunction(
+    () => {
+      const f = (window as unknown as CardWatch).cardFrames;
+      const rose = f.findIndex((x) => x.free > f[0]!.free);
+      return rose >= 0 && f.length - rose > 5;
+    },
+    undefined,
+    { timeout },
+  );
+  const { frames, rideClick, afterClick } = await page.evaluate(() => {
+    const w = window as unknown as CardWatch;
+    return { frames: w.cardFrames, rideClick: w.rideClick, afterClick: w.afterClick };
+  });
+  const story = cardStory(frames);
+  const { left, home } = expectTrip(frames, LANE_RIDE_MS);
+  const joined = frames.findIndex((f) => f.onLane > 0);
+  let last = joined;
+  while (frames[last + 1]?.onLane === 1) last++;
+  expect(joined, story).toBeGreaterThanOrEqual(left);
+  expect(last, story).toBeLessThan(home);
+  expect(frames.filter((f, i) => f.onLane !== 0 && (i < joined || i > last)), story).toEqual([]);
+  expect(rideClick, story).toBe(frames[joined]!.t);
+  expect(afterClick, story).toEqual({ inAir: 1, onLane: 1 });
+  expect(frames[last + 1]!.t - frames[joined - 1]!.t, story).toBeGreaterThan(900);
+  const before = frames[0]!.free;
+  expect(frames.slice(0, home).filter((f) => f.free !== before), story).toEqual([]);
+  expect(frames[home]!.inPost, story).toBe(frames[home - 1]!.inPost + 1);
+  expect(frames.slice(home).filter((f) => f.free !== before + 1), story).toEqual([]);
+  expect(frames.filter((f) => f.inPost + f.onJobs + f.inAir !== 7), story).toEqual([]);
+}
+
 /** Saves a full page screenshot under docs/design_screens with a clear name. */
 export async function shoot(page: Page, name: string, info: TestInfo): Promise<void> {
   if (info.project.name !== "chromium") return;

@@ -45,6 +45,10 @@ export function cardLaneCentre(): THREE.Vector3[] {
   return [new THREE.Vector3(x1 - half, 0, startZ), new THREE.Vector3(x1 - half, 0, z), new THREE.Vector3(x0 + half, 0, z), new THREE.Vector3(x0 + half, 0, endZ)];
 }
 
+/** The painted lane's centre line, and how high above the floor a card rides it. */
+const LANE_CENTRE = cardLaneCentre();
+const LANE_RIDE = 0.35;
+
 /** The nearest point on a path of points to a point, on the floor, with the index of the segment it lies on. */
 export function nearestOnPath(path: THREE.Vector3[], p: THREE.Vector3): { at: THREE.Vector3; segment: number; distance: number } {
   let best = { at: path[0]!.clone(), segment: 0, distance: Infinity };
@@ -66,7 +70,7 @@ export function nearestOnPath(path: THREE.Vector3[], p: THREE.Vector3): { at: TH
  * centre line at its nearest point, along the centre line to the lane's end in front of the post,
  * around every corner, and only then up into its slot. It rides at height ride above the floor.
  */
-export function laneWayHome(from: THREE.Vector3, slot: THREE.Vector3, ride = 0.35): { points: THREE.Vector3[]; joined: number; left: number } {
+export function laneWayHome(from: THREE.Vector3, slot: THREE.Vector3, ride = LANE_RIDE): { points: THREE.Vector3[]; joined: number; left: number } {
   const lane = cardLaneCentre();
   const join = nearestOnPath(lane, from);
   const along = [join.at, ...lane.slice(join.segment + 1)].map((v) => new THREE.Vector3(v.x, ride, v.z));
@@ -89,6 +93,10 @@ const FRAME_ZOOM = 1.5;
 const MOVE_MS = 560;
 const SHIFT_MS = 320;
 const FLIGHT_MS = 1700;
+/** A card's ride home along the return lane on Play, which has no round clock to fit: long enough to read as a trip. */
+const PLAY_LANE_MS = 1600;
+/** On Play, the most cards that travel for one drawing of the board. Past these, as when a group's moves arrive in a batch, cards change in place. */
+const CATCH_UP_FLIGHTS = 4;
 /** Half the width of a post of seven cards, which the words beside a post are set out from. */
 const POST_HALF = 2.4;
 /** A kanban card's hop between a station's tray, or the post, and a crate. */
@@ -143,6 +151,19 @@ export type BoardView = {
   boxes?: Record<string, number>;
 };
 
+/** True when two boards hold the same jobs in the same places with the same cards, and the same counts: nothing on them moved. */
+function sameJobs(a: BoardView, b: BoardView): boolean {
+  if (a.shipped !== b.shipped || a.freeCards !== b.freeCards || a.totalCards !== b.totalCards) return false;
+  const zones = new Set([...Object.keys(a.zones), ...Object.keys(b.zones)]);
+  for (const z of zones) {
+    const x = a.zones[z] ?? [];
+    const y = b.zones[z] ?? [];
+    if (x.length !== y.length) return false;
+    for (let i = 0; i < x.length; i++) if (x[i]!.id !== y[i]!.id || x[i]!.card !== y[i]!.card || (x[i]!.home ?? null) !== (y[i]!.home ?? null)) return false;
+  }
+  return JSON.stringify(a.boxes ?? {}) === JSON.stringify(b.boxes ?? {});
+}
+
 /**
  * What the floor needs for a mode, fixed for a game. CONWIP's post and card lane are the default.
  * A mode with no cards has no post, and its jobs come straight off the raw stock.
@@ -194,7 +215,8 @@ export type StageOptions = {
    * the post onto each new job, as a kanban card does. A job handed a card that is still flying
    * home waits for it with an empty clip and takes it as it lands. When cards change in place, a
    * shipped job's card is home the moment the job ships. The Watch screen asks for it. Play and
-   * the home page keep the card on a new crate, as before.
+   * the home page draw without it: there a CONWIP card also hops from the post onto each new job and
+   * rides the return lane home from a shipped one, but cards are counted as the engine counts them.
    */
   liveCards?: boolean;
   board?: BoardSetup;
@@ -870,7 +892,7 @@ export class Stage {
     if (JSON.stringify(setup) === JSON.stringify(was)) return;
     if (setup.releaseLook === was.releaseLook && setup.cardLane === was.cardLane && setup.outboundPiles === was.outboundPiles) {
       this.buildPost();
-      if (this.view) this.show(this.view, false);
+      this.redrawRebuilt();
       this.needsRender = true;
       return;
     }
@@ -895,7 +917,18 @@ export class Stage {
     this.homing.clear();
     this.owed.clear();
     this.build();
-    if (this.view) this.show(this.view, false);
+    this.redrawRebuilt();
+  }
+
+  /**
+   * Draws the board in full after a rebuild threw away what was drawn: every crate and card, or the
+   * post's cards. The board last drawn is forgotten first, so no drawing, now or next, takes the new
+   * floor for one that already shows that board and skips drawing it.
+   */
+  private redrawRebuilt(): void {
+    const view = this.view;
+    this.view = null;
+    if (view) this.show(view, false);
   }
 
   /**
@@ -1138,6 +1171,14 @@ export class Stage {
       return;
     }
     const before = this.view;
+    if (!animate && before !== null && sameJobs(before, view)) {
+      // Drawn again with nothing moved, such as for a click on a machine or news from the group: every
+      // crate and card already on its way keeps going, so no card is cut short and jumps home. A rebuild
+      // forgets the board it threw away, so this never skips drawing a rebuilt floor.
+      this.view = view;
+      this.drawRest(view, true);
+      return;
+    }
     this.view = view;
     const p = this.palette;
     const move = animate && !this.instant && before !== null;
@@ -1150,8 +1191,15 @@ export class Stage {
       this.homing.clear();
     }
     // Under kanban a card travels: home to its owner's box when it comes off a job, and out of
-    // that box onto the job when it goes on.
+    // that box onto the job when it goes on. Under CONWIP a card hops from the post onto each new job,
+    // and a shipped job's card rides the return lane home, whether the job ships in the same drawing or
+    // in a later one. When many moves arrive at once, such as a
+    // group's moves after a reconnect, only the first few cards travel and the rest change in place,
+    // so the board never plays a long queue of flights.
+    let flightsLeft = CATCH_UP_FLIGHTS;
+    const flying = () => flightsLeft-- > 0;
     const fly = move && cardsFly && this.kanban;
+    const lane = move && cardsFly && this.setup.cardLane && !!this.cabinet;
     const seen = new Set<number>();
     for (const [zone, jobs] of Object.entries(view.zones)) {
       jobs.forEach((job, i) => {
@@ -1161,7 +1209,9 @@ export class Stage {
         const home = job.home ?? null;
         let entry = this.crates.get(job.id);
         if (!entry) {
-          const flyOn = fly && job.card !== null;
+          const fresh = move && job.id > this.lastMaxId;
+          const fromPost = lane && fresh && job.card !== null && home === this.postCardBox();
+          const flyOn = (fly || fromPost) && job.card !== null && flying();
           const obj = crate(p, flyOn ? null : job.card);
           this.jobLayer.add(obj);
           entry = { obj, zone, index: i, card: job.card, home, shown: flyOn ? null : job.card, token: 0, flying: null, hold: null, leaving: null };
@@ -1177,13 +1227,23 @@ export class Stage {
         }
         if (entry.card !== job.card) {
           entry.token++;
-          if (fly) {
+          if (fly && flying()) {
             // The old card leaves for home from where it stands, and the new one flies on.
             if (entry.card && entry.shown === entry.card) this.flyCardOff(this.cardSpot(entry.obj), entry.card, entry.home);
             this.clipCard(entry, null);
             entry.card = job.card;
             entry.home = home;
             if (job.card) this.flyCardOn(job.id, job.card, home, at);
+          } else if (lane && job.card === null && entry.card !== null && entry.shown === entry.card && entry.home === this.postCardBox() && flying()) {
+            // A CONWIP card comes off a job that is still on the floor. A ship is logged as two moves, the
+            // card to the post and then the job to the truck, and a teammate's ship can reach this screen
+            // split across two updates. The card rides the return lane home from the job, as it does when
+            // the job ships in the same drawing, and the job ships bare when its own move arrives.
+            const from = this.cardSpot(entry.obj);
+            this.clipCard(entry, null);
+            entry.card = null;
+            this.landing++;
+            this.laneHome(from, PLAY_LANE_MS);
           } else {
             this.clipCard(entry, job.card);
             entry.card = job.card;
@@ -1205,17 +1265,23 @@ export class Stage {
         this.jobLayer.remove(entry.obj);
         continue;
       }
-      // A shipped job rides into the truck, and its card flies home: along the card lane to the post
-      // under CONWIP, or back to its owner's box under kanban.
-      const hadCard = !!entry.card && this.setup.cardLane;
-      if (hadCard) this.landing++;
-      const kanbanCard = fly && entry.card !== null && entry.shown === entry.card ? { look: entry.card, home: entry.home } : null;
-      // Counted as on its way home from the moment it leaves, as the engine already counts it free.
-      if (kanbanCard) this.countHoming(kanbanCard.home, 1);
-      this.shipCrate(entry, () => {
-        if (hadCard) this.flyCardHome(new THREE.Vector3(LAYOUT.truck.x - 2.4, 1.3, LAYOUT.truck.z + 0.6));
-        if (kanbanCard) this.flyCardOff(new THREE.Vector3(LAYOUT.truck.x - 2.4, 1.3, LAYOUT.truck.z + 0.6), kanbanCard.look, kanbanCard.home, true);
-      });
+      // A shipped job rides into the truck, and its card lifts off the job as the job ships and goes
+      // home: under CONWIP along the return lane to the post, under kanban in a hop back to its
+      // owner's box. A card counts as on its way home from the moment it leaves, as the engine already
+      // counts it free, so the free count rises only as it lands.
+      const shown = entry.card !== null && entry.shown === entry.card;
+      const from = this.cardSpot(entry.obj);
+      if (shown && lane && flying()) {
+        this.clipCard(entry, null);
+        this.landing++;
+        this.laneHome(from, PLAY_LANE_MS);
+      } else if (shown && this.setup.cardLane) this.clipCard(entry, null);
+      else if (shown && fly && entry.home && flying()) {
+        const look = entry.card!;
+        this.clipCard(entry, null);
+        this.flyCardOff(from, look, entry.home);
+      }
+      this.shipCrate(entry);
     }
     this.drawRest(view, move);
   }
@@ -1645,7 +1711,7 @@ export class Stage {
   }
 
   /** A CONWIP card flies home along the card lane, from the job that just left the line to the post. */
-  private laneHome(from: THREE.Vector3): void {
+  private laneHome(from: THREE.Vector3, ms = this.laneMs): void {
     if (!this.cabinet) return;
     const card = cardTag(this.palette);
     card.position.copy(from);
@@ -1657,7 +1723,7 @@ export class Stage {
     // Large on the lane, where it travels far, and down to the post's card size as it steps into the post.
     const size = this.cabinet.scale;
     const { joined, left } = way;
-    this.tween(card, way.points, this.laneMs, 0, {
+    this.tween(card, way.points, ms, 0, {
       cruise: CRUISE_SHARE,
       aim: () => this.postSlot(),
       size: (e) => (e < joined ? 1 + (0.8 * e) / Math.max(joined, 1e-6) : e < left ? 1.8 : 1.8 + ((size - 1.8) * (e - left)) / Math.max(1 - left, 1e-6)),
@@ -1684,6 +1750,10 @@ export class Stage {
     let bare = 0;
     for (const e of this.crates.values()) if (e.card !== null && !e.obj.getObjectByName("card") && !this.onPallet(e.obj)) bare++;
     this.root.dataset.bareJobs = String(bare);
+    // Cards in the air riding the painted return lane's centre line on their way home.
+    let onLane = 0;
+    if (this.setup.cardLane) for (const c of this.flights.children) if (Math.abs(c.position.y - LANE_RIDE) < 0.01 && nearestOnPath(LANE_CENTRE, c.position).distance < 0.05) onLane++;
+    this.root.dataset.cardsOnLane = String(onLane);
   }
 
   /** Cards waiting in the post: those the engine counts free, less any still riding home and not yet promised to a job. */
@@ -1707,35 +1777,6 @@ export class Stage {
     const index = Math.max(0, Math.min(this.setup.releaseSlots - 1, this.standing(this.postCardBox())));
     cabinet.group.updateMatrixWorld();
     return cabinet.group.localToWorld(cabinet.slot(index).clone());
-  }
-
-  private flyCardHome(from: THREE.Vector3): void {
-    if (!this.cabinet || !this.view) return;
-    const card = cardTag(this.palette);
-    card.position.copy(from);
-    card.scale.setScalar(1.8);
-    this.flights.add(card);
-    const slot = this.postSlot();
-    const lane = LAYOUT.cardLaneZ;
-    const path = [
-      from.clone(),
-      new THREE.Vector3(LAYOUT.truck.x - 1.6, 0.35, lane),
-      new THREE.Vector3(LAYOUT.slab.x0 + 2.0, 0.35, lane),
-      new THREE.Vector3(LAYOUT.slab.x0 + 2.0, 0.35, LAYOUT.cabinet.z + 1.6),
-      slot,
-    ];
-    // A post of small cards takes the card down to their size as it turns in from the lane.
-    const small = this.cabinet.scale < 1;
-    this.tween(card, path, FLIGHT_MS, 0, {
-      gentle: true,
-      size: small ? resize(1.8, this.cabinet.scale, 0.88, 1) : undefined,
-      done: () => {
-        this.flights.remove(card);
-        this.landing = Math.max(0, this.landing - 1);
-        this.settleBox(this.postCardBox());
-        this.drawCards(true);
-      },
-    });
   }
 
   /** True for the kanban floors, whose cards travel between a station's box and its jobs. */

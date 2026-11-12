@@ -5,7 +5,7 @@
  * Playwright drives the browser, so the board draws in its lite mode: no post processing.
  */
 import { devices, expect, test, type Page } from "@playwright/test";
-import { expectHouseWords, expectNoOverflow, open, pageErrors, shoot, THEMES, WIDTHS } from "./helpers";
+import { CARD_HOP_MS, cardFrames, cardStory, expectHouseWords, expectLaneRideHome, expectNoOverflow, expectTrip, open, pageErrors, shoot, THEMES, watchCards, WIDTHS } from "./helpers";
 
 const game = (page: Page) => page.locator("[data-game]");
 
@@ -46,6 +46,23 @@ async function playRounds(page: Page, rounds: number): Promise<void> {
 
 /** No HUD plate, coach or floor word may cover another, and none may run off the screen. */
 async function expectCleanLayout(page: Page): Promise<void> {
+  // The coach slides to its place after each move, so the layout is read once it has stopped, as the player sees it.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<boolean>((resolve) => {
+            const coach = document.querySelector(".coach");
+            if (!coach) return resolve(true);
+            const a = coach.getBoundingClientRect();
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              const b = coach.getBoundingClientRect();
+              resolve(Math.abs(a.left - b.left) + Math.abs(a.top - b.top) < 0.5);
+            }));
+          }),
+      ),
+    )
+    .toBe(true);
   const problems = await page.evaluate(() => {
     const els = [...document.querySelectorAll<HTMLElement>(".hud-top .plate-hud, .dock, .coach, .floor-word, .floor-num, .toast.is-on, .game-copyright")].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).opacity !== "0");
     const found: string[] = [];
@@ -92,6 +109,38 @@ test("eight rounds played by hand ship 1, 2, 3, 3, 4, 5, 6, 7, as the course tab
   expect(pageErrors(page)).toEqual([]);
 });
 
+test("a shipped job's card rides the return lane home over many frames, a click on the board does not cut it short, and the free count rises only as it lands", async ({ page }) => {
+  await open(page, "#/play", 1440, "dark");
+  await start(page);
+  const stage = page.locator("[data-game] [data-cards-in-air]");
+  // While the card is on its way, the player opens a machine's panel, which draws the board again. The
+  // click is made in the page on the first frame the card is seen on the lane, so it is mid ride however
+  // slow the machine.
+  await watchCards(page, '[data-select="2"]');
+  // Station 3 finishes, starts the next job and ships the finished one.
+  await act(page, "finish");
+  await act(page, "start");
+  await act(page, "transfer");
+  await expectLaneRideHome(page);
+  // At Station 1 a new job takes its card from the post: the card hops across, drawn once all the way.
+  await endTurn(page);
+  await expect(game(page)).toHaveAttribute("data-active", "2");
+  await act(page, "finish");
+  await act(page, "start");
+  await endTurn(page);
+  await expect(game(page)).toHaveAttribute("data-active", "1");
+  await watchCards(page);
+  await act(page, "finish");
+  await act(page, "start");
+  await act(page, "release");
+  await expect(stage).toHaveAttribute("data-animating", "false", { timeout: 10_000 });
+  const hop = await cardFrames(page);
+  // It was in the air on every frame until it landed on the job, and not there before its hop was due.
+  expectTrip(hop, CARD_HOP_MS);
+  expect(hop.filter((f) => f.inPost + f.onJobs + f.inAir !== 7), cardStory(hop)).toEqual([]);
+  expect(pageErrors(page)).toEqual([]);
+});
+
 test("Check round names the first mistake in plain words, and rewind clears it", async ({ page }, info) => {
   await open(page, "#/play", 1440, "dark");
   await start(page);
@@ -106,6 +155,9 @@ test("Check round names the first mistake in plain words, and rewind clears it",
   await expect(coach).toContainText("Round 1, Station 3 went off track");
   await expect(coach).toContainText("Station 3's machine should hold 1 job, and it holds no jobs.");
   await expect(coach).toContainText("If the machine is empty and a job is waiting, start it.");
+  // The layout as it rests, once the shipped job's card is home, its count has popped and the coach has settled.
+  await expect(page.locator("[data-game] [data-animating]")).toHaveAttribute("data-animating", "false", { timeout: 10_000 });
+  await page.waitForTimeout(700);
   await expectCleanLayout(page);
   await shoot(page, "play-check-1440-dark", info);
 
