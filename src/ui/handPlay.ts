@@ -180,6 +180,8 @@ function spread(items: Placed[], wide: number, fixed: DOMRect[]): { el: HTMLElem
 const DRIFT = 34;
 
 type Box = { left: number; top: number; right: number; bottom: number };
+/** How much more covering a count or a flag on the floor costs the coach than covering a machine. */
+const WORDS_WEIGHT = 50;
 const meets = (a: Box, b: Box, pad = 0) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > -pad && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > -pad;
 
 let leaderMasks = 0;
@@ -943,17 +945,20 @@ function gameScreen(link?: GroupLink): GameBoard {
     if (!target) return;
     if (fit !== "desk") return placePhone(target, targetAnchor);
     // Keep clear of every machine, the post, the down flags and the counts above the post and the truck, as near the target as possible.
-    const avoid = [...[1, 2, 3].map((n) => stage.machineBox(n)), stage.postBox()];
+    const avoid: (Box & { words?: boolean })[] = [...[1, 2, 3].map((n) => stage.machineBox(n)), stage.postBox()];
     const host = stageEl.getBoundingClientRect();
     for (const el of [freeCount, shippedCount, ...downTags]) {
       if (el.hidden) continue;
       const r = el.getBoundingClientRect();
-      avoid.push({ left: r.left - host.left, right: r.right - host.left, top: r.top - host.top, bottom: r.bottom - host.top });
+      avoid.push({ left: r.left - host.left, right: r.right - host.left, top: r.top - host.top, bottom: r.bottom - host.top, words: true });
     }
     const safeTop = (root.querySelector(".hud-top")?.getBoundingClientRect().bottom ?? 90) + 24;
     // Overlap with anything on the line costs far more than distance, so the coach covers as little as it can.
-    const overlap = (x: number, y: number) =>
-      avoid.reduce((sum, b) => sum + Math.max(0, Math.min(x + w, b.right + 6) - Math.max(x, b.left - 6)) * Math.max(0, Math.min(y + hgt, b.bottom + 6) - Math.max(y, b.top - 6)), 0);
+    // A count or a flag it would actually cover is words lost, so the coach, however tall, gives way to
+    // them before it would cover any more of a machine or the post. Only covering them counts extra, not
+    // coming near them, so a coach that already stood clear stays where it was.
+    const area = (x: number, y: number, b: Box, pad: number) => Math.max(0, Math.min(x + w, b.right + pad) - Math.max(x, b.left - pad)) * Math.max(0, Math.min(y + hgt, b.bottom + pad) - Math.max(y, b.top - pad));
+    const overlap = (x: number, y: number) => avoid.reduce((sum, b) => sum + area(x, y, b, 6) + (b.words ? area(x, y, b, 0) * (WORDS_WEIGHT - 1) : 0), 0);
     // Search the open band above the line for the least covered spot nearest the target.
     let best: { x: number; y: number; cost: number; width: number } | null = null;
     let w = 352;

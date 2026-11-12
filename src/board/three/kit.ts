@@ -125,13 +125,27 @@ export const PALETTES: Record<"day" | "night", Palette> = {
   },
 };
 
+/** The kit's own geometry, materials and textures, made once and shared by every board. A rebuilt board must not free them. */
+const shared = new WeakSet<object>();
+
+/** Marks a geometry, material or texture as shared by every board, so a rebuilt board keeps it. */
+export function keep<T extends object>(x: T): T {
+  shared.add(x);
+  return x;
+}
+
+/** True for a geometry, material or texture every board shares. */
+export function kept(x: object): boolean {
+  return shared.has(x);
+}
+
 const materials = new Map<string, THREE.MeshStandardMaterial>();
 
 export function mat(color: number, opts: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
   const key = `${color}:${JSON.stringify(opts)}`;
   let m = materials.get(key);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.12, ...opts });
+    m = keep(new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.12, ...opts }));
     materials.set(key, m);
   }
   return m;
@@ -145,7 +159,7 @@ export function box(w: number, h: number, d: number, r = 0.08): THREE.BufferGeom
   const key = `b${w},${h},${d},${r}`;
   let g = geometries.get(key);
   if (!g) {
-    g = new RoundedBoxGeometry(w, h, d, 3, Math.min(r, Math.min(w, h, d) * 0.45));
+    g = keep(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, Math.min(w, h, d) * 0.45)));
     geometries.set(key, g);
   }
   return g;
@@ -155,7 +169,7 @@ export function cyl(top: number, bottom: number, h: number, segments = 24): THRE
   const key = `c${top},${bottom},${h},${segments}`;
   let g = geometries.get(key);
   if (!g) {
-    g = new THREE.CylinderGeometry(top, bottom, h, segments);
+    g = keep(new THREE.CylinderGeometry(top, bottom, h, segments));
     geometries.set(key, g);
   }
   return g;

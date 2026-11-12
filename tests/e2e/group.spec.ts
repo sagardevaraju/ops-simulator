@@ -9,7 +9,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { devices, expect, test, type Browser, type Page } from "@playwright/test";
-import { expectHouseWords, expectNoOverflow, expectNoOverlap, expectPlainWords, twoFrames } from "./helpers";
+import { expectHouseWords, expectLaneRideHome, expectNoOverflow, expectNoOverlap, expectPlainWords, twoFrames, watchCards } from "./helpers";
 
 const PORT = 4191;
 const BASE = `http://localhost:${String(PORT)}`;
@@ -385,6 +385,49 @@ test("a class plays the line by hand together, then makes its call", async ({ br
   await admin.page.getByRole("button", { name: "End session" }).click();
   await admin.page.getByRole("button", { name: "Press again to end it" }).click();
   for (const screen of [admin, ada, bo]) await screen.close();
+});
+
+test("a teammate's shipped job's card rides the return lane home on the other screen, and the free count there rises only as it lands", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const admin = await device(browser, 1440, 900, "#/admin");
+  await admin.page.locator("#admin-code").fill(INSTRUCTOR_CODE);
+  await admin.page.getByLabel("Your name, as your class will see it in chat").fill("Prof Watson");
+  await admin.page.getByRole("button", { name: "Start a class" }).click();
+  const classCode = (await admin.page.locator(".admin-code").innerText()).trim();
+  const ada = await device(browser, 1440, 900, "#/join");
+  await join(ada.page, "start", classCode, "Ada");
+  const groupCode = (await ada.page.locator(".group-side .room-code").innerText()).trim();
+  const bo = await device(browser, 1440, 900, "#/join");
+  await join(bo.page, "join", groupCode, "Bo");
+  await expect(ada.page.locator(".group-member")).toHaveText([/^Ada \(you\)/, /^Bo/], { timeout: 15_000 });
+  for (const p of [ada.page, bo.page]) await p.locator("[data-start]").click();
+  await expect(board(ada.page)).toHaveAttribute("data-active", "3");
+
+  // A ship is two moves in the group's log: the card to the post, then the job to the truck. Ada's
+  // screen takes them in two updates whenever its once a second poll falls between them, which once
+  // left her card to jump into the post in place. So Bo's job move reaches the server only once Ada's
+  // screen has drawn the card leaving the job, and the card must still ride the lane home.
+  let split = false;
+  await bo.page.route("**/api/action", async (route) => {
+    const action = (route.request().postDataJSON() as { action?: { kind?: string; toZone?: string } } | null)?.action;
+    if (action?.kind === "move" && action.toZone === "shipped") {
+      const left = () => (window as unknown as { cardFrames?: { inAir: number }[] }).cardFrames?.some((f) => f.inAir > 0) ?? false;
+      split = await ada.page.waitForFunction(left, undefined, { timeout: 15_000 }).then(
+        () => true,
+        () => false,
+      );
+    }
+    await route.continue();
+  });
+  // Every frame on Ada's screen. While the card is on its way, news from the server and a click on a
+  // machine both draw her board again: the click is made in her page on the first frame the card is
+  // seen on the lane, so it is mid ride however slow the machine.
+  await watchCards(ada.page, '[data-select="1"]');
+  // Bo plays Station 3 on his own screen and ships the first job. It reaches Ada through the class server.
+  await playTurn(bo.page);
+  await expectLaneRideHome(ada.page);
+  expect(split, "Ada's card left the job before Bo's job move reached the server").toBe(true);
+  for (const p of [admin, ada, bo]) await p.close();
 });
 
 /** One person on their own phone: a touch screen, held upright or sideways. */
