@@ -18,7 +18,7 @@ const SIZES = [
 const ONE_SCREEN = new Set(["1024x768", "1280x720", "1440x760", "1440x900", "1920x1080"]);
 
 /** Everything a visitor must see on the home page, in the order a narrow window stacks it. */
-const PARTS = ["h1", "[data-cta=play]", ".home-board[data-method=push]", ".home-board[data-method=push] .home-board-nums", ".home-board[data-method=conwip]", ".home-board[data-method=conwip] .home-board-nums", ".home-learn li >> nth=0", ".home-learn li >> nth=1", ".home-learn li >> nth=2", "[data-route=decide]", "[data-route=simulate]"];
+const PARTS = ["h1", "[data-cta=play]", ".home-board[data-method=push]", ".home-board[data-method=push] .home-board-nums", ".home-board[data-method=conwip]", ".home-board[data-method=conwip] .home-board-nums", ".home-learn li >> nth=0", ".home-learn li >> nth=1", ".home-learn li >> nth=2", "[data-route=decide]", "[data-route=simulate]", "[data-route=trailer]"];
 
 /**
  * Header A: the brand left and one switch centred on the window, with exactly Play, Plan and Watch.
@@ -72,6 +72,14 @@ for (const size of SIZES) {
     for (const target of ["[data-cta=play]", ".home-route:has([data-route=decide])", ".home-route:has([data-route=simulate])"]) {
       expect((await page.locator(target).boundingBox())!.height, target).toBeGreaterThanOrEqual(44);
     }
+    // The two quiet links are 44px tall on a phone or tablet, and at least 32px on a short laptop, where a mouse points at them.
+    for (const target of ["[data-route=join]", "[data-route=trailer]"]) {
+      expect((await page.locator(target).boundingBox())!.height, target).toBeGreaterThanOrEqual(size.width < 1024 || size.height > 800 ? 44 : 32);
+    }
+    // The class line never slips under the learn strip, where it would be hidden.
+    const classLine = (await page.locator(".home-class").boundingBox())!;
+    const learn = (await page.locator(".home-learn").boundingBox())!;
+    expect(classLine.y + classLine.height <= learn.y || classLine.y >= learn.y + learn.height, "the class line clear of the learn strip").toBe(true);
     // The board's figures stay readable, and its chip never runs into them.
     for (const method of ["push", "conwip"] as const) {
       const chip = (await board(page, method).locator(".chip").boundingBox())!;
@@ -95,6 +103,18 @@ for (const size of SIZES) {
     await expect(page.locator("[data-route=simulate]")).toHaveCount(1);
     expect(await page.locator("[data-route=decide]").getAttribute("href")).toMatch(/#\/decide$/);
     expect(await page.locator("[data-route=simulate]").getAttribute("href")).toMatch(/#\/simulate$/);
+    // The trailer link sits by the class link, a quiet text link in the same size and colour, and it never moves the boards.
+    const trailer = page.locator("[data-route=trailer]");
+    await expect(trailer).toHaveText("Watch the trailer");
+    expect(await trailer.getAttribute("href")).toMatch(/#\/trailer$/);
+    await expect(page.locator(".home-class a")).toHaveText(["In a class? Join with a code", "Watch the trailer"]);
+    const look = (e: Element) => [getComputedStyle(e).fontSize, getComputedStyle(e).fontWeight, getComputedStyle(e).color].join(" ");
+    expect(await trailer.evaluate(look)).toBe(await page.locator("[data-route=join]").evaluate(look));
+    if (size.width >= 375) expect((await trailer.boundingBox())!.y, "one row with the class link").toBe((await page.locator("[data-route=join]").boundingBox())!.y);
+    const stage = await page.locator(".home-stage").boundingBox();
+    await trailer.evaluate((e: HTMLElement) => (e.style.display = "none"));
+    expect(await page.locator(".home-stage").boundingBox(), "the boards stay put").toEqual(stage);
+    await trailer.evaluate((e: HTMLElement) => (e.style.display = ""));
     // No dashes and no semicolons in the page's prose.
     for (const text of await page.locator("h1, .lede, .home-cta, .home-route, .home-learn").allInnerTexts()) expect(text).not.toMatch(/[-–—;]/);
     await expect(page.getByRole("link", { name: "For instructors" })).toHaveCount(0);
