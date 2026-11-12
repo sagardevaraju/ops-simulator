@@ -14,6 +14,7 @@ import { liveRoundScreen } from "../ui/liveRound";
 import type { Screen } from "../ui/screen";
 import { simulateScreen } from "../ui/simulate";
 import { testTabScreen } from "../ui/testTab";
+import { trailerScreen } from "../ui/trailer";
 import { COPYRIGHT } from "../ui/copyright";
 
 // The site's name, by Sagar's decision of 2026-11-04. The meta description in index.html keeps the full project name.
@@ -114,6 +115,8 @@ function screenFor(hash: string): Screen {
   if (parts[0] === "play" && parts.length === 1) return handPlayScreen();
   if (parts[0] === "decide" && parts.length === 1) return decisionGameScreen();
   if (parts[0] === "_checks" && parts.length === 1) return testTabScreen();
+  // The trailer. Not in the header's switch, and the home page links to it under the routes.
+  if (parts[0] === "trailer" && parts.length === 1) return trailerScreen();
   // Group play. Neither is in the header's switch, and the home page links to the join screen only.
   if (parts[0] === "join" && parts.length === 1) return liveRoundScreen();
   if (parts[0] === "admin" && parts.length === 1) return adminViewScreen();

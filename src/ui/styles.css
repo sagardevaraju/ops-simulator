@@ -3198,6 +3198,107 @@ table.cases tr.is-failing td {
   }
 }
 
+/* ---------- The trailer ---------- */
+
+/* One column, centred like the not found page: the heading, the video, the ways on, then the video in words. */
+.trailer {
+  max-width: 64rem;
+  margin: 0 auto;
+  display: grid;
+  gap: var(--s-6);
+}
+
+.trailer-head {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.trailer-figure {
+  margin: 0;
+  display: grid;
+  gap: var(--s-2);
+}
+
+/* The box is 16 by 9 before a single frame loads, so nothing below it moves. It fills the column, and on a
+   laptop it stays short enough that the heading, the video and Play fit in one window. */
+.trailer-video {
+  display: block;
+  width: 100%;
+  min-width: min(100%, 20rem);
+  max-width: min(100%, calc((100svh - 19rem) * 16 / 9));
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: var(--sunken);
+  border-radius: var(--r-3);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow);
+}
+
+.trailer-video:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: var(--r-3);
+}
+
+.trailer-caption {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.trailer-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3) var(--s-6);
+}
+
+.trailer-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.trailer-link:hover {
+  color: var(--ink);
+}
+
+.trailer-text {
+  display: grid;
+  gap: var(--s-3);
+  padding-top: var(--s-6);
+  border-top: 1px solid var(--border);
+}
+
+.trailer-text ol {
+  margin: 0;
+  padding-left: 1.5rem;
+  display: grid;
+  gap: var(--s-2);
+  max-width: var(--measure);
+}
+
+.trailer-text li {
+  padding-left: var(--s-1);
+}
+
+.trailer-text li::marker {
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+/* A phone held sideways: the video takes most of the window's height, so it fits whole once scrolled to. */
+@media (max-height: 540px) {
+  .trailer-video {
+    max-width: min(100%, calc((100svh - 4rem) * 16 / 9));
+  }
+}
+
 /* The decision game's flat drawing, for a browser without WebGL */
 .floor-frame {
   background: var(--floor-paint);
