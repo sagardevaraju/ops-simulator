@@ -89,6 +89,8 @@ for (const size of SIZES) {
     await expect(shows).toHaveCount(6);
     await expect(shows.nth(1)).toContainText("every job carries a card");
     await expect(shows.nth(3)).toHaveText("After 160 rounds both lines have shipped about the same, 105 and 103. MRP has 48 jobs on the floor and the card line has 12.");
+    // The close names all three of the header's ways in, as the video does.
+    await expect(shows.nth(5)).toHaveText("It closes on the three ways in: Play, Plan and Watch. Then come the site's name and address.");
 
     // No dashes and no semicolons in the page's words, the fallback inside the video included.
     for (const text of [await page.locator("main").innerText(), (await page.locator("main").textContent())!]) expect(text).not.toMatch(/[-–—;]/);

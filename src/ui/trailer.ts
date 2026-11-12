@@ -20,7 +20,7 @@ const SHOWS = [
   "The same line on the same luck, MRP above and cards below. MRP never looks at the floor, so when a machine goes down it keeps starting jobs while the cards wait.",
   "After 160 rounds both lines have shipped about the same, 105 and 103. MRP has 48 jobs on the floor and the card line has 12.",
   "A class joins with one code, and the instructor sees every group. Each group plays one board together.",
-  "It closes on the two ways in, Play and Plan.",
+  "It closes on the three ways in: Play, Plan and Watch. Then come the site's name and address.",
 ];
 
 export function trailerScreen(): Screen {
