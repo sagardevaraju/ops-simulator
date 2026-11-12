@@ -330,16 +330,25 @@ export function flowRack(p: Palette): THREE.Group {
  * Where slot i of a rack holds its crate, front row first and right aligned toward the machine. A
  * rack given two layers stacks crates past its slots on top of the first layer, back row first, so
  * the stack hides as little as it can and every job in a long queue is still drawn.
+ *
+ * In snake order every other row runs the other way, so the queue winds through the rack like a
+ * line of people: a crate moving up one place steps along its row, or at a row's end steps straight
+ * into the row ahead or down a layer, and never cuts across a row of other crates.
  */
-export function rackSlot(i: number, layers = 1): THREE.Vector3 | null {
+export function rackSlot(i: number, layers = 1, snake = false): THREE.Vector3 | null {
   const { slots, tiers, slotStep, tierDepth, tierRise, deckHeight } = RACK;
   const perLayer = slots * tiers;
   if (i >= perLayer * layers) return null;
   const layer = Math.floor(i / perLayer);
   const row = Math.floor((i % perLayer) / slots);
   const tier = layer === 0 ? row : tiers - 1 - row;
-  const slot = i % slots;
+  const slot = snake && rackRow(i) % 2 === 1 ? slots - 1 - (i % slots) : i % slots;
   return new THREE.Vector3(((slots - 1) / 2) * slotStep - slot * slotStep, deckHeight + tier * tierRise + layer * CRATE, (1 - tier) * tierDepth);
+}
+
+/** The row of a rack slot i, counted from the front of the queue through both layers. */
+export function rackRow(i: number): number {
+  return Math.floor(i / RACK.slots);
 }
 
 export function pallet(p: Palette, w = 3.6, d = 3.2): THREE.Group {

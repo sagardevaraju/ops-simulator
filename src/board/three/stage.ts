@@ -15,7 +15,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { canvas, keep, kept, mat, texture, PALETTES, type Palette } from "./kit";
-import { cardCabinet, cardTag, conveyor, crate, flowRack, outboundTable, packer, press, RACK, RACK_WIDTH, rackSlot, rawStock, robotArm, truck, type CardLook, type Machine } from "./models";
+import { CRATE, cardCabinet, cardTag, conveyor, crate, flowRack, outboundTable, packer, press, RACK, RACK_WIDTH, rackRow, rackSlot, rawStock, robotArm, truck, type CardLook, type Machine } from "./models";
 
 /** Where everything stands on the floor, in world units. The line runs along x, its front faces +z. */
 export const LAYOUT = {
@@ -58,6 +58,30 @@ const HOP_SHARE = 0.3;
 const LANE_SHARE = 0.55;
 /** Where a card's foot stands on a crate, from the crate's own origin. Matches the clip in crate(). */
 const CARD_ON_CRATE = new THREE.Vector3(0, 1.18, 0.375);
+/**
+ * Where every card is drawn once, a job goes into a machine and comes out of it through the open
+ * front, never through a column, a wall or the press's ram. This is how far in front of a machine's
+ * centre it passes, clear of the machine's base, its control panel and the racks' front edge.
+ */
+const FRONT_Z = 2.75;
+/**
+ * Where every card is drawn once, how far forward a job stands in a machine, so its card stands clear
+ * of the press's ram and of the packer's roof as the camera sees it.
+ */
+export const BED_FORWARD: Record<number, number> = { 1: 0.7, 3: 0.45 };
+/** Where every card is drawn once, the share of a round a job's move may take, so no move is still going when the next round comes. */
+const MOVE_SHARE = 0.85;
+/**
+ * A rack's queue steps up in turn, front first, where every card is drawn once: each row's step starts
+ * this share of a step after the row ahead's, so a crate stepping into the next row finds its spot clear.
+ * A step down a layer waits longer, since the crate below must be wholly out of the way first.
+ */
+const ROW_GAP = 0.32;
+const LAYER_GAP = 0.7;
+/** The share of its time a job arriving at a rack spends coming down into its spot, at the end of its way. */
+const ARRIVE_SHARE = 0.36;
+/** How high a card in a crate's clip stands above the crate's foot, a kanban card's larger one included. */
+const CARD_TOP = 2.65;
 
 /** A job on the board: its card's look, and the box that card goes home to (as "box.K.2"), if it has one. */
 export type JobView = { id: number; card: CardLook | null; home?: string | null };
@@ -113,7 +137,11 @@ export type StageOptions = {
   onHover?(target: Target | null): void;
   /** Called with the number of cards standing in the post, which lags the engine while a card rides home. */
   onCardsShown?(free: number, landed: boolean): void;
-  /** Called with the shipped count as crates reach the truck, so the number moves when the job arrives. */
+  /**
+   * Called with the shipped count as crates reach the truck, so the number moves when the job arrives.
+   * Where every card is drawn once (liveCards) it is called with the engine's count at every round
+   * instead: a job counts as shipped as it leaves the line, the moment its card lifts off for home.
+   */
   onShippedShown?(shipped: number, arrived: boolean): void;
   /** Called as a kanban card lands back in its owner's box, so the screen can count it free again. */
   onCardHome?(box: string): void;
@@ -136,7 +164,7 @@ export type StageOptions = {
 export type StageView = "standard" | "side" | "portrait";
 
 /** The camera's turn about the vertical and its tilt down onto the floor, in radians, for each view. */
-const VIEWS: Record<StageView, { yaw: number; pitch: number }> = {
+export const VIEWS: Record<StageView, { yaw: number; pitch: number }> = {
   standard: { yaw: -0.26, pitch: 0.84 },
   side: { yaw: -0.03, pitch: 0.7 },
   // A phone held upright: the camera swings round to the head of the line and looks further down,
@@ -301,28 +329,98 @@ function floorTexture(p: Palette, size: { w: number; d: number; x0: number; z0: 
 }
 
 type Dimmable = { material: THREE.MeshStandardMaterial; base: THREE.Color };
-type Tween = { obj: THREE.Object3D; points: THREE.Vector3[]; t0: number; dur: number; hop: number; shrink?: boolean; gentle?: boolean; size?: (e: number) => number; aim?: () => THREE.Vector3; done?: () => void };
+/**
+ * A move along points over dur milliseconds. hop lifts it in one arc over the whole way, or rise, when
+ * given, lifts it by its own amount at each point of the way instead. settle marks a move into or in a
+ * rack, which a new round finishes at once rather than turn it mid way, to goal when the move has more legs to go.
+ */
+type Tween = { obj: THREE.Object3D; points: THREE.Vector3[]; t0: number; dur: number; hop: number; shrink?: boolean; gentle?: boolean; size?: (e: number) => number; rise?: (e: number) => number; settle?: boolean; goal?: THREE.Vector3; aim?: () => THREE.Vector3; done?: () => void };
 /** A crate on the board, as the stage keeps it. See Stage.crates. */
 type CrateEntry = {
   obj: THREE.Group;
   zone: string;
+  /** The job's place in its zone's queue when last drawn. */
+  index: number;
   card: CardLook | null;
   home: string | null;
   shown: CardLook | null;
   token: number;
   flying: THREE.Object3D | null;
-  /** A move that waits until the job's card is on it. */
-  hold: { to: THREE.Vector3; dur: number; hop: number } | null;
+  /** A move that waits until the job's card is on it, from the zone the job was in. */
+  hold: { to: THREE.Vector3; dur: number; hop: number; from?: string } | null;
   /** The old card still in the clip, counted as on its way home, which leaves as the new one lands. */
   leaving: { look: CardLook; home: string } | null;
 };
+/** A job's move into or within a rack, timed once every job's place in the round is known. */
+type RackMove = { entry: CrateEntry; zone: string; at: THREE.Vector3; from: number; to: number; arriving: string | null; fresh: boolean };
+
+/** The share of the way an eased move has gone at a share of its time, turned round: the time at which it has gone a share of the way. */
+function easeTimeOf(share: number): number {
+  const s = Math.min(1, Math.max(0, share));
+  return s < 0.5 ? Math.cbrt(s / 4) : 1 - Math.cbrt(2 * (1 - s)) / 2;
+}
+
+/** A lift that rises and falls once over the stretch of a way from share e0 to e1, and is nothing elsewhere. */
+const liftOver = (h: number, e0: number, e1: number) => (e: number) => (e > e0 && e < e1 ? Math.sin((Math.PI * (e - e0)) / (e1 - e0)) * h : 0);
+
+/** A job's way to a new spot: the points it passes, how high it is lifted at each share of the way, and the share spent pulling clear of where it stood. */
+export type JobWay = { points: THREE.Vector3[]; rise: (e: number) => number; clear: number };
+
+/**
+ * The way a job takes from where it stands to a new spot. Into a machine from a rack it pulls
+ * straight out of the rack, rides along in front of the line, and slides in through the machine's
+ * open front. Out of a machine into the next rack it slides out the same way, then hops to its
+ * slot. Any other move is a straight slide, or a hop when it changes zone. clear is the share of the
+ * way spent pulling clear of its old spot. carded says the rack's crates carry cards, which a job
+ * rising over them clears too. Used where every card is drawn once.
+ */
+export function jobWay(from: THREE.Vector3, fromZone: string, toZone: string, to: THREE.Vector3, carded: boolean): JobWay {
+  const start = from.clone();
+  const machineOf = (zone: string) => (zone.startsWith("machine.") ? LAYOUT.machine[Number(zone.split(".")[1])] : undefined);
+  const length = (pts: THREE.Vector3[]) => pts.slice(1).reduce((sum, q, n) => sum + q.distanceTo(pts[n]!), 0);
+  const into = machineOf(toZone);
+  const outOf = machineOf(fromZone);
+  if (into && fromZone !== toZone && fromZone.startsWith("inbound.")) {
+    const front = new THREE.Vector3(into.x, to.y, into.z + FRONT_Z);
+    const pulled = start.z < front.z - 0.01 ? [new THREE.Vector3(start.x, start.y, front.z)] : [];
+    const points = [start, ...pulled, front, to];
+    const total = length(points) || 1;
+    const out = pulled.length ? start.distanceTo(pulled[0]!) / total : 0;
+    const along = (length(points) - front.distanceTo(to)) / total;
+    // A low lift along the front of the line, and none as it slides in under the machine.
+    return { points, rise: liftOver(1.0, out, along), clear: out };
+  }
+  const rack = toZone.startsWith("inbound.") ? LAYOUT.rack[Number(toZone.split(".")[1])] : undefined;
+  if (rack && fromZone !== toZone && (outOf || fromZone === "raw")) {
+    // Out of the machine's front, or forward off the raw stock pallet, then along the front of the line.
+    const lane = rack.z + FRONT_Z;
+    const pulled = start.z < lane - 0.01 ? [new THREE.Vector3(start.x, start.y, lane)] : [];
+    const facing = new THREE.Vector3(to.x, start.y, lane);
+    // Into a slot behind the front row, or on the layer above, it rises clear of the crates in front of it
+    // and their cards, goes back over them, and comes straight down into its slot.
+    const tier = Math.round(1 - (to.z - rack.z) / RACK.tierDepth);
+    const layer = Math.round((to.y - RACK.deckHeight - tier * RACK.tierRise) / CRATE);
+    const ahead = tier >= 1 ? to.y - RACK.tierRise : layer >= 1 ? to.y - CRATE : null;
+    const tall = carded ? CARD_TOP : CRATE;
+    const over = ahead === null ? [] : [new THREE.Vector3(to.x, ahead + tall + 0.05, lane), new THREE.Vector3(to.x, ahead + tall + 0.05, to.z)];
+    const points = [start, ...pulled, facing, ...over, to];
+    const total = length(points) || 1;
+    const out = pulled.length ? start.distanceTo(pulled[0]!) / total : 0;
+    const along = length([start, ...pulled, facing]) / total;
+    return { points, rise: liftOver(1.0, out, along), clear: out };
+  }
+  const hop = fromZone !== toZone ? 1.6 : 0;
+  return { points: [start, to], rise: (e) => Math.sin(Math.PI * e) * hop, clear: 0 };
+}
+
 
 /** A card's size along a flight, from one size to another over the part of the way between from and to. */
 const resize = (a: number, b: number, from: number, to: number) => (e: number) => a + (b - a) * Math.min(1, Math.max(0, (e - from) / (to - from)));
 
 const ease = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
 
-function along(points: THREE.Vector3[], u: number, out: THREE.Vector3): THREE.Vector3 {
+/** The point a share u of the way along a path of points, by length. */
+export function along(points: THREE.Vector3[], u: number, out: THREE.Vector3): THREE.Vector3 {
   if (points.length === 1) return out.copy(points[0]!);
   const lengths: number[] = [];
   let total = 0;
@@ -390,6 +488,9 @@ export class Stage {
   /** How long a card's hop and a CONWIP card's flight home take in the round being drawn, where every card is drawn once. */
   private hopMs = CARD_MS;
   private laneMs = FLIGHT_MS;
+  /** The longest a job's move may take in the round being drawn, where every card is drawn once, and when that round was drawn. */
+  private moveCap = Infinity;
+  private roundStart = 0;
   /** One card per slot in the post, made with the post and shown or hidden as cards come and go. */
   private postCards: THREE.Object3D[] = [];
   /** Cards standing in the post when it was last drawn. */
@@ -783,20 +884,23 @@ export class Stage {
     const [kind, kText] = zone.split(".");
     const k = Number(kText);
     if (kind === "inbound") {
-      // Where every card is drawn once, a rack of carded jobs stacks a second layer rather than leave any out.
-      const s = rackSlot(i, this.opts.liveCards && this.setup.releaseSlots > 0 ? 2 : 1);
+      // Where every card is drawn once, a rack of carded jobs stacks a second layer rather than leave any
+      // out, and the queue winds through the rack in snake order, so it steps up without crossing itself.
+      const s = rackSlot(i, this.opts.liveCards && this.setup.releaseSlots > 0 ? 2 : 1, !!this.opts.liveCards);
       return s ? s.add(LAYOUT.rack[k]!) : null;
     }
-    if (kind === "machine") return this.machines[k]!.bed.clone().add(LAYOUT.machine[k]!).add(new THREE.Vector3(0, i * 1.2, 0));
+    if (kind === "machine") return this.machines[k]!.bed.clone().add(LAYOUT.machine[k]!).add(new THREE.Vector3(0, i * 1.2, this.opts.liveCards ? (BED_FORWARD[k] ?? 0) : 0));
     if (kind === "outbound" && k === 3) return new THREE.Vector3(LAYOUT.conveyor.x + 1.0 - i * 1.3, 0.92, LAYOUT.conveyor.z);
     // 2 card kanban's finished piles, two crates wide on a low table, then a layer up.
     if (kind === "outbound") return outboundSpot(k).add(new THREE.Vector3(-0.65 + (i % 2) * 1.3, 0.42 + Math.floor(i / 2) * 1.2, 0));
     return null;
   }
 
-  private tween(obj: THREE.Object3D, points: THREE.Vector3[], dur: number, hop: number, extra: Partial<Tween> = {}): void {
+  /** A move that starts delay milliseconds from now, holding where it starts until then. */
+  private tween(obj: THREE.Object3D, points: THREE.Vector3[], dur: number, hop: number, extra: Partial<Tween> = {}, delay = 0): void {
     this.tweens = this.tweens.filter((t) => t.obj !== obj);
-    this.tweens.push({ obj, points, t0: performance.now(), dur: dur * (this.opts.slow ?? 1), hop, ...extra });
+    const slow = this.opts.slow ?? 1;
+    this.tweens.push({ obj, points, t0: performance.now() + delay * slow, dur: dur * slow, hop, ...extra });
   }
 
   /**
@@ -838,7 +942,7 @@ export class Stage {
           const flyOn = fly && job.card !== null;
           const obj = crate(p, flyOn ? null : job.card);
           this.jobLayer.add(obj);
-          entry = { obj, zone, card: job.card, home, shown: flyOn ? null : job.card, token: 0, flying: null, hold: null, leaving: null };
+          entry = { obj, zone, index: i, card: job.card, home, shown: flyOn ? null : job.card, token: 0, flying: null, hold: null, leaving: null };
           this.crates.set(job.id, entry);
           if (move && job.id > this.lastMaxId) {
             // A new job comes off the raw stock.
@@ -912,9 +1016,17 @@ export class Stage {
     const round = roundMs ?? Infinity;
     this.hopMs = Math.min(CARD_MS, HOP_SHARE * round);
     this.laneMs = Math.min(FLIGHT_MS, LANE_SHARE * round);
+    // A job's move takes no more than a share of the round, so it never has to turn mid way when the next round comes.
+    this.moveCap = MOVE_SHARE * round;
+    this.roundStart = performance.now();
     this.endCardMoves(move);
+    this.settleRacks(move);
     const seen = new Set<number>();
     let onPallet = 0;
+    // Moves into and within the racks, timed once every job's place is known, and how long each rack's
+    // front job takes to pull clear of its slot on its way into the machine.
+    const rackMoves: RackMove[] = [];
+    const leads: Record<string, number> = {};
     for (const [zone, jobs] of Object.entries(view.zones)) {
       jobs.forEach((job, i) => {
         const at = this.place(zone, i);
@@ -929,19 +1041,22 @@ export class Stage {
           const waits = fresh && this.cardsFly && job.card !== null && home !== null;
           const obj = crate(p, waits ? null : job.card);
           this.jobLayer.add(obj);
-          entry = { obj, zone, card: job.card, home, shown: waits ? null : job.card, token: 0, flying: null, hold: null, leaving: null };
+          entry = { obj, zone, index: i, card: job.card, home, shown: waits ? null : job.card, token: 0, flying: null, hold: null, leaving: null };
           this.crates.set(job.id, entry);
           if (waits) {
             obj.position.copy(this.palletSpot(onPallet++));
-            entry.hold = { to: at, dur: MOVE_MS + 120, hop: 2.2 };
+            entry.hold = { to: at, dur: MOVE_MS + 120, hop: 2.2, from: "raw" };
             this.waitForCard(job.id, home);
           } else if (fresh) {
             const from = this.palletSpot(0);
             obj.position.copy(from);
-            this.tween(obj, [from, at], MOVE_MS + 120, 2.2);
+            if (zone.startsWith("inbound.")) rackMoves.push({ entry, zone, at, from: i, to: i, arriving: "raw", fresh: true });
+            else this.tween(obj, [from, at], Math.min(MOVE_MS + 120, this.moveCap), 2.2);
           } else obj.position.copy(at);
           return;
         }
+        const was = entry.index;
+        entry.index = i;
         if (entry.card !== job.card) {
           entry.token++;
           if (!this.cardsFly) {
@@ -962,7 +1077,7 @@ export class Stage {
             if (job.card && home) {
               // The job holds where it is until its new card is on it.
               const changed = entry.zone !== zone;
-              entry.hold = { to: at, dur: changed ? MOVE_MS : SHIFT_MS, hop: changed ? 1.6 : 0 };
+              entry.hold = { to: at, dur: changed ? MOVE_MS : SHIFT_MS, hop: changed ? 1.6 : 0, from: entry.zone };
               entry.zone = zone;
               this.waitForCard(job.id, home);
               return;
@@ -973,9 +1088,27 @@ export class Stage {
           this.clipCard(entry, entry.card);
         }
         entry.home = home;
+        if (move && zone.startsWith("inbound.") && entry.obj.position.distanceTo(at) > 0.001) {
+          rackMoves.push({ entry, zone, at, from: was, to: i, arriving: entry.zone === zone ? null : entry.zone, fresh: false });
+          entry.zone = zone;
+          return;
+        }
+        if (move && zone.startsWith("machine.") && entry.zone.startsWith("inbound.") && entry.obj.position.distanceTo(at) > 0.001) {
+          // The rack's front job pulls clear of its slot before the queue behind it steps up.
+          const { dur, clear } = this.goTo(entry, zone, at);
+          leads[entry.zone] = Math.max(leads[entry.zone] ?? 0, easeTimeOf(clear) * dur);
+          entry.zone = zone;
+          return;
+        }
+        if (move && entry.obj.position.distanceTo(at) > 0.001) {
+          this.goTo(entry, zone, at);
+          entry.zone = zone;
+          return;
+        }
         this.moveCrate(entry, zone, at, move);
       });
     }
+    this.timeRacks(rackMoves, leads);
     // Cards that come off shipped jobs leave as their crates leave the line.
     const lane: THREE.Vector3[] = [];
     const off: { from: THREE.Vector3; look: CardLook; home: string }[] = [];
@@ -1000,7 +1133,8 @@ export class Stage {
           off.push({ from, look: entry.card, home: entry.home });
         }
       }
-      this.shipCrate(entry);
+      // The job counted as shipped as it left the line, so the ride into the truck adds nothing to the count.
+      this.shipCrate(entry, undefined, false);
     }
     // Waiting jobs take a card as soon as one stands in its box, from the slot it stands in. Cards
     // coming home set off after, so each aims at the slot it will fill.
@@ -1024,15 +1158,105 @@ export class Stage {
     entry.zone = zone;
   }
 
-  /** A shipped job rides into the truck, which dips as it lands. then runs once it is in. */
-  private shipCrate(entry: CrateEntry, then?: () => void): void {
+  /**
+   * Where every card is drawn once, a job moves to another zone, or along its own, by the way that
+   * keeps it and its card clear of the machines: into and out of a machine through its open front.
+   * Says how long the move takes and the share of its way spent pulling clear of where it stood.
+   */
+  private goTo(entry: CrateEntry, zone: string, at: THREE.Vector3): { dur: number; clear: number } {
+    const changed = entry.zone !== zone;
+    const r = this.route(entry.obj.position, entry.zone, zone, at);
+    const dur = Math.min(changed ? MOVE_MS : SHIFT_MS, this.moveCap);
+    this.tween(entry.obj, r.points, dur, 0, { rise: r.rise });
+    return { dur, clear: r.clear };
+  }
+
+  /** The way a job takes from where it stands to a new spot, on this floor. See jobWay. */
+  private route(from: THREE.Vector3, fromZone: string, toZone: string, to: THREE.Vector3): JobWay {
+    return jobWay(from, fromZone, toZone, to, this.setup.releaseSlots > 0);
+  }
+
+  /**
+   * Times the round's moves into and within each rack, where every card is drawn once. The queue
+   * steps up in turn from the front: the front row first, then the crate stepping into it from the row
+   * behind, then that row, and so on, each a share of a step after the one ahead, so no crate passes
+   * through another. All of it starts once the front job has pulled clear of its slot, and fits in the
+   * round. A job arriving at the back of the queue lands as the last step ends, in the spot it frees.
+   */
+  private timeRacks(moves: RackMove[], leads: Record<string, number>): void {
+    for (const zone of new Set(moves.map((m) => m.zone))) {
+      const mine = moves.filter((m) => m.zone === zone);
+      const steps = mine.filter((m) => m.arriving === null);
+      const lead = leads[zone] ?? 0;
+      // A step along a row has an even phase, a step into the row ahead the odd one between.
+      const phase = (m: RackMove) => (rackRow(m.from) > rackRow(m.to) ? 2 * rackRow(m.to) + 1 : 2 * rackRow(m.to));
+      const top = steps.length ? Math.max(...steps.map(phase)) : -1;
+      // Offsets in steps: the step down a layer, from the top layer's back row (row 3) to the bottom's (row 2), is phase 5.
+      const offsets = [0];
+      for (let q = 1; q <= Math.max(0, top); q++) offsets.push(offsets[q - 1]! + (q === 5 || q === 6 ? LAYER_GAP : ROW_GAP));
+      const span = top >= 0 ? offsets[top]! + 1 : 0;
+      // A job arriving at the back of a queue that stepped up comes down into the spot the last step
+      // frees, in about the last third of its way, so that step must be clear of the spot by then.
+      const arriving = mine.filter((m) => m.arriving !== null).map((m) => ({ m, dur: Math.min(m.fresh ? MOVE_MS + 120 : MOVE_MS, this.moveCap) }));
+      const landing = Math.max(0, ...arriving.map((a) => ARRIVE_SHARE * a.dur));
+      // The last step is clear of its old spot once it has gone most of the way, or all of it when it steps down a layer.
+      const freed = top >= 0 ? offsets[top]! + (top === 5 ? 1 : 0.69) : 0;
+      let step = span > 0 ? Math.min(SHIFT_MS, (this.moveCap - lead) / span) : 0;
+      if (span > 0 && landing > 0) step = Math.min(step, (this.moveCap - lead - landing) / freed);
+      step = span > 0 ? Math.max(1, step) : 0;
+      for (const m of steps) this.tween(m.entry.obj, [m.entry.obj.position.clone(), m.at], step, 0, { settle: true }, lead + offsets[phase(m)]! * step);
+      const end = Math.max(lead + span * step, top >= 0 ? lead + freed * step + landing : 0);
+      for (const { m, dur } of arriving) {
+        // It sets off at once, so it is out of the machine before the next job comes in, rides to the
+        // front of its slot, and goes in from there to land as the last step ends.
+        const r = this.route(m.entry.obj.position, m.arriving!, zone, m.at);
+        const total = r.points.slice(1).reduce((sum, q, n) => sum + q.distanceTo(r.points[n]!), 0) || 1;
+        const facing = r.points.findIndex((q, n) => n > 0 && Math.abs(q.x - m.at.x) < 1e-6 && Math.abs(q.z - (LAYOUT.rack[Number(zone.split(".")[1])]!.z + FRONT_Z)) < 1e-6);
+        if (facing <= 0) {
+          this.tween(m.entry.obj, r.points, dur, 0, { rise: r.rise, settle: true }, Math.max(0, end - dur));
+          continue;
+        }
+        const first = r.points.slice(0, facing + 1);
+        const rest = r.points.slice(facing);
+        const firstLen = first.slice(1).reduce((sum, q, n) => sum + q.distanceTo(first[n]!), 0);
+        const d1 = (dur * firstLen) / total;
+        const d2 = dur - d1;
+        const share = firstLen / total;
+        const obj = m.entry.obj;
+        const t1 = performance.now();
+        const slow = this.opts.slow ?? 1;
+        this.tween(obj, first, Math.max(1, d1), 0, {
+          rise: (e) => r.rise(e * share),
+          settle: true,
+          goal: m.at,
+          done: () => this.tween(obj, rest, Math.max(1, d2), 0, { settle: true }, Math.max(0, (t1 + (end - d2) * slow - performance.now()) / slow)),
+        });
+      }
+    }
+  }
+
+  /** A new round finishes every rack step still going at once, so the queue steps up from clean slots. */
+  private settleRacks(move: boolean): void {
+    if (!move) return;
+    for (const tw of this.tweens.filter((t) => t.settle)) {
+      tw.obj.position.copy(tw.goal ?? tw.points[tw.points.length - 1]!);
+      tw.obj.scale.setScalar(1);
+    }
+    this.tweens = this.tweens.filter((t) => !t.settle);
+  }
+
+  /** A shipped job rides into the truck, which dips as it lands. then runs once it is in. counts says whether its arrival adds one to the shipped count shown. */
+  private shipCrate(entry: CrateEntry, then?: () => void, counts = true): void {
     const rear = new THREE.Vector3(LAYOUT.truck.x - 1.6, 1.0, LAYOUT.truck.z);
-    this.tween(entry.obj, [entry.obj.position.clone(), rear], MOVE_MS, 1.2, {
+    // Where every card is drawn once, the ride fits the round, so it is out of the way of the next job into the packer.
+    this.tween(entry.obj, [entry.obj.position.clone(), rear], this.opts.liveCards ? Math.min(MOVE_MS, this.moveCap) : MOVE_MS, 1.2, {
       shrink: true,
       done: () => {
         this.jobLayer.remove(entry.obj);
-        this.shownShipped++;
-        this.opts.onShippedShown?.(this.shownShipped, true);
+        if (counts) {
+          this.shownShipped++;
+          this.opts.onShippedShown?.(this.shownShipped, true);
+        }
         if (this.truckGroup) this.shakes.push({ obj: this.truckGroup, t0: performance.now(), base: this.truckGroup.position.y });
         then?.();
       },
@@ -1042,7 +1266,13 @@ export class Stage {
   /** The rest of a board's drawing once its jobs and cards are placed: the counts, the post and the machines. */
   private drawRest(view: BoardView, move: boolean): void {
     const p = this.palette;
-    if (!move) {
+    if (this.opts.liveCards) {
+      // Where every card is drawn once, a job counts as shipped the moment it leaves the line, as its
+      // card lifts off for home, so the count is the engine's at every round and at every speed.
+      const rose = move && view.shipped > this.shownShipped;
+      this.shownShipped = view.shipped;
+      this.opts.onShippedShown?.(view.shipped, rose);
+    } else if (!move) {
       this.shownShipped = view.shipped;
       this.opts.onShippedShown?.(view.shipped, false);
     } else if (view.shipped < this.shownShipped) {
@@ -1163,9 +1393,15 @@ export class Stage {
       else this.cardHome(home);
     }
     if (entry.hold) {
-      const { to, dur, hop } = entry.hold;
+      const { to, dur, hop, from } = entry.hold;
       entry.hold = null;
-      this.tween(entry.obj, [entry.obj.position.clone(), to], dur, hop);
+      if (from) {
+        // A job that waited for its card where it stood goes on by the way that keeps it clear of the
+        // machines and the other crates, in what is left of the round.
+        const r = this.route(entry.obj.position, from, entry.zone, to);
+        const left = this.roundStart + this.moveCap - performance.now();
+        this.tween(entry.obj, r.points, Math.max(1, Math.min(dur, left)), 0, { rise: r.rise, settle: entry.zone.startsWith("inbound.") });
+      } else this.tween(entry.obj, [entry.obj.position.clone(), to], dur, hop);
     }
   }
 
@@ -1191,19 +1427,20 @@ export class Stage {
     card.position.copy(from);
     this.flights.add(card);
     const lane = LAYOUT.cardLaneZ;
-    const path = [
-      from.clone(),
-      new THREE.Vector3(LAYOUT.truck.x - 1.6, 0.35, lane),
-      new THREE.Vector3(LAYOUT.slab.x0 + 2.0, 0.35, lane),
-      new THREE.Vector3(LAYOUT.slab.x0 + 2.0, 0.35, LAYOUT.cabinet.z + 1.6),
-      this.postSlot(),
-    ];
-    // Large on the lane, where it travels far, and down to the post's card size as it turns in.
+    // It leaves the lane at the left end of Station 1's rack, between the floor's words for that queue
+    // and for the orders waiting, rises, and comes into the post from the front and above, so it never
+    // passes under the orders count drawn over the pallet's corner of the lane.
+    const turn = LAYOUT.rack[1]!.x - RACK_WIDTH / 2;
+    const path = [from.clone(), new THREE.Vector3(LAYOUT.truck.x - 1.6, 0.35, lane), new THREE.Vector3(turn, 0.35, lane), new THREE.Vector3(turn, 4.0, lane - 2.0), this.postSlot()];
+    const lengths = path.slice(1).map((q, n) => q.distanceTo(path[n]!));
+    const total = lengths.reduce((a, b) => a + b, 0);
+    const turned = (lengths[0]! + lengths[1]!) / total;
+    // Large on the lane, where it travels far, and down to the post's card size from the turn on.
     const size = this.cabinet.scale;
     this.tween(card, path, this.laneMs, 0, {
       gentle: true,
       aim: () => this.postSlot(),
-      size: (e) => (e < 0.12 ? 1 + (0.8 * e) / 0.12 : e < 0.88 ? 1.8 : 1.8 + ((size - 1.8) * (e - 0.88)) / 0.12),
+      size: (e) => (e < 0.12 ? 1 + (0.8 * e) / 0.12 : e < turned ? 1.8 : 1.8 + ((size - 1.8) * (e - turned)) / (1 - turned)),
       done: () => {
         this.flights.remove(card);
         this.landing = Math.max(0, this.landing - 1);
@@ -1748,12 +1985,13 @@ export class Stage {
       const finished: Tween[] = [];
       const at = new THREE.Vector3();
       for (const tw of this.tweens) {
-        const u = Math.min(1, (now - tw.t0) / tw.dur);
+        // A move given a later start holds where it starts until then.
+        const u = Math.min(1, Math.max(0, (now - tw.t0) / tw.dur));
         const e = tw.gentle ? (1 - Math.cos(Math.PI * u)) / 2 : ease(u);
         // A card bound for a box aims at the slot it will fill now, which can change while it flies.
         if (tw.aim) tw.points[tw.points.length - 1] = tw.aim();
         along(tw.points, e, at);
-        at.y += Math.sin(Math.PI * e) * tw.hop;
+        at.y += tw.rise ? tw.rise(e) : Math.sin(Math.PI * e) * tw.hop;
         tw.obj.position.copy(at);
         if (tw.shrink) tw.obj.scale.setScalar(u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3 * 0.8);
         if (tw.size) tw.obj.scale.setScalar(tw.size(e));

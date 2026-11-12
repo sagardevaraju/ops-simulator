@@ -839,6 +839,71 @@ test("the post has a slot for every card, its count is the cards standing in it,
   expect(pageErrors(page)).toEqual([]);
 });
 
+test("the Shipped count on the board is the engine's at every frame, so it never ticks after the card its job freed is counted, and it matches the Summary at Fast", async ({ page }) => {
+  test.slow();
+  await open(page, "#/simulate", 1440, "dark");
+  // Every frame, what each board shows as shipped, what the engine has shipped, and the free cards count over the post.
+  await page.evaluate(() => {
+    const w = window as unknown as { frames: { round: number; boards: { shown: number; engine: number; free: number | null }[]; summary: string }[] };
+    w.frames = [];
+    const sample = () => {
+      requestAnimationFrame(sample);
+      w.frames.push({
+        round: Number(document.querySelector<HTMLElement>("[data-sim]")?.dataset.round),
+        boards: [...document.querySelectorAll<HTMLElement>(".sim-board")].map((b) => ({
+          shown: Number(b.querySelector('.sim-stage [data-count="shipped"] b')?.textContent),
+          engine: Number(b.dataset.shipped),
+          free: b.querySelector('.sim-stage [data-count="free"]:not([hidden]) b') ? Number(b.querySelector('.sim-stage [data-count="free"] b')!.firstChild!.textContent) : null,
+        })),
+        summary: [...document.querySelectorAll(".sim-sub")].map((e) => e.textContent ?? "").find((t) => t.includes("shipped")) ?? "",
+      });
+    };
+    requestAnimationFrame(sample);
+  });
+  const frames = () => page.evaluate(() => (window as unknown as { frames: { round: number; boards: { shown: number; engine: number; free: number | null }[]; summary: string }[] }).frames.splice(0));
+  const play = async (speed: string, rounds: number) => {
+    await page.getByRole("radio", { name: speed, exact: true }).check({ force: true });
+    const from = await round(page);
+    await page.locator('[data-run="play"]').click();
+    await expect.poll(() => round(page), { timeout: 60_000 }).toBeGreaterThanOrEqual(from + rounds);
+    await page.locator('[data-run="play"]').click();
+    await page.waitForTimeout(100);
+    return frames();
+  };
+
+  // One CONWIP line of 12 cards, where a shipped job's card flies home and lands in the post within the round.
+  await pick(page, "CONWIP");
+  await page.getByRole("slider", { name: "Cards" }).fill("12");
+  await page.getByRole("slider", { name: "How fast orders come in" }).fill("0.7");
+  await page.keyboard.press("Escape");
+  await frames();
+  const normal = await play("Normal", 12);
+  const behind = normal.filter((f) => f.boards[0]!.shown !== f.boards[0]!.engine);
+  expect(behind.slice(0, 3), "frames where the board's Shipped count is not the engine's").toEqual([]);
+  // Not a quiet run: jobs shipped, and the free count rose as their cards landed in the post.
+  expect(normal.at(-1)!.boards[0]!.engine).toBeGreaterThan(normal[0]!.boards[0]!.engine);
+  expect(normal.some((f, i) => i > 0 && f.boards[0]!.free! > normal[i - 1]!.boards[0]!.free!)).toBe(true);
+
+  // Two lines at Fast with Summary open, where the board used to run two jobs behind the Summary.
+  await openSettings(page);
+  await page.getByRole("radio", { name: "Two lines" }).check({ force: true });
+  await pick(page, "Push", 0);
+  await pick(page, "CONWIP", 1);
+  const restart = page.getByRole("button", { name: "Restart with these settings" });
+  if (await restart.isVisible()) await restart.click();
+  await page.getByRole("slider", { name: "How fast orders come in" }).fill("0.95");
+  await page.keyboard.press("Escape");
+  if ((await summaryHandle(page).getAttribute("aria-expanded")) !== "true") await summaryHandle(page).click();
+  await frames();
+  const fast = await play("Fast", 40);
+  const off = fast.filter((f) => f.boards.some((b) => b.shown !== b.engine));
+  expect(off.slice(0, 3), "frames where a board's Shipped count is not the engine's").toEqual([]);
+  const last = fast.at(-1)!;
+  expect(last.summary).toBe(`Line A shipped ${last.boards[0]!.shown}. Line B shipped ${last.boards[1]!.shown}.`);
+  expect(last.boards[0]!.engine).toBeGreaterThan(fast[0]!.boards[0]!.engine);
+  expect(pageErrors(page)).toEqual([]);
+});
+
 test("a chart's readout carries its unit, and two lines of one method family are told apart", async ({ page }) => {
   await open(page, "#/simulate", 1440, "dark");
   await pick(page, "1 card Kanban");
