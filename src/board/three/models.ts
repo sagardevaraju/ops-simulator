@@ -398,17 +398,24 @@ export function conveyor(p: Palette, length: number): THREE.Group {
   return g;
 }
 
+/**
+ * The truck. Everything above its wheels is one group named "body", so the truck can settle on its
+ * springs as a crate lands in it while its wheels stay on the floor.
+ */
 export function truck(p: Palette): THREE.Group {
   const g = new THREE.Group();
+  const b = new THREE.Group();
+  b.name = "body";
+  g.add(b);
   const body = mat(p.truck, { roughness: 0.45, metalness: 0.15 });
-  block(g, 4.0, 2.8, 3.0, body, 0, 2.15, 0, 0.16);
-  block(g, 4.04, 0.28, 3.04, mat(p.truckStripe, { roughness: 0.4 }), 0, 1.45, 0, 0.05);
-  block(g, 0.14, 2.5, 2.6, mat(p.char), -2.03, 2.2, 0, 0.03);
+  block(b, 4.0, 2.8, 3.0, body, 0, 2.15, 0, 0.16);
+  block(b, 4.04, 0.28, 3.04, mat(p.truckStripe, { roughness: 0.4 }), 0, 1.45, 0, 0.05);
+  block(b, 0.14, 2.5, 2.6, mat(p.char), -2.03, 2.2, 0, 0.03);
   const cab = mat(p.steel, { roughness: 0.35, metalness: 0.35 });
-  block(g, 1.7, 2.1, 2.9, cab, 2.95, 1.7, 0, 0.3);
-  block(g, 1.2, 0.9, 2.7, cab, 3.15, 2.9, 0, 0.26);
-  block(g, 0.12, 0.8, 2.4, mat(p.glass, { roughness: 0.1, metalness: 0.6 }), 3.78, 2.85, 0, 0.04);
-  block(g, 5.8, 0.24, 2.6, mat(p.char), 0.9, 0.7, 0, 0.04);
+  block(b, 1.7, 2.1, 2.9, cab, 2.95, 1.7, 0, 0.3);
+  block(b, 1.2, 0.9, 2.7, cab, 3.15, 2.9, 0, 0.26);
+  block(b, 0.12, 0.8, 2.4, mat(p.glass, { roughness: 0.1, metalness: 0.6 }), 3.78, 2.85, 0, 0.04);
+  block(b, 5.8, 0.24, 2.6, mat(p.char), 0.9, 0.7, 0, 0.04);
   for (const [x, z] of [
     [-1.2, 1.35],
     [-1.2, -1.35],
