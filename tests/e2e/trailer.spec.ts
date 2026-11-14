@@ -110,9 +110,9 @@ for (const size of SIZES) {
   });
 }
 
-test("the home page's link reaches the trailer, and Play goes on to hand play", async ({ page }) => {
+test("the home page's Trailer button reaches the trailer, and Play goes on to hand play", async ({ page }) => {
   await open(page, "?still#/", 1440, "dark");
-  const link = page.getByRole("link", { name: "Watch the trailer" });
+  const link = page.getByRole("link", { name: "Trailer", exact: true });
   await expect(link).toHaveAttribute("href", "#/trailer");
   await link.click();
   await expect(page.locator("main h1")).toHaveText("Hold the Line in 40 seconds");

@@ -18,7 +18,7 @@ const SIZES = [
 const ONE_SCREEN = new Set(["1024x768", "1280x720", "1440x760", "1440x900", "1920x1080"]);
 
 /** Everything a visitor must see on the home page, in the order a narrow window stacks it. */
-const PARTS = ["h1", "[data-cta=play]", ".home-board[data-method=push]", ".home-board[data-method=push] .home-board-nums", ".home-board[data-method=conwip]", ".home-board[data-method=conwip] .home-board-nums", ".home-learn li >> nth=0", ".home-learn li >> nth=1", ".home-learn li >> nth=2", "[data-route=decide]", "[data-route=simulate]", "[data-route=trailer]"];
+const PARTS = ["h1", "[data-cta=play]", "[data-cta=trailer]", ".home-board[data-method=push]", ".home-board[data-method=push] .home-board-nums", ".home-board[data-method=conwip]", ".home-board[data-method=conwip] .home-board-nums", ".home-learn li >> nth=0", ".home-learn li >> nth=1", ".home-learn li >> nth=2", "[data-route=decide]", "[data-route=simulate]", "[data-route=join]"];
 
 /**
  * Header A: the brand left and one switch centred on the window, with exactly Play, Plan and Watch.
@@ -69,13 +69,11 @@ for (const size of SIZES) {
       await page.evaluate(() => window.scrollTo(0, 0));
     }
     // Every tap target is at least 44px tall.
-    for (const target of ["[data-cta=play]", ".home-route:has([data-route=decide])", ".home-route:has([data-route=simulate])"]) {
+    for (const target of ["[data-cta=play]", "[data-cta=trailer]", ".home-route:has([data-route=decide])", ".home-route:has([data-route=simulate])"]) {
       expect((await page.locator(target).boundingBox())!.height, target).toBeGreaterThanOrEqual(44);
     }
-    // The two quiet links are 44px tall on a phone or tablet, and at least 32px on a short laptop, where a mouse points at them.
-    for (const target of ["[data-route=join]", "[data-route=trailer]"]) {
-      expect((await page.locator(target).boundingBox())!.height, target).toBeGreaterThanOrEqual(size.width < 1024 || size.height > 800 ? 44 : 32);
-    }
+    // The class link is 44px tall on a phone or tablet, and at least 32px on a short laptop, where a mouse points at it.
+    expect((await page.locator("[data-route=join]").boundingBox())!.height).toBeGreaterThanOrEqual(size.width < 1024 || size.height > 800 ? 44 : 32);
     // The class line never slips under the learn strip, where it would be hidden.
     const classLine = (await page.locator(".home-class").boundingBox())!;
     const learn = (await page.locator(".home-learn").boundingBox())!;
@@ -90,8 +88,8 @@ for (const size of SIZES) {
     // Play is the one yellow button, and it goes to hand play.
     const play = page.locator("[data-cta=play]");
     await expect(play).toHaveText("Play");
-    // Play stands alone, and the route cards sit about 24px under it on a laptop.
-    await expect(page.locator(".home-cta")).toHaveText("Play");
+    // Play and Trailer are the two buttons, and the route cards sit about 24px under them on a laptop.
+    await expect(page.locator(".home-cta a")).toHaveText(["Play", "Trailer"]);
     if (ONE_SCREEN.has(name)) {
       const gap = (await page.locator(".home-routes").boundingBox())!.y - ((await play.boundingBox())!.y + (await play.boundingBox())!.height);
       expect(Math.abs(gap - 24), "the routes sit 24px under Play").toBeLessThanOrEqual(4);
@@ -103,18 +101,19 @@ for (const size of SIZES) {
     await expect(page.locator("[data-route=simulate]")).toHaveCount(1);
     expect(await page.locator("[data-route=decide]").getAttribute("href")).toMatch(/#\/decide$/);
     expect(await page.locator("[data-route=simulate]").getAttribute("href")).toMatch(/#\/simulate$/);
-    // The trailer link sits by the class link, a quiet text link in the same size and colour, and it never moves the boards.
-    const trailer = page.locator("[data-route=trailer]");
-    await expect(trailer).toHaveText("Watch the trailer");
+    // Trailer sits on Play's row at every size, the same height, an outlined button with its icon, never a second yellow one.
+    const trailer = page.locator("[data-cta=trailer]");
+    await expect(trailer).toHaveText("Trailer");
     expect(await trailer.getAttribute("href")).toMatch(/#\/trailer$/);
-    await expect(page.locator(".home-class a")).toHaveText(["In a class? Join with a code", "Watch the trailer"]);
-    const look = (e: Element) => [getComputedStyle(e).fontSize, getComputedStyle(e).fontWeight, getComputedStyle(e).color].join(" ");
-    expect(await trailer.evaluate(look)).toBe(await page.locator("[data-route=join]").evaluate(look));
-    if (size.width >= 375) expect((await trailer.boundingBox())!.y, "one row with the class link").toBe((await page.locator("[data-route=join]").boundingBox())!.y);
-    const stage = await page.locator(".home-stage").boundingBox();
-    await trailer.evaluate((e: HTMLElement) => (e.style.display = "none"));
-    expect(await page.locator(".home-stage").boundingBox(), "the boards stay put").toEqual(stage);
-    await trailer.evaluate((e: HTMLElement) => (e.style.display = ""));
+    await expect(trailer).not.toHaveClass(/btn-primary/);
+    await expect(trailer.locator("svg")).toHaveCount(1);
+    const playBox = (await play.boundingBox())!;
+    const trailerBox = (await trailer.boundingBox())!;
+    expect(Math.abs(trailerBox.y - playBox.y), "one row with Play").toBeLessThanOrEqual(1);
+    expect(Math.abs(trailerBox.height - playBox.height), "as tall as Play").toBeLessThanOrEqual(1);
+    expect(trailerBox.x, "right of Play").toBeGreaterThan(playBox.x + playBox.width);
+    // Only the class link is left in the quiet line under the routes.
+    await expect(page.locator(".home-class a")).toHaveText(["In a class? Join with a code"]);
     // No dashes and no semicolons in the page's prose.
     for (const text of await page.locator("h1, .lede, .home-cta, .home-route, .home-learn").allInnerTexts()) expect(text).not.toMatch(/[-–—;]/);
     await expect(page.getByRole("link", { name: "For instructors" })).toHaveCount(0);
