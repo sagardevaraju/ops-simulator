@@ -8,7 +8,7 @@
 import "../board/board.css";
 import { createFloor, type Floor } from "../board/floor";
 import { Stage, webglAvailable } from "../board/three/stage";
-import { h } from "./dom";
+import { h, svg } from "./dom";
 import type { Screen } from "./screen";
 import { setupOf, viewOf } from "./simBoard";
 import { HERO, heroLine, type SimLine } from "./simModel";
@@ -151,14 +151,26 @@ export function homeScreen(): Screen {
       { class: "home-intro page-head" },
       h("h1", { tabindex: "-1" }, "Starting more jobs doesn't get more jobs done."),
       h("p", { class: "lede" }, "Same line and same luck, fed two ways. Push keeps starting jobs and its floor fills, while pull caps it with cards and ships about as much."),
-      h("div", { class: "home-cta" }, h("a", { class: "btn btn-primary btn-lg", href: "#/play", "data-cta": "play" }, "Play")),
+      h(
+        "div",
+        { class: "home-cta" },
+        h("a", { class: "btn btn-primary btn-lg", href: "#/play", "data-cta": "play" }, "Play"),
+        // The trailer sits beside Play in the plain outlined style, so Play stays the one yellow button.
+        // A film frame with a play mark tells it apart from Play itself.
+        h(
+          "a",
+          { class: "btn btn-lg", href: "#/trailer", "data-cta": "trailer" },
+          svg("svg", { class: "btn-icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M3.5 5.5h17v13h-17zM10 9.25v5.5l4.75-2.75z" })),
+          h("span", {}, "Trailer"),
+        ),
+      ),
     ),
     h(
       "nav",
       { class: "home-routes", "aria-label": "More ways in" },
       route("Plan a shift", "#/decide", "decide", "See what a wrong capacity guess costs you."),
       route("Run a simulation", "#/simulate", "simulate", "Watch two methods side by side on the same luck."),
-      h("p", { class: "home-class" }, h("a", { href: "#/join", "data-route": "join" }, "In a class? Join with a code"), h("a", { href: "#/trailer", "data-route": "trailer" }, "Watch the trailer")),
+      h("p", { class: "home-class" }, h("a", { href: "#/join", "data-route": "join" }, "In a class? Join with a code")),
     ),
     stageEl,
     h(

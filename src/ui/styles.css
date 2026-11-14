@@ -2932,6 +2932,36 @@ table.cases tr.is-failing td {
   gap: 12px 16px;
 }
 
+.btn-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* On a phone Play and Trailer share one row within thumb reach. Play takes the spare width, Trailer keeps its size. */
+@media (max-width: 600px) {
+  .home-cta {
+    flex-wrap: nowrap;
+    align-self: stretch;
+    width: 100%;
+  }
+
+  .home-cta .btn {
+    flex: none;
+  }
+
+  .home-cta .btn-primary {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+}
+
 /* The routes sit right under Play, so the words, Play and the routes read as one block from the top. Spare height falls below them. */
 .home-routes {
   grid-area: routes;
