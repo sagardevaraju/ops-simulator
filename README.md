@@ -36,12 +36,12 @@ A factory line works the same way. **Push** and **MRP** start jobs on a schedule
 Hold the Line lets you see this happen on one line, run two ways on exactly the same luck.
 
 <p align="center">
-  <img src="docs/readme/mrp-vs-cards-breakdown.jpg" alt="Two copies of the same line. Station 3 is broken down on both. The MRP line keeps starting jobs and its first rack is full. The card line has no free card, so its first rack is empty and new orders wait outside." width="860">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/mrp-vs-cards-breakdown.jpg"><img src="docs/readme/mrp-vs-cards-breakdown.gif" alt="Two copies of the same line. Station 3 is broken down on both. The MRP line keeps starting jobs and its first rack is full. The card line has no free card, so its first rack is empty and new orders wait outside." width="860"></picture>
   <br><sub>Station 3 breaks down on both lines at the same moment. MRP keeps starting jobs, so its first rack stays full. The card line has no free card, so it starts nothing and the orders wait outside.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/readme/mrp-vs-cards-result.jpg" alt="The Summary after about 156 rounds. Line A, MRP, has shipped 103 with 46 jobs on the floor. Line B, CONWIP with 12 cards, has shipped 101 with 12 jobs on the floor." width="860">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/mrp-vs-cards-result.jpg"><img src="docs/readme/mrp-vs-cards-result.gif" alt="The Summary after about 156 rounds. Line A, MRP, has shipped 103 with 46 jobs on the floor. Line B, CONWIP with 12 cards, has shipped 101 with 12 jobs on the floor." width="860"></picture>
   <br><sub>About 156 rounds later, on the same luck. This is one run.</sub>
 </p>
 
@@ -67,7 +67,7 @@ The card line also obeys **Little's Law**: in this run it ships about 0.68 jobs 
 Nobody knows exactly what their line can do. **Plan a shift** asks you to set a pace or a card count without knowing the line's true capacity, then shows what a wrong guess costs.
 
 <p align="center">
-  <img src="docs/readme/plan.jpg" alt="What a wrong guess costs. Set a pace 20 percent too fast and the floor never stops filling. 20 percent too slow costs 16 points of output. Off by 20 percent either way, a card cap moves output by 2 points at most and the floor always levels off." width="640">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/plan.jpg"><img src="docs/readme/plan.gif" alt="From your two tries to what a wrong guess costs. Set a pace 20 percent too fast and the floor never stops filling. 20 percent too slow costs 16 points of output. Off by 20 percent either way, a card cap moves output by 2 points at most and the floor always levels off." width="640"></picture>
 </p>
 
 Set the pace 20% too fast and the floor never stops filling. Set it 20% too slow and you give up 16 points of output. Miss the card count by 20% either way and output moves by 2 points at most, while the floor always levels off. The lesson the game argues for: **buy a card cap for its guard rail, not for its WIP saving.** It was tested on 200 fresh runs of a busy line.
@@ -77,17 +77,17 @@ Set the pace 20% too fast and the floor never stops filling. Set it 20% too slow
 <table>
   <tr>
     <td width="33%" valign="top">
-      <img src="docs/readme/play.jpg" alt="Play: a three station line run by hand, with the coach asking Station 1 to finish its job.">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/play.jpg"><img src="docs/readme/play.gif" alt="Play: a three station line run by hand, one station and one move at a time, with the coach explaining each move."></picture>
       <h3>Play</h3>
       Run the line yourself, one station and one move at a time: finish a job, start the next, bring one in. Learn the rules of push, CONWIP, kanban and MRP by playing them, with <b>Check round</b> pointing at the first move that broke a rule.
     </td>
     <td width="33%" valign="top">
-      <img src="docs/readme/plan-call.jpg" alt="Plan: choosing a pace or a card count without knowing the line's capacity.">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/plan-call.jpg"><img src="docs/readme/plan-call.gif" alt="Plan: choosing to cap the floor at 10 cards without knowing the line's capacity, then guessing what will happen."></picture>
       <h3>Plan</h3>
       Commit to a release pace or a card cap without knowing the line's true capacity, predict the result, run it, and compare it with the other way on the same luck.
     </td>
     <td width="33%" valign="top">
-      <img src="docs/readme/watch.jpg" alt="Watch: one line on CONWIP with 12 cards, every job carrying a card, cards riding the blue lane back to the post.">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/watch.jpg"><img src="docs/readme/watch.gif" alt="Watch: one line on CONWIP with 12 cards, every job carrying a card, cards riding the blue lane back to the post."></picture>
       <h3>Watch</h3>
       Let one line or two run on their own, at four speeds. Every job carries its card, and every card rides the blue lane home when its job ships. A live Summary charts output, work on the floor and time in the system.
     </td>
@@ -101,11 +101,11 @@ An instructor starts a class and gets one code. Students join in groups, and eac
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/readme/class-instructor.jpg" alt="The instructor's screen: one class code, three groups with their round and shipped counts, and a chat with Group 1.">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/class-instructor.jpg"><img src="docs/readme/class-instructor.gif" alt="The instructor's screen: one class code, three groups with their round and shipped counts, and a chat with Group 1."></picture>
       <sub>The instructor's screen. Names are made up.</sub>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/readme/class-student.jpg" alt="A student's board in group play, with the group panel, the latest moves and the group chat showing a message from the instructor.">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/class-student.jpg"><img src="docs/readme/class-student.gif" alt="A student's board in group play, with the group panel, the latest moves and the group chat showing a message from the instructor."></picture>
       <sub>A student's board, with the group's moves and the instructor's message.</sub>
     </td>
   </tr>
