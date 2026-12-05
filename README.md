@@ -1,32 +1,142 @@
-# Push and Pull Production Control Simulator
+<p align="center">
+  <a href="https://hold-the-line-beta.vercel.app/#/trailer">
+    <img src="docs/readme/hero.jpg" alt="Hold the Line. Starting more jobs doesn't get more jobs done. Click to watch the 40 second trailer." width="860">
+  </a>
+</p>
 
-A browser game that teaches production control by letting you run a small factory line. You play the rules of CONWIP, kanban and MRP by hand, commit to a release rate or card cap without knowing the plant's true capacity, predict the result, and see what happens. Groups can play together, arguing out one shared decision.
+<h1 align="center">Hold the Line</h1>
 
-It is the final project for Operations Excellence at Northwestern (MEM program, Prof. Michael Watson), built from the class exercise that used coins and paper cards. A "penny" there is only a token for one job. This project has nothing to do with coins or money.
+<p align="center">
+  <b>A browser game about running a factory line, where starting more jobs doesn't get more jobs done.</b><br>
+  Play a small production line by hand, watch push, MRP and card systems run side by side on the same luck, and run it with a whole class.
+</p>
 
-**Status:** the lesson gate came back no go on 2026-10-31, so the project is on the mapping path, and interface and server work may start. The lesson, buy a cap for its guard rail and not its WIP saving, stays exploratory until its recorded tests in `docs/guard_rail_tests.md` pass. Due Dec 7, 2026, with a Nov 27 target.
+<p align="center">
+  <a href="https://hold-the-line-beta.vercel.app"><b>Play it live</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://hold-the-line-beta.vercel.app/#/trailer"><b>Watch the 40 second trailer</b></a>
+  &nbsp;·&nbsp;
+  <a href="#run-it-locally">Run it locally</a>
+</p>
 
-## Goal
+<p align="center">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white">
+  <img alt="Three.js" src="https://img.shields.io/badge/Three.js-000000?logo=threedotjs&logoColor=white">
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white">
+  <img alt="Vercel" src="https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white">
+  <img alt="Playwright" src="https://img.shields.io/badge/Playwright-2EAD33?logo=playwright&logoColor=white">
+</p>
 
-A fun, interactive game that builds intuition and teamwork. Grading weights the operations lesson and the correctness of the model far above the software, so the game serves that lesson and never replaces it.
+---
 
-## Where things are
+## The idea in one minute
 
-| Path | What it holds |
+Think of a busy restaurant kitchen. If the front of house keeps sending tickets in whenever an order arrives, the counter fills with half made plates, every dish waits longer, and the kitchen does not cook any faster. A kitchen that only takes a new ticket when a plate goes out serves the same number of meals, with far less chaos on the counter.
+
+A factory line works the same way. **Push** and **MRP** start jobs on a schedule or as orders arrive, and never look at how full the floor already is. **CONWIP** and **kanban** start a job only when a card is free, and a card comes free only when a finished job ships. The cards cap the work on the floor.
+
+Hold the Line lets you see this happen on one line, run two ways on exactly the same luck.
+
+<p align="center">
+  <img src="docs/readme/mrp-vs-cards-breakdown.jpg" alt="Two copies of the same line. Station 3 is broken down on both. The MRP line keeps starting jobs and its first rack is full. The card line has no free card, so its first rack is empty and new orders wait outside." width="860">
+  <br><sub>Station 3 breaks down on both lines at the same moment. MRP keeps starting jobs, so its first rack stays full. The card line has no free card, so it starts nothing and the orders wait outside.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/readme/mrp-vs-cards-result.jpg" alt="The Summary after about 156 rounds. Line A, MRP, has shipped 103 with 46 jobs on the floor. Line B, CONWIP with 12 cards, has shipped 101 with 12 jobs on the floor." width="860">
+  <br><sub>About 156 rounds later, on the same luck.</sub>
+</p>
+
+| After about 156 rounds | MRP | CONWIP, 12 cards |
+| --- | --- | --- |
+| Jobs shipped | 103 | 101 |
+| Jobs on the floor | 46 | 12 |
+| Time a job spends on the floor | 38.2 rounds | 18.0 rounds |
+| Time from order to shipment | 38.2 rounds | 38.7 rounds |
+
+The card line ships about as much with a quarter of the work on the floor, and each job spends half as long there. The last row is the honest part: orders the card line has not started wait outside the floor, so a customer waits about as long either way. What the cards buy is a calm, predictable floor, not faster delivery.
+
+The card line also obeys **Little's Law**: it ships about 0.68 jobs a round, each job spends 18.0 rounds on the floor, and 0.68 × 18.0 is about 12 jobs, its card count. MRP's floor is still climbing, so it never settles into a steady state.
+
+<sub>Settings: orders arrive at 0.95 a round, each machine breaks down about once every 30 rounds for 5 rounds, MRP runs the course plan 4/2/2/1/4/4/4/4, and both lines draw the same random luck.</sub>
+
+## The second lesson: a cap is a guard rail
+
+Nobody knows exactly what their line can do. **Plan a shift** asks you to set a pace or a card count without knowing the line's true capacity, then shows what a wrong guess costs.
+
+<p align="center">
+  <img src="docs/readme/plan.jpg" alt="What a wrong guess costs. Set a pace 20 percent too fast and the floor never stops filling. 20 percent too slow costs 16 points of output. Off by 20 percent either way, a card cap moves output by 2 points at most and the floor always levels off." width="640">
+</p>
+
+Set the pace 20% too fast and the floor never stops filling. Set it 20% too slow and you give up 16 points of output. Miss the card count by 20% either way and output moves by 2 points at most, while the floor always levels off. The lesson the game argues for: **buy a card cap for its guard rail, not for its WIP saving.** It was tested on 200 fresh runs of a busy line.
+
+## Three ways in
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <img src="docs/readme/play.jpg" alt="Play: a three station line run by hand, with the coach asking Station 1 to finish its job.">
+      <h3>Play</h3>
+      Run the line yourself, one station and one move at a time: finish a job, start the next, bring one in. Learn the rules of push, CONWIP, kanban and MRP by playing them, with <b>Check round</b> pointing at the first move that broke a rule.
+    </td>
+    <td width="33%" valign="top">
+      <img src="docs/readme/plan-call.jpg" alt="Plan: choosing a pace or a card count without knowing the line's capacity.">
+      <h3>Plan</h3>
+      Commit to a release pace or a card cap without knowing the line's true capacity, predict the result, run it, and compare it with the other way on the same luck.
+    </td>
+    <td width="33%" valign="top">
+      <img src="docs/readme/watch.jpg" alt="Watch: one line on CONWIP with 12 cards, every job carrying a card, cards riding the blue lane back to the post.">
+      <h3>Watch</h3>
+      Let one line or two run on their own, at four speeds. Every job carries its card, and every card rides the blue lane home when its job ships. A live Summary charts output, work on the floor and time in the system.
+    </td>
+  </tr>
+</table>
+
+## Play it as a class
+
+An instructor starts a class and gets one code. Students join in groups, and each group plays one board together, each person taking their own stations and their own turns. The instructor sees every group's progress in one table, can message any group, and can switch to a projector view for the debrief.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/class-instructor.jpg" alt="The instructor's screen: one class code, three groups with their round and shipped counts, and a chat with Group 1.">
+      <sub>The instructor's screen. Names are made up.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/readme/class-student.jpg" alt="A student's board in group play, with the group panel, the latest moves and the group chat showing a message from the instructor.">
+      <sub>A student's board, with the group's moves and the instructor's message.</sub>
+    </td>
+  </tr>
+</table>
+
+Solo play runs entirely in the browser and sends nothing anywhere. Group play sends names, moves and chat to a small class server, which clears them every night.
+
+## Is the model right?
+
+A teaching game is only worth playing if its numbers are right, so the engine is checked against sources it was not built from:
+
+* **Conservation.** Every round of every run checks that jobs and cards are neither created nor lost, and no count goes negative.
+* **Course laws.** Output never beats the best case of the line, and Little's Law holds on measured job times to within 1%.
+* **Hand traces.** CONWIP, both kanbans and MRP match round by round traces from independent Python models in `probe/`.
+* **Exact chains.** On the course's five station line, simulated output and work on the floor match exact Markov chains derived by hand.
+* **Replays.** A recorded game replays to identical state hashes, so group play stays in step across screens.
+
+The checks run in CI on every pull request, and they also run live in your browser at [`/#/_checks`](https://hold-the-line-beta.vercel.app/#/_checks). Browser tests cover every screen at sizes from a 320 wide phone to a 1920 wide desktop.
+
+## How it's built
+
+| Part | Built with |
 | --- | --- |
-| `CLAUDE.md`, `AGENTS.md` | Definitions and rules for AI agents working here |
-| `docs/goal.md`, `docs/progress.md` | What done means, how work proceeds, and where it stands |
-| `docs/design/push_pull_simulator_design.md` | The design. Start here |
-| `docs/design/concepts_brief.md` | How the plan got here |
-| `docs/reviews/` | Design review reports |
-| `docs/rule_table.md` | The exercise's rules, each citing a slide or marked inferred |
-| `probe/` | Python models behind the design's early results |
-| `prototype/` | Look and feel tests of the 3D board. They do not run as they stand |
-| `references/` | Course material, not in git. Available only on Sagar's machine |
+| Simulation engine | TypeScript, deterministic and seeded, shared by every screen and by the server |
+| 3D board | Three.js, with a flat 2D board as a fallback when WebGL is missing |
+| Charts | uPlot |
+| Site | Vite, plain DOM, no framework |
+| Class server | Vercel Functions with a Turso (libSQL) database |
+| Tests | Vitest for the engine, methods and server, Playwright for the screens, Python with NumPy for the reference models |
 
-## Getting started
+## Run it locally
 
-You need Node 22.13 or later, or 24, or 26 and up (`.nvmrc` pins 22), and Python 3 for the probes.
+You need Node 22.13 or later (`.nvmrc` pins 22), and Python 3 for the reference models.
 
 ```bash
 npm install
@@ -36,49 +146,55 @@ npm install
 npm run dev
 ```
 
-The page is a placeholder until the build starts.
+Solo play, Plan and Watch work straight away. For group play, copy `.env.example` to `.env.local` and start the local class server:
 
-## Commands
+```bash
+npm run room:local
+```
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Runs the site locally |
-| `npm run typecheck` | Type checks all code, tests and config files |
-| `npm run build` | Type checks and builds the site, then compiles the two function files to `.tmp/functions` as plain ESM. `npm run test:api` compiles them again and loads the output under Node |
+| `npm run build` | Type checks, builds the site and compiles the server functions |
 | `npm run preview` | Serves the built site |
-| `npm test` | Runs core, method and oracle tests |
-| `npm run test:coverage` | The same, with the 90% branch coverage check on core and methods |
-| `npm run lint` | Runs ESLint and checks import boundaries |
-| `npm run test:e2e` | Runs browser tests, after `npx playwright install`. It reports no tests until the first ones exist |
-| `npm run test:api` | Runs server tests through a local harness, on a throwaway libSQL file in `.tmp/`, with no server, account or network. Real hosting behavior waits for the hosting spike |
-| `npm run db:apply -- file:.tmp/dev.db` | Rebuilds a local database from `db/schema.sql`, deleting the old file, since there are no migrations yet. The target must be named, and a remote one also needs `--remote` and the same schema version |
+| `npm test` | Runs the engine, method and reference model tests |
+| `npm run test:coverage` | The same, with a 90% branch coverage check on the engine and methods |
+| `npm run test:e2e` | Runs the browser tests, after `npx playwright install` |
+| `npm run test:api` | Runs the class server tests on a throwaway local database, with no network |
+| `npm run lint` | Runs ESLint and checks the import boundaries |
+| `npm run typecheck` | Type checks all code, tests and config |
 
-The load test script arrives with its item in the plan, and runs by hand only.
-
-## Early results you can reproduce
+To rerun the reference models behind the design:
 
 ```bash
 python3 probe/slide_rules.py
 ```
 
 ```bash
-python3 probe/hand_off.py
-```
-
-```bash
 python3 probe/round_contract.py
 ```
 
-These show that under the slide rules CONWIP's output is W/6 up to 6 cards. In 1 card at the slide's placement, Stations 1 and 3 hold output to half speed, for different reasons: the turn order, and starting before a card is freed. More cards at those stations fixes it, and so does changing the sequence as a whole. These cover capacity 1 with no randomness.
+## Where things are
 
-## Deployment
+| Path | What it holds |
+| --- | --- |
+| `src/core` | The simulation engine and the plant |
+| `src/methods` | Push, CONWIP, kanban and MRP as rules on the engine |
+| `src/board` | The 3D and flat boards |
+| `src/ui` | Every screen, with the fonts and styles |
+| `src/server`, `api`, `db` | The class server, its functions and its schema |
+| `src/checks` | The correctness checks shown at `/#/_checks` |
+| `tests` | Unit, reference model, server and browser tests |
+| `probe` | Independent Python models the engine is checked against |
+| `docs/design` | The design, and how the plan got there |
+| `docs/design_screens` | Screenshots of every screen, refreshed by the browser tests |
 
-`vercel.json` turns off automatic deployment. The game is not hosted until it passes the graphics gate in `docs/goal.md`.
+## About
 
-## Settings
+Hold the Line is the final project for **Operations Excellence** in the MEM program at Northwestern University, taught by Prof. Michael Watson, fall 2026. It grew out of the class exercise that runs a production line with coins and paper cards, and turns it into something a class can play, watch and argue about together.
 
-Copy `.env.example` to `.env.local` once the server work starts. Never commit real values.
+Built by Sagar Devaraju.
 
-## Licence
+## License
 
-Copyright © 2026 Sagar Devaraju. All rights reserved. See `LICENSE`. The bundled fonts and libraries keep their own licences: the fonts are under the SIL Open Font License, with their texts in `src/ui/fonts/`.
+Copyright © 2026 Sagar Devaraju. All rights reserved. See [`LICENSE`](LICENSE). The bundled fonts keep their own licenses, the SIL Open Font License, with their texts in `src/ui/fonts/`.
