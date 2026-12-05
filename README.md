@@ -1,8 +1,4 @@
-<p align="center">
-  <a href="https://hold-the-line-beta.vercel.app/#/trailer">
-    <img src="docs/readme/hero.jpg" alt="Hold the Line. Starting more jobs doesn't get more jobs done. Click to watch the 40 second trailer." width="860">
-  </a>
-</p>
+https://github.com/user-attachments/assets/71705870-b65a-4ad7-a0fe-25c4d37ac1e5
 
 <h1 align="center">Hold the Line</h1>
 
