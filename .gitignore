@@ -17,3 +17,4 @@ playwright-report/
 deck/numbers.part*.json
 deck/numbers.quick.json
 deck/mrp_vs_cards.quick.json
+deck/load_sweep.quick.json

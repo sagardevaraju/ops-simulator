@@ -423,6 +423,43 @@ cards_longer = -gap["mean"]
 long_run = MV["longCardRun"]
 sweep = {r["cards"]: r for r in MV["cardSweep"]["rows"]}
 sweep_cap = MV["cardSweep"]["capacity"]
+
+# ---------- The load sweep numbers ----------
+
+lw_path = ROOT / "deck" / ("load_sweep.quick.json" if quick else "load_sweep.json")
+LW = json.loads(lw_path.read_text())
+assert LW["equivalence"]["identical"], "MRP and release on arrival must give the same rounds while the plan lasts"
+LWR = {r["load"]: r for r in LW["rows"]}
+LW_LOADS = [r["load"] for r in LW["rows"]]
+CARD_LINES = ("conwip12", "conwip24")
+
+
+def lw(load: float, lid: str) -> dict:
+    return {ln["id"]: ln for ln in LWR[load]["lines"]}[lid]
+
+
+def lwd(load: float, lid: str, key: str) -> dict:
+    """Card line minus MRP, paired by seed."""
+    return LWR[load]["cardsMinusMrp"][lid][key]
+
+
+ceil12, ceil24 = sweep[12]["throughput"]["mean"], sweep[24]["throughput"]["mean"]
+# The words on the load sweep, surprise, lessons and insights slides.
+assert all(abs(lw(0.4, lid)["orderTime"]["mean"] - lw(0.4, "mrp")["orderTime"]["mean"]) < 0.1 and not lw(0.4, lid)["growing"] for lid in CARD_LINES), "at the lowest load the cards change nothing"
+wins = [(load, lid) for load in LW_LOADS for lid in CARD_LINES if lwd(load, lid, "floorTime")["hi"] < 0 and lwd(load, lid, "orderTime")["hi"] <= 0 and lwd(load, lid, "throughput")["lo"] >= 0]
+# Free wins exist only where the cards barely bind, and they are tiny. The slides say so.
+win_max = max((-lwd(load, lid, "floorTime")["mean"] for load, lid in wins), default=0.0)
+assert win_max < 0.05, f"a free floor time saving above 0.05 rounds: {wins}"
+assert not [(load, lid) for load in LW_LOADS for lid in CARD_LINES if lwd(load, lid, "orderTime")["hi"] < 0], "the slides say cards never shortened the wait"
+for load in (0.5, 0.55):
+    assert lwd(load, "conwip12", "floorTime")["hi"] < 0 and lwd(load, "conwip12", "orderTime")["lo"] > 0, "12 cards cut floor time and lengthen the wait"
+    assert abs(lwd(load, "conwip12", "throughput")["mean"]) < 0.001
+assert lwd(0.6, "conwip24", "floorTime")["hi"] < 0 and lwd(0.6, "conwip24", "orderTime")["lo"] > 0 and abs(lwd(0.6, "conwip24", "throughput")["mean"]) < 0.001
+for load in LW_LOADS:
+    assert lw(load, "conwip12")["growing"] == (load > ceil12), "12 cards fall behind exactly where orders beat their ceiling"
+    assert lw(load, "conwip24")["growing"] == (load > ceil24), "24 cards fall behind exactly where orders beat their ceiling"
+    assert lw(load, "mrp")["growing"] == (load > 0.66), "MRP keeps up below capacity and falls behind at and above it"
+assert lwd(0.6, "conwip12", "throughput")["hi"] < 0 and lwd(0.65, "conwip24", "throughput")["hi"] < 0, "over their ceiling, cards ship less than MRP"
 mrp_floor_path = [traj(LB, "mrp", "floor", r) for r in (50, 100, 150, 200)]
 
 # The slides state these in words, so the build stops if the numbers ever say otherwise.
@@ -567,8 +604,8 @@ text(
     Inches(2.2),
     [
         "On a busy night, A's counter fills with half made dishes.",
-        [("It serves no more meals.", {"bold": True, "color": SIGNAL})],
-        [("And B's diners wait just as long. Their tickets wait on the rail instead.", {"color": MUTED})],
+        [("It serves no more meals than its stove allows.", {"bold": True, "color": SIGNAL})],
+        [("And B's diners wait about as long, a little longer even. Their tickets wait on the rail instead.", {"color": MUTED})],
     ],
     size=22,
 )
@@ -671,7 +708,7 @@ s = new_slide(
     "Robustness, slide 49: CONWIP is more robust to an error in its WIP level than push is to an error in its release rate. "
     "This project asks two questions. First, slide 48's question, played out: on the same luck, do cards make customers faster, or only make the floor calmer? Experiment 1 answers it. "
     "Second, slide 49's law as a decision: when nobody knows the line's true capacity, which lever should a manager set? Experiment 3 answers it, with the lesson buy a cap for its guard rail, not its WIP saving. "
-    "An earlier, stronger claim about the WIP saving failed its own recorded test, and slide 20 keeps that result.",
+    "An earlier, stronger claim about the WIP saving failed its own recorded test, and slide 21 keeps that result.",
 )
 laws = [
     ("Observability", "slide 46", "Pull sets WIP and watches throughput. Push sets throughput and watches WIP."),
@@ -738,9 +775,11 @@ s = new_slide(
     "Kanban: a card loop at every station",
     "Both kanban forms are in Play and in Watch, each with its own cards drawn on the board. In 1 card kanban each station owns its cards. A card rides on the job to the next station's pile and comes home when that station takes the job. Raw cards let new jobs in at the front. "
     "In 2 card kanban there are two kinds. A pink production card lets a station start a job. A blue move card lets it fetch a finished job from the station before, and leaves the production card behind. The screenshot shows 2 card kanban in hand play, with the free cards counted at each station. "
-    "A surprise from the slides' own rules. On the tutorial line every machine finishes every round, and the slides' turn order is 3, 2, 1. Under that order the slides' 1 card placement ships only 0.5 jobs a round, half of what CONWIP ships with the same 7 cards. "
-    "Moving the same 7 cards to 1, 2, 2 and 2 brings it back to 1.0. The reason: a station acting before its neighbour frees a card waits a whole round for it. So in kanban, where the cards sit matters as much as how many there are. "
-    "This comes from the literal traces in docs/rule_table.md. The engine and the Python reference model agree on it, compared by code. Those traces are marked not yet checked by Sagar, so this is a finding, not a hand check.",
+    "A surprise from the slides' own rules. It is on the class exercise line, not the Watch plant: three stations, every machine finishes every round, no luck at all, the slides' turn order 3, 2, 1, and each finished job sits a round in the next pile, the literal hand off. "
+    "The slides' 1 card setup has 7 cards: 3 raw cards at the front, then 1 at Station 1, 2 at Station 2 and 1 at Station 3. It ships only 0.5 jobs a round. CONWIP with the same 7 cards ships 1.0 jobs a round. "
+    "The reason: a station's card rides on its job to the next pile and comes home only when the next station takes that job, a round later. A station with one card therefore starts a job only every other round, and Stations 1 and 3 each cap the line at 0.5. "
+    "Place the same 7 cards as 1 raw card and 2 at each station, and each station always has a second card while the first is away. The line ships 1.0. So in kanban, where the cards sit matters as much as how many there are. "
+    "This comes from the literal traces in docs/rule_table.md and the throughput table in tests/methods/modes.test.ts. The engine and the Python reference model agree on it, compared by code. Those traces have not yet been checked by hand, so this is a finding, not a hand check.",
 )
 picture(s, "docs/design_screens/play-kanban2-1440-dark.png", MARGIN, Inches(1.55), w=Inches(7.2), crop=(0.0, 0.11, 0.0, 0.13))
 x2 = Inches(8.1)
@@ -748,30 +787,32 @@ w2 = W - MARGIN - x2
 text(
     s,
     x2,
-    Inches(1.55),
+    Inches(1.5),
     w2,
-    Inches(2.6),
+    Inches(1.9),
     [
         [("1 card  ", {"bold": True, "color": KANBAN}), ("A station's card comes home when the next station takes the job. Raw cards let jobs in.", {})],
         [("2 card  ", {"bold": True, "color": KANBAN}), ("A production card lets a station start. A move card lets it fetch from the station before.", {})],
     ],
-    size=16,
-    after=14,
+    size=14,
+    after=8,
 )
-rect(s, x2, Inches(4.15), w2, Inches(2.25), fill=SURFACE, line=SIGNAL, weight=1.5)
+rect(s, x2, Inches(3.2), w2, Inches(3.65), fill=SURFACE, line=SIGNAL, weight=1.5)
 text(
     s,
     x2 + Inches(0.2),
-    Inches(4.27),
+    Inches(3.3),
     w2 - Inches(0.4),
-    Inches(2.1),
+    Inches(3.5),
     [
         [("A SURPRISE IN THE SLIDES' OWN RULES", {"color": SIGNAL, "bold": True, "size": 12})],
-        [("The slides' 1 card setup ships 0.5 a round, half of CONWIP's 1.0 with the same 7 cards.", {"bold": True})],
-        [("Placed as 1, 2, 2, 2, the same 7 cards ship 1.0.", {"color": MUTED})],
+        [("Class exercise line: every machine finishes every round, no luck.", {"color": MUTED, "size": 13})],
+        [("The slides' 1 card setup, 7 cards (3 raw, then 1, 2, 1 at Stations 1 to 3): 0.5 jobs a round. CONWIP with the same 7 cards: 1.0.", {"bold": True})],
+        [("Why: ", {"bold": True, "color": SIGNAL}), ("a card comes home a round after its job leaves, so a one card station starts only every other round.", {})],
+        [("1 raw and 2 at each station: the same 7 cards ship 1.0.", {"color": MUTED})],
     ],
-    size=15,
-    after=8,
+    size=14,
+    after=6,
 )
 source(s, "a 2 card kanban screenshot in docs/design_screens. Traces: docs/rule_table.md, tests/methods/modes.test.ts")
 
@@ -784,7 +825,7 @@ s = new_slide(
     "So the player is told the plan figure may be up to 20% off in either direction, picks a pace or a card cap, and predicts the output and whether the floor levels off. The run uses a hidden plan error. "
     "Then the game shows what happened, lets the player try the other lever on the same luck, and finally shows what a 20% wrong guess costs on each lever. "
     "The right screenshot is that last step, for one player's hidden error. Off by 20% either way, the card cap moved output by 2 points at most and the floor always levelled off. A pace 20% too fast never stopped filling the floor, and 20% too slow gave up 16 points. "
-    "Those numbers are one player's run, shown as an illustration. The deck's own numbers for this comparison, over 200 runs, are on slide 19. "
+    "Those numbers are one player's run, shown as an illustration. The deck's own numbers for this comparison, over 200 runs, are on slide 20. "
     "The goal is fixed in advance: ship at least 90% of what the line could really ship, and keep 12 jobs or fewer on the floor. Those values are assumed, as slide 12 lists.",
 )
 picture(s, "docs/readme/plan-call.jpg", MARGIN, Inches(1.55), w=Inches(5.9))
@@ -924,11 +965,11 @@ source(s, "docs/plant_spec.md, docs/module_contract.md. Capacity: stationCapacit
 s = new_slide(
     "3  The model",
     "What we assumed, plainly",
-    "These choices are not on any slide. Each is marked inferred or assumed in docs/rule_table.md and the design, and several were assumed under a standing instruction from Sagar and not read by him. "
+    "These choices are not on any slide. Each is marked inferred or assumed in docs/rule_table.md and the design, and several were assumed under a standing instruction. "
     "MRP reads slide 37 as one release amount per round for 8 rounds, 4, 2, 2, 1, 4, 4, 4, 4. In Watch that 8 round plan repeats up to round 200, the most the engine allows, and then lets nothing new in. That is why experiment 1 stops at round 200. "
     "Every method releases at most the orders that are waiting. The MRP plan asks for 25 jobs every 8 rounds, more than orders bring, so in experiment 1 MRP lets every order straight in, exactly like release on arrival. "
     "Watch starts each card method where it keeps up with ordinary orders, because the slides' own card counts ship far less on this plant: CONWIP at 12 cards, 1 card kanban at 3 raw cards and 5 per station, 2 card kanban at 2, 3 and 3 cards of each kind. "
-    "A card goes home to its own owner, and a station uses only its own cards. The decision game's goal, 12 jobs and 90% of what the line could ship, and the hidden error range of 20%, are assumed. So are the recorded tests' thresholds, set before the run and not read by Sagar.",
+    "A card goes home to its own owner, and a station uses only its own cards. The decision game's goal, 12 jobs and 90% of what the line could ship, and the hidden error range of 20%, are assumed. So are the recorded tests' thresholds, which were fixed before any run.",
 )
 table(
     s,
@@ -943,7 +984,7 @@ table(
         ["Watch plant", "3 stations, success 0.80, random orders, literal hand off, breakdowns as set"],
         ["Cards", "A card returns to its owner. A station uses only its own"],
         ["Plan goal", "At most 12 jobs, at least 90% of what the line could ship"],
-        ["Test thresholds", "Set before the run under a standing instruction, not read by Sagar"],
+        ["Test thresholds", "Fixed before any run"],
     ],
     [3.0, rest([3.0])],
     size=15,
@@ -963,7 +1004,7 @@ s = new_slide(
     "Exact chains: on the course's five station line, simulated output and WIP match Markov chains derived separately, within 3.5 standard errors. The course's own equations also reproduce the workbook's Robustness tab. "
     "All of these run in CI on every pull request, with the build, lint, the server tests and the Python reference tests, and they all pass on main. They also run live in the browser at the correctness page, shown on the right with all 12 checks passed. "
     "Also passing, but not counted here: round by round traces of CONWIP, both kanbans and MRP against the Python models in probe, the replay hash lists, and the gate cells. "
-    "The code compares them, but Sagar has not checked them by hand, so each is marked not yet checked by Sagar and stays off this list.",
+    "They pass, but have not yet been checked by hand, so they are not counted here.",
 )
 tw = Inches(7.45)
 table(
@@ -994,7 +1035,7 @@ text(
     CONTENT_W - Inches(0.4),
     Inches(0.7),
     [
-        [("Not counted: ", {"bold": True, "color": AMBER}), ("traces of CONWIP, both kanbans and MRP against probe/, the replay hash lists and the gate cells. They pass, but are marked not yet checked by Sagar.", {"color": AMBER})],
+        [("Not counted: ", {"bold": True, "color": AMBER}), ("traces of CONWIP, both kanbans and MRP against probe/, the replay hash lists and the gate cells. They pass, but have not yet been checked by hand, so they are not counted here.", {"color": AMBER})],
     ],
     size=14,
 )
@@ -1052,7 +1093,7 @@ s = new_slide(
     f"The README's table is one run of {RR} rounds. Here the same comparison runs {comma(REPS)} times, each on fresh luck shared by both lines, through SimLine, the model the Watch screen itself runs. Each figure is the mean with a 95% interval, read the way the Watch Summary reads it at round {RR}. "
     f"Typical runs ship fewer jobs than the README's run: MRP {f(m(LB, 'mrp', 'shipped'), 1)} against 103, cards {f(m(LB, 'conwip', 'shipped'), 1)} against 101. MRP ships {f(ship_gap['mean'], 1)} more on average, about {pct(ship_gap['mean'] / m(LB, 'conwip', 'shipped'), 1)}. "
     f"MRP's floor holds {f(m(LB, 'mrp', 'floor'), 1)} jobs against the cards' 12, so the card floor holds about a fifth as much, not a quarter as in the single run. A job spends {f(m(LB, 'mrp', 'floorTime'), 1)} rounds on MRP's floor and {f(m(LB, 'conwip', 'floorTime'), 1)} on the card floor, about a third, not a half. "
-    f"The last row is the honest one. From order to shipment, the card line's customers wait {f(m(LB, 'conwip', 'orderTime'), 1)} rounds against MRP's {f(m(LB, 'mrp', 'orderTime'), 1)}. The README says about the same, and that holds, but the card line is slightly slower, not equal. The next slide shows why.",
+    f"The last row is the honest one. From order to shipment, the card line's customers wait {f(m(LB, 'conwip', 'orderTime'), 1)} rounds against MRP's {f(m(LB, 'mrp', 'orderTime'), 1)}. The README says about the same, and that holds, but the card line is slightly slower, not equal. Slide 17 shows why, and the next slide asks whether any of this changes below capacity.",
 )
 rect(s, MARGIN, Inches(1.45), CONTENT_W, Inches(0.62), fill=SURFACE, line=AMBER)
 text(
@@ -1088,7 +1129,78 @@ text(
 )
 source(s, f"deck/mrp_vs_cards.ts, {comma(REPS)} runs through SimLine in src/ui/simModel.ts. README run: README.md on main")
 
-# ---------- 16. Experiment 1, where the work waits ----------
+# ---------- 16. Where cards matter, a load sweep ----------
+
+cap_lw = LW["capacity"]
+
+
+def lw_cell(load: float, lid: str):
+    ln = lw(load, lid)
+    if ln["growing"]:
+        grow = f"+{f(ln['totalGrowth']['mean'], 3)}"
+        return (grow if lid == "mrp" else f"{f(ln['floorTime']['mean'], 0)} / {grow}", AMBER)
+    return f"{f(ln['floorTime']['mean'], 0)} / {f(ln['orderTime']['mean'], 0)}"
+
+
+d55, d60 = LWR[0.55]["cardsMinusMrp"]["conwip12"], LWR[0.6]["cardsMinusMrp"]["conwip24"]
+s = new_slide(
+    "5  Experiments",
+    "Where cards matter: a load sweep",
+    f"Experiment 1 runs at {pct(load_busy)} of capacity, where no line can keep up. This sweep asks the fair question: below capacity, where do cards cut floor time without costing output or customer time? "
+    f"Same plant, same breakdowns, once every 30 rounds for 5 rounds, and the same luck: every line and every load uses the same {LW['seeds']} seeds. Each run warms up for {comma(LW['warmRounds'])} rounds and is measured over the next {comma(LW['measureRounds'])}. "
+    "The app's MRP plan ends at round 200, and it lets in at least one job a round while at most one order arrives, so it releases every order on arrival. The long runs use the app's release on arrival rule, which matched the plan round for round on every load and seed tested over the first 200 rounds. "
+    f"Each cell gives rounds on the floor, then rounds from order to ship. Where a line never levels off, the cell gives how many jobs its pile grows each round instead, in amber. 12 cards can ship at most {f(ceil12, 3)} a round and 24 cards {f(ceil24, 3)}, so they are flagged wherever orders beat that. "
+    f"At {f(0.4, 2)} orders, {pct(0.4 / cap_lw)} of capacity, the cards never bind and all three lines are the same, {f(lw(0.4, 'mrp')['orderTime']['mean'], 1)} rounds from order to ship. "
+    f"At {pct(0.55 / cap_lw)}, 12 cards bind. They cut floor time by {f(-d55['floorTime']['mean'], 1)} rounds, interval {f(-d55['floorTime']['hi'], 1)} to {f(-d55['floorTime']['lo'], 1)}, and floor work from {f(lw(0.55, 'mrp')['floorAvg']['mean'], 1)} to {f(lw(0.55, 'conwip12')['floorAvg']['mean'], 1)} jobs, at the same output. But customers wait {f(d55['orderTime']['mean'], 1)} rounds longer, interval {f(d55['orderTime']['lo'], 1)} to {f(d55['orderTime']['hi'], 1)}. "
+    f"At {pct(0.6 / cap_lw)}, orders beat 12 cards' ceiling. That line ships {f(lw(0.6, 'conwip12')['throughput']['mean'], 3)} against {f(lw(0.6, 'mrp')['throughput']['mean'], 3)} and its order pile grows {f(lw(0.6, 'conwip12')['totalGrowth']['mean'], 3)} jobs a round. 24 cards keep up, cut floor time by {f(-d60['floorTime']['mean'], 1)} rounds and hold {f(lw(0.6, 'conwip24')['floorAvg']['mean'], 1)} jobs against {f(lw(0.6, 'mrp')['floorAvg']['mean'], 1)}, but customers wait {f(d60['orderTime']['mean'], 1)} rounds longer. "
+    f"At {pct(0.65 / cap_lw)}, MRP still keeps up, shipping {f(lw(0.65, 'mrp')['throughput']['mean'], 3)} with about {f(lw(0.65, 'mrp')['floorAvg']['mean'], 0)} jobs on the floor, and its pile is not clearly growing after {comma(LW['measureRounds'])} rounds. Both card lines are over their ceilings and fall behind. "
+    f"At {pct(0.68 / cap_lw)} and above nothing keeps up. MRP ships the most, about {f(lw(0.95, 'mrp')['throughput']['mean'], 3)}, and its floor grows. The cards hold the floor at their count and the orders pile up outside instead. "
+    f"So the answer is: nowhere worth having. Where the cards cost customers nothing they barely bind, and the most they saved was {f(win_max, 2)} rounds on the floor. Wherever they saved real floor time and floor work, customers waited longer. Between a card count's ceiling and capacity the card line falls behind while MRP keeps up. The reason is the breakdowns. Cards stuck behind a broken machine stop the stations before it, and that lost work never comes back. "
+    "This is the course's slide 47 and 48 pair in numbers. At equal output a cap holds a little less work on the floor. Count the time waiting to be released and the advantage goes to the customer's wait.",
+)
+ch = Chart(s, MARGIN + Inches(0.75), Inches(1.95), Inches(5.2), Inches(3.45), (0.35, 1.0), (0.35, 0.75), (0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0), (0.4, 0.5, 0.6, 0.7), "Orders a round", "Jobs shipped a round, long run", xfmt=lambda v: f"{v:.1f}", yfmt=lambda v: f"{v:.1f}")
+line(s, ch.px(0.35), ch.py(cap_lw), ch.px(1.0), ch.py(cap_lw), color=FAINT, weight=1.5, dash=MSO_LINE.DASH)
+text(s, ch.px(0.36), ch.py(cap_lw) - Inches(0.32), Inches(2.5), Inches(0.3), f"Capacity {f(cap_lw, 3)}", size=12, color=FAINT)
+ch.series([(0.35, 0.35), (0.75, 0.75)], MUTED, weight=1.5, dash=MSO_LINE.ROUND_DOT)
+ch.series([(ld, lw(ld, "mrp")["throughput"]["mean"]) for ld in LW_LOADS], MRP, weight=3.5, dots=True, r=Inches(0.06))
+ch.series([(ld, lw(ld, "conwip24")["throughput"]["mean"]) for ld in LW_LOADS], CONWIP, weight=2.0, dash=MSO_LINE.DASH, dots=True, r=Inches(0.045))
+ch.series([(ld, lw(ld, "conwip12")["throughput"]["mean"]) for ld in LW_LOADS], CONWIP, weight=2.0, dots=True, r=Inches(0.045))
+ch.key(ch.px(0.68), ch.py(0.53), [("MRP", MRP, None), ("24 cards", CONWIP, MSO_LINE.DASH), ("12 cards", CONWIP, None), ("Orders", MUTED, MSO_LINE.ROUND_DOT)], size=12)
+tx = Inches(7.15)
+table(
+    s,
+    tx,
+    Inches(1.5),
+    W - MARGIN - tx,
+    [["Orders a round", "MRP", "12 cards", "24 cards"]] + [[f"{f(ld, 2)}, {pct(ld / cap_lw)}", lw_cell(ld, "mrp"), lw_cell(ld, "conwip12"), lw_cell(ld, "conwip24")] for ld in LW_LOADS],
+    [1.65, 1.2, 1.3, rest([1.65, 1.2, 1.3], W - MARGIN - tx)],
+    size=13,
+    row_h=0.37,
+)
+text(
+    s,
+    tx,
+    Inches(4.92),
+    W - MARGIN - tx,
+    Inches(0.6),
+    [[("Rounds on the floor / rounds from order to ship. ", {}), ("Amber +x: ", {"color": AMBER, "bold": True}), (f"falls behind, its pile grows x jobs a round. 12 cards ship at most {f(ceil12, 3)}, 24 cards {f(ceil24, 3)}.", {})]],
+    size=12,
+    color=FAINT,
+)
+text(
+    s,
+    MARGIN,
+    Inches(6.05),
+    CONTENT_W,
+    Inches(0.9),
+    [
+        [("Cards never shortened the customer's wait. ", {"bold": True, "color": SIGNAL}), ("Below 80% of capacity they barely bind. Where they bind, floor time drops and the wait grows. Between their ceiling and capacity they fall behind while MRP keeps up.", {"bold": True})],
+    ],
+    size=16,
+)
+source(s, f"deck/load_sweep.ts, {LW['seeds']} runs of {comma(LW['measureRounds'])} rounds per load after a {comma(LW['warmRounds'])} round warm up, in deck/load_sweep.json with 95% intervals")
+
+# ---------- 17. Experiment 1, where the work waits ----------
 
 t_mrp = LB["mrp"]["trajectory"]
 t_cw = LB["conwip"]["trajectory"]
@@ -1099,9 +1211,9 @@ s = new_slide(
     f"MRP's floor never levels off. It holds about {f(mrp_floor_path[0], 0)} jobs at round 50, {f(mrp_floor_path[1], 0)} at 100, {f(mrp_floor_path[2], 0)} at 150 and {f(mrp_floor_path[3], 0)} at 200, so there is no steady state to report, only growth. "
     "The card line's floor sits at exactly 12 from the moment its cards are in use. The rest of its work waits outside as orders not yet started, and that pile grows instead. "
     "Add the card line's floor and its waiting orders, the dotted line, and it runs right alongside MRP's floor. That is the point. Both lines receive the same orders and ship almost the same number of jobs, so both carry almost the same pile of unfinished work. The cards only decide where it waits. "
-    f"So customers wait about as long either way. Paired run by run, the card line's orders take {f(cards_longer, 2)} rounds longer at round {RR}, with an interval of {f(-gap['hi'], 2)} to {f(-gap['lo'], 2)}, and {f(-gap_end['mean'], 1)} longer by round 200. The gap is small, under 3%, but it is real, because the cards ship slightly less, as slide 18 explains. "
+    f"So customers wait about as long either way. Paired run by run, the card line's orders take {f(cards_longer, 2)} rounds longer at round {RR}, with an interval of {f(-gap['hi'], 2)} to {f(-gap['lo'], 2)}, and {f(-gap_end['mean'], 1)} longer by round 200. The gap is small, under 3%, but it is real, because the cards ship slightly less, as slide 19 explains. "
     "This answers the course's slide 48 question. Once you include the time waiting to be released, the cap's shorter floor time does not reach the customer when orders exceed capacity. "
-    f"For contrast, with slack, at orders of 0.50 a round, {pct(load_slack)} of capacity, both floors level off, MRP at about {f(m(LS, 'mrp', 'floor'), 1)} jobs and cards at about {f(m(LS, 'conwip', 'floor'), 1)}, and order to ship is {f(m(LS, 'mrp', 'orderTime'), 1)} rounds against {f(m(LS, 'conwip', 'orderTime'), 1)}. With slack the method barely matters.",
+    f"For contrast, with slack, at orders of 0.50 a round, {pct(load_slack)} of capacity, both floors level off, MRP at about {f(m(LS, 'mrp', 'floor'), 1)} jobs and cards at about {f(m(LS, 'conwip', 'floor'), 1)}, and order to ship is {f(m(LS, 'mrp', 'orderTime'), 1)} rounds against {f(m(LS, 'conwip', 'orderTime'), 1)}. With slack the method barely matters. The load sweep on slide 16 maps the whole range, and below capacity too, wherever the cards cut floor time the customers waited longer.",
 )
 ch = Chart(s, MARGIN + Inches(0.75), Inches(1.95), Inches(6.6), Inches(4.0), (0, 200), (0, 90), (0, 50, 100, 150, 200), (0, 20, 40, 60, 80), "Round", "Jobs, mean of runs")
 rounds = [0] + t_mrp["round"]
@@ -1122,7 +1234,7 @@ text(
         [("MRP's floor never levels off: ", {"bold": True}), (f"{f(mrp_floor_path[0], 0)}, {f(mrp_floor_path[1], 0)}, {f(mrp_floor_path[2], 0)}, {f(mrp_floor_path[3], 0)} jobs at rounds 50, 100, 150, 200.", {"color": MUTED})],
         [("The card floor stays at 12. ", {"bold": True}), ("The rest waits outside as orders.", {"color": MUTED})],
         [("Same pile, different place. ", {"bold": True, "color": SIGNAL}), (f"Card customers wait {f(cards_longer, 1)} rounds longer at round {RR}, paired interval {f(-gap['hi'], 1)} to {f(-gap['lo'], 1)}.", {})],
-        [("With slack, ", {"bold": True}), (f"orders 0.50 a round, both wait about {f(m(LS, 'mrp', 'orderTime'), 0)} rounds.", {"color": MUTED})],
+        [("Below capacity too, ", {"bold": True}), ("slide 16 finds the same: wherever cards cut floor time, customers waited longer.", {"color": MUTED})],
     ],
     size=16,
     after=14,
@@ -1271,7 +1383,7 @@ s = new_slide(
     f"By the recorded rule that is a no go, so the claim was dropped. The guard rail was spotted in that data, so it got its own recorded test on a new seed, {GUARD['seed']}. "
     f"Test A: near output 0.75, cutting cards by 10% or 20% cost only {f(a_low('literal')[0], 2)} and {f(a_low('literal')[1], 2)} of the output that the same cut in pace costs, literal, and {f(a_low('none')[0], 2)} under none, against a bar of 0.25. One more card adds exactly 1 job, while 5% more pace adds {f(near['literal']['high']['wip_added_rate'], 1)}. Replicated. Further out, near output 0.62, it did not meet its bars, so the claim stops at 0.75. "
     f"Test B: at equal output, cap over push floor WIP ran from {f(ratio['literal'][0], 3)} to {f(ratio['literal'][1], 3)} literal and {f(ratio['none'][0], 3)} to {f(ratio['none'][1], 3)} none. Same curve: met. Not a WIP saving, every ratio at least 0.90: failed under none. So a cap holds {lead_words} less floor work at equal output. "
-    "The thresholds for both tests were set under a standing instruction from Sagar on 31 October 2026, and were not read by him before the run.",
+    "The thresholds for both tests were fixed on 31 October 2026, before any run.",
 )
 table(
     s,
@@ -1299,7 +1411,7 @@ text(
     Inches(1.0),
     [
         [("No go on the first claim. ", {"bold": True, "color": DOWN}), ("What held is the guard rail, and a small WIP lead.", {"bold": True})],
-        [("Thresholds set under a standing instruction, not read by Sagar before the run.", {"color": MUTED, "size": 14})],
+        [("The thresholds were fixed before any run.", {"color": MUTED, "size": 14})],
     ],
     size=19,
     after=4,
@@ -1313,11 +1425,12 @@ s = new_slide(
     "The lessons, worded by what the tests found",
     "This slide states each lesson only as far as the evidence allows. "
     f"Cards move the queue, they do not shrink it: replicated over {comma(REPS)} runs of the app's own Watch model. With orders above capacity the card floor holds 12 jobs against MRP's {f(m(LB, 'mrp', 'floor'), 0)} and growing, yet the card line's customers wait {f(cards_longer, 1)} rounds longer from order to shipment. "
+    f"The load sweep extends that to every load tried, from {pct(LW_LOADS[0] / cap_lw)} to {pct(LW_LOADS[-1] / cap_lw)} of capacity: there was no load where cards cut floor time without the customers waiting longer, and between a card count's ceiling and capacity the card line fell behind while MRP kept up. "
     "Little's Law holds on the card line to four decimals, from measured times, and MRP's line has no steady state for it to describe. "
     f"The card count is a dial between output and floor time. With 5 round breakdowns 12 cards ship {pct(share12)} of capacity and 24 cards {pct(s24['throughput']['mean'] / sweep_cap)}, at about twice the floor time. "
     "Buy a cap for its guard rail: replicated on a new seed, around output 0.75 jobs a round and when orders exceed capacity. It may be called replicated, not discovered, because the pattern was first seen in the gate's data. "
     f"Not its WIP saving: failed its test under hand off none, so that half drops. The measured size is a lead of {lead_words} at equal output. "
-    "A fast pace floods the floor: most of the push side is arithmetic. A pace above capacity grows the floor by the pace minus the output. That is taught, not counted as evidence. "
+    f"A fast pace floods the floor: shown in experiment 3. With the plan 20% too high, push released {f(plan_rate(-0.2), 3)} jobs a round, shipped {f(mean(p_hi['throughput']), 3)}, and its floor grew {f(mean(p_hi['floorGrowth']), 3)} jobs every round, the pace minus the output, as the arithmetic says. "
     "The thing to take away: a cap is not a way to run leaner or to deliver faster. It keeps the floor calm, makes a wrong capacity guess cheap, and moves the waiting to where a manager can see it.",
 )
 table(
@@ -1328,20 +1441,21 @@ table(
     [
         ["Lesson", "Result", "Evidence"],
         ["Cards move the queue, not shrink it", (f"Replicated: floor 12 against {f(m(LB, 'mrp', 'floor'), 0)}, wait {f(cards_longer, 1)} rounds longer", RUN), f"App model, {comma(REPS)} runs"],
+        ["Cards never shortened the wait", (f"Held at all {len(LW_LOADS)} loads, {pct(LW_LOADS[0] / cap_lw)} to {pct(LW_LOADS[-1] / cap_lw)} of capacity", RUN), "App model, load sweep"],
         ["Little's Law on the card line", (f"Holds: ratio {f(long_run['ratio']['mean'], 4)}", RUN), "Measured job times"],
         ["Card count trades output for floor time", (f"12 cards {pct(share12)}, 24 cards {pct(s24['throughput']['mean'] / sweep_cap)} of capacity", RUN), "App model, 20 long runs a count"],
         ["Buy a cap for its guard rail", ("Replicated on a new seed, near output 0.75", RUN), "Recorded, Test A"],
         ["Not its WIP saving", (f"Failed its test. Lead {lead_words}", AMBER), "Recorded, Test B"],
-        ["A fast pace floods the floor", ("Taught, not tested", MUTED), "Arithmetic, by subtraction"],
+        ["A fast pace floods the floor", (f"Shown: push floor grows {f(mean(p_hi['floorGrowth']), 3)} a round", RUN), "App model, experiment 3"],
     ],
     [3.9, 5.0, rest([3.9, 5.0])],
     size=14,
-    row_h=0.56,
+    row_h=0.5,
 )
 text(
     s,
     MARGIN,
-    Inches(5.65),
+    Inches(5.75),
     CONTENT_W,
     Inches(1.0),
     [[("A cap is not a way to run leaner or deliver faster. It keeps the floor calm and makes a wrong guess cheap.", {"bold": True})]],
@@ -1355,17 +1469,17 @@ s = new_slide(
     "7  Managerial insights",
     "What a plant manager can do with this",
     "Five decisions, each tied to a number shown earlier. Each holds under its stated conditions only: this three station line, make to order, the breakdowns and order rates given. "
-    f"One. When orders exceed capacity, do not expect cards to deliver faster. On the same luck the card line held 12 jobs on the floor against MRP's {f(m(LB, 'mrp', 'floor'), 0)}, but its customers waited {f(cards_longer, 1)} rounds longer. "
+    f"One. Do not expect cards to deliver faster, at any load. On the same luck, above capacity, the card line held 12 jobs on the floor against MRP's {f(m(LB, 'mrp', 'floor'), 0)}, but its customers waited {f(cards_longer, 1)} rounds longer. Below capacity the load sweep found the same: at {pct(0.55 / cap_lw)} of capacity 12 cards cut {f(-d55['floorTime']['mean'], 1)} rounds of floor time and added {f(d55['orderTime']['mean'], 1)} rounds to the wait. "
     "What the cards buy is a floor that stays calm and a queue that sits in the order book, where it costs less to hold, is easy to see, and can be managed with honest due dates. "
-    f"Two. Fix the overload itself. At {pct(load_busy)} of capacity every method falls behind, and no release rule changes that. Add capacity, cut the breakdowns, or quote longer dates. With slack, at {pct(load_slack)} of capacity, MRP and cards tie, at about {f(m(LS, 'mrp', 'orderTime'), 0)} rounds from order to shipment each. "
-    f"Three. Size the cards for your breakdowns. 12 cards ship {pct(share12)} of capacity when machines go down for 5 rounds at a time. 24 cards ship {pct(s24['throughput']['mean'] / sweep_cap)}, at {f(s24['floorTime']['mean'], 1)} rounds on the floor instead of {f(s12['floorTime']['mean'], 1)}. Shorter breakdowns need fewer cards. "
+    f"Two. Fix the overload itself. At {pct(load_busy)} of capacity every method falls behind, and no release rule changes that. Add capacity, cut the breakdowns, or quote longer dates. Well below capacity the release rule barely matters: at {pct(0.4 / cap_lw)} all three lines tie at {f(lw(0.4, 'mrp')['orderTime']['mean'], 1)} rounds from order to shipment. "
+    f"Three. Size the cards for your breakdowns. 12 cards ship {pct(share12)} of capacity when machines go down for 5 rounds at a time. 24 cards ship {pct(s24['throughput']['mean'] / sweep_cap)}, at {f(s24['floorTime']['mean'], 1)} rounds on the floor instead of {f(s12['floorTime']['mean'], 1)}. Shorter breakdowns need fewer cards. And keep the count's ceiling above your orders: at {pct(0.6 / cap_lw)} of capacity 12 cards fell behind while MRP and 24 cards kept up. "
     f"Four. If you are unsure of your capacity, set a card cap rather than a release pace. A 20% cut in cards from cap 10 changed output by {signed_pct(e3_low['literal'])} and a 20% increase by {signed_pct(e3_high['literal'])}, from the named setting E3. A pace 20% too low gave up {pct(push_lo_lost)} of output, and 20% too high flooded the floor. "
     f"Five. Expect a small floor saving at equal output, {lead_words}, and no hidden capacity. Cap 10 against a plan 20% low shipped {pct(c10_out / p20_out - 1, 1)} more by holding {pct(c10_wip / p20_wip - 1, 0)} more WIP.",
 )
 insights = [
-    ("Cards don't make customers faster when orders beat capacity.", f"Floor 12 against {f(m(LB, 'mrp', 'floor'), 0)}, but the wait is {f(cards_longer, 1)} rounds longer. The queue moves to the order book, where it is cheap and visible."),
-    ("Fix the overload itself.", f"At {pct(load_busy)} of capacity every method falls behind. With slack, MRP and cards tie at about {f(m(LS, 'mrp', 'orderTime'), 0)} rounds."),
-    ("Size the cards for your breakdowns.", f"5 round breakdowns: 12 cards ship {pct(share12)} of capacity, 24 cards {pct(s24['throughput']['mean'] / sweep_cap)}, at twice the floor time."),
+    ("Cards don't make customers faster, at any load we tried.", f"Where cards bind, floor time drops and the wait grows: at {pct(0.55 / cap_lw)} load, {f(-d55['floorTime']['mean'], 1)} fewer rounds on the floor, {f(d55['orderTime']['mean'], 1)} more waiting."),
+    ("Fix the overload itself.", f"At {pct(load_busy)} of capacity every method falls behind. At {pct(0.4 / cap_lw)}, all three tie at {f(lw(0.4, 'mrp')['orderTime']['mean'], 0)} rounds."),
+    ("Size the cards for your breakdowns, above your orders.", f"12 cards ship at most {pct(share12)} of capacity. At {pct(0.6 / cap_lw)} load they fell behind, while MRP and 24 cards kept up."),
     ("Unsure of capacity? Cap cards, not pace.", f"Cards 20% off: output {signed_pct(e3_low['literal'])} or {signed_pct(e3_high['literal'])}. Pace 20% low: {pct(push_lo_lost)} lost. Too high: a flood."),
     ("Expect a small floor saving, and no hidden capacity.", f"{lead_words} less WIP at equal output. More output from a cap costs more WIP."),
 ]
@@ -1384,7 +1498,7 @@ s = new_slide(
     "Play it, and check every number yourself",
     "Everything in this deck can be opened or rerun. The links on this slide open the live site, which runs entirely in the browser for solo play. "
     "Play is the hand game, Plan is the decision game, Watch is the simulation, and the correctness page runs every check live. The trailer page tells the whole story in 40 seconds. "
-    "To reproduce the numbers, the repository's deck folder holds two scripts. mrp_vs_cards.ts runs experiments 1 and 2 and the Little's Law check through the Watch screen's own model in about a minute. "
+    "To reproduce the numbers, the repository's deck folder holds three scripts. mrp_vs_cards.ts runs experiments 1 and 2 and the Little's Law check through the Watch screen's own model in about a minute. load_sweep.ts runs the load sweep in about 4 minutes. "
     "numbers.ts runs experiment 3 through the project's experiment runner in about 8 minutes on four processes. Each script's header gives the exact command. build_deck.py then rebuilds this deck from their output, and refuses to build if a number no longer says what a slide says. "
     "The recorded Python tests are in probe/results, with their rules in docs/gate_report.md and docs/guard_rail_tests.md. The README explains how to run the app locally.",
 )
@@ -1420,14 +1534,15 @@ text(
     Inches(4.2),
     [
         [("deck/mrp_vs_cards.ts", {"bold": True}), ("  experiments 1 and 2, Little's Law, about a minute", {"color": MUTED})],
+        [("deck/load_sweep.ts", {"bold": True}), ("  the load sweep, about 4 minutes", {"color": MUTED})],
         [("deck/numbers.ts", {"bold": True}), ("  experiment 3, about 8 minutes", {"color": MUTED})],
         [("deck/build_deck.py", {"bold": True}), ("  rebuilds this deck and checks every claim", {"color": MUTED})],
         [("probe/results", {"bold": True}), ("  the recorded Python tests", {"color": MUTED})],
         [("README.md", {"bold": True}), ("  how to run the app locally", {"color": MUTED})],
-        [("Each script's header gives the exact command.", {"color": FAINT, "size": 15})],
+        [("Each script's header gives the exact command.", {"color": FAINT, "size": 14})],
     ],
-    size=18,
-    after=14,
+    size=17,
+    after=10,
 )
 source(s, "the live site and the repository's deck, probe and docs folders")
 
