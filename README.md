@@ -12,6 +12,8 @@ https://github.com/user-attachments/assets/71705870-b65a-4ad7-a0fe-25c4d37ac1e5
   &nbsp;·&nbsp;
   <a href="https://hold-the-line-beta.vercel.app/#/trailer"><b>Watch the 40 second trailer</b></a>
   &nbsp;·&nbsp;
+  <a href="deck/hold_the_line.pdf"><b>Read the slides</b></a>
+  &nbsp;·&nbsp;
   <a href="#run-it-locally">Run it locally</a>
 </p>
 
@@ -184,6 +186,7 @@ python3 probe/round_contract.py
 | `probe` | Independent Python models the engine is checked against |
 | `docs/design` | The design, and how the plan got there |
 | `docs/design_screens` | Screenshots of every screen, refreshed by the browser tests |
+| `deck` | The course slide deck, its builder and the scripts that compute its numbers |
 
 ## About
 

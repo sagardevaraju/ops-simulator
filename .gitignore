@@ -13,3 +13,7 @@ playwright-report/
 *.log
 .claude/worktrees/
 .tmp/
+# deck/numbers.ts writes these while it runs
+deck/numbers.part*.json
+deck/numbers.quick.json
+deck/mrp_vs_cards.quick.json
