@@ -12,6 +12,8 @@ https://github.com/user-attachments/assets/71705870-b65a-4ad7-a0fe-25c4d37ac1e5
   &nbsp;·&nbsp;
   <a href="https://hold-the-line-beta.vercel.app/#/trailer"><b>Watch the 40 second trailer</b></a>
   &nbsp;·&nbsp;
+  <a href="deck/hold_the_line.pdf"><b>Read the slides</b></a>
+  &nbsp;·&nbsp;
   <a href="#run-it-locally">Run it locally</a>
 </p>
 
@@ -27,7 +29,7 @@ https://github.com/user-attachments/assets/71705870-b65a-4ad7-a0fe-25c4d37ac1e5
 
 ## The idea in one minute
 
-Think of a busy restaurant kitchen. If the front of house keeps sending tickets in whenever an order arrives, the counter fills with half made plates, every dish waits longer, and the kitchen does not cook any faster. A kitchen that only takes a new ticket when a plate goes out serves the same number of meals, with far less chaos on the counter.
+Think of a busy restaurant kitchen. If the front of house keeps sending tickets in whenever an order arrives, the counter fills with half made plates, every dish waits longer, and the kitchen does not cook any faster. A kitchen that only takes a new ticket when a plate goes out serves about the same number of meals, with far less chaos on the counter.
 
 A factory line works the same way. **Push** and **MRP** start jobs on a schedule or as orders arrive, and never look at how full the floor already is. **CONWIP** and **kanban** start a job only when a card is free, and a card comes free only when a finished job ships. The cards cap the work on the floor.
 
@@ -40,21 +42,25 @@ Hold the Line lets you see this happen on one line, run two ways on exactly the 
 
 <p align="center">
   <img src="docs/readme/mrp-vs-cards-result.jpg" alt="The Summary after about 156 rounds. Line A, MRP, has shipped 103 with 46 jobs on the floor. Line B, CONWIP with 12 cards, has shipped 101 with 12 jobs on the floor." width="860">
-  <br><sub>About 156 rounds later, on the same luck.</sub>
+  <br><sub>About 156 rounds later, on the same luck. This is one run.</sub>
 </p>
 
-| After about 156 rounds | MRP | CONWIP, 12 cards |
-| --- | --- | --- |
-| Jobs shipped | 103 | 101 |
-| Jobs on the floor | 46 | 12 |
-| Time a job spends on the floor | 38.2 rounds | 18.0 rounds |
-| Time from order to shipment | 38.2 rounds | 38.7 rounds |
+Here is that one run on the same luck, next to the average of 2,000 runs with the same settings, each pair of lines sharing its own luck:
 
-The card line ships about as much with a quarter of the work on the floor, and each job spends half as long there. The last row is the honest part: orders the card line has not started wait outside the floor, so a customer waits about as long either way. What the cards buy is a calm, predictable floor, not faster delivery.
+| After 156 rounds | MRP, this run | MRP, 2,000 runs | CONWIP 12 cards, this run | CONWIP 12 cards, 2,000 runs |
+| --- | --- | --- | --- | --- |
+| Jobs shipped | 103 | 87.8 | 101 | 85.6 |
+| Jobs on the floor | 46 | 60.3 | 12 | 12 |
+| Time a job spends on the floor | 38.2 rounds | 55.0 rounds | 18.0 rounds | 20.6 rounds |
+| Time from order to shipment | 38.2 rounds | 55.0 rounds | 38.7 rounds | 56.5 rounds |
 
-The card line also obeys **Little's Law**: it ships about 0.68 jobs a round, each job spends 18.0 rounds on the floor, and 0.68 × 18.0 is about 12 jobs, its card count. MRP's floor is still climbing, so it never settles into a steady state.
+The run in the pictures was a lucky one: MRP shipped more there than in 9 of every 10 runs. Over 2,000 runs the card line holds about a fifth of MRP's work on the floor, and each job spends a little over a third as long there. The last row is the honest part: orders the card line has not started wait outside the floor, so a customer waits a little longer with cards, 1.4 rounds on average. What the cards buy is a calm, predictable floor, not faster delivery.
 
-<sub>Settings: orders arrive at 0.95 a round, each machine breaks down about once every 30 rounds for 5 rounds, MRP runs the course plan 4/2/2/1/4/4/4/4, and both lines draw the same random luck.</sub>
+These settings are an overload on purpose. Orders arrive at 0.95 a round, which is 139% of what the line can finish, so neither line keeps up and both piles keep growing. A sweep of order rates from 59% to 139% of capacity finds the same thing below capacity: wherever the cards cut floor time, customers waited longer, and once orders pass what 12 cards can ship, about 87% of capacity, the card line falls behind while MRP keeps up. The [slides](deck/hold_the_line.pdf) show the whole sweep.
+
+The card line also obeys **Little's Law**: in this run it ships about 0.68 jobs a round, each job spends 18.0 rounds on the floor, and 0.68 × 18.0 is about 12 jobs, its card count. Over 20 long runs the match is exact to four decimals. MRP's floor is still climbing, so it never settles into a steady state.
+
+<sub>Settings: orders arrive at 0.95 a round, 139% of capacity, each machine breaks down about once every 30 rounds for 5 rounds, MRP runs the course plan 4/2/2/1/4/4/4/4, and both lines draw the same random luck. The 2,000 run averages come from deck/mrp_vs_cards.ts, with 95% intervals in deck/mrp_vs_cards.json. The sweep comes from deck/load_sweep.ts.</sub>
 
 ## The second lesson: a cap is a guard rail
 
@@ -184,6 +190,7 @@ python3 probe/round_contract.py
 | `probe` | Independent Python models the engine is checked against |
 | `docs/design` | The design, and how the plan got there |
 | `docs/design_screens` | Screenshots of every screen, refreshed by the browser tests |
+| `deck` | The course slide deck, its builder and the scripts that compute its numbers |
 
 ## About
 
