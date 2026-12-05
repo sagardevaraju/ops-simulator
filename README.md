@@ -36,7 +36,7 @@ A factory line works the same way. **Push** and **MRP** start jobs on a schedule
 Hold the Line lets you see this happen on one line, run two ways on exactly the same luck.
 
 <p align="center">
-  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/mrp-vs-cards-breakdown.jpg"><img src="docs/readme/mrp-vs-cards-breakdown.gif" alt="Two copies of the same line. Station 3 is broken down on both. The MRP line keeps starting jobs and its first rack is full. The card line has no free card, so its first rack is empty and new orders wait outside." width="860"></picture>
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/mrp-vs-cards-breakdown.jpg"><img src="docs/readme/mrp-vs-cards-breakdown.gif" alt="Two copies of the same line. Station 3 is broken down on both. The MRP line keeps starting jobs and its first rack is full. The card line has no free card, so its first rack drains to empty and new orders wait outside." width="860"></picture>
   <br><sub>Station 3 breaks down on both lines at the same moment. MRP keeps starting jobs, so its first rack stays full. The card line has no free card, so it starts nothing and the orders wait outside.</sub>
 </p>
 

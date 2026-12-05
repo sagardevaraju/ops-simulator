@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-12-05, `readme/animated-visuals`, animated README visuals
+
+**Merged:** pull request 31. The README's eight still images are now looping GIFs of the same views, each with the original JPG as the reduced motion fallback. No code changed. Watch, the MRP and card lines, the Summary and both class screens are cut from the trailer and end on the frame of the still they replace, so the quoted numbers still match. The two Plan clips are recorded on seed 275, which reproduces the old screenshot's results. An independent Opus review found no blockers or major findings, and its minor findings are fixed: fade frames trimmed, the Summary clip starts at the zoom, the Plan result holds for 4.5 seconds, and the Play, Plan and Watch clips share one shape. Not reviewed by Sagar.
+
 ## 2026-11-05, `cloud/group-round`, group play: join, a shared call, chat and the reveal
 
 Items 24, 26, 34 and 35, for the decision round only. Hand play in rooms, the scripted demo groups, saved results and the scenario builder are not built. A class joins at `#/join`, and the instructor runs it at `#/admin`. The home page has one quiet line to the join screen, and the header is unchanged. Any member suggests a call, any member commits the newest one, and the reveal runs Plan's comparison in each browser from the published seed. Chat goes through the combined poll. No schema change, so the database stays at version 2. `npm run room:local` serves the built site and the API on a throwaway local database. New choices are listed as items 8 to 12 under "Points for Sagar" in `docs/data_model.md`, inferred and not reviewed by him. Found in passing: Plan's own phone rules lose to its base rules in `styles.css`, so on a phone its lever cards stay side by side. The round works around it inside `.room` only, since Plan's look is locked.
