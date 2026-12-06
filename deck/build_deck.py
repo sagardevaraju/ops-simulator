@@ -15,7 +15,9 @@ It reads four files and nothing else for its numbers:
 * probe/results/guard_rail_tests.json, the recorded guard rail tests (Python model).
 
 Screenshots come from docs/readme (made from the trailer) and deck/images (the live correctness
-page and one browser test screenshot). Every name on them is made up.
+page and one browser test screenshot). deck/images/play-kanban2-1440-dark.png is a copy of the
+screenshot tests/e2e/modes.spec.ts writes to docs/design_screens, which git does not track. Copy it
+again if that screen changes. Every name on them is made up.
 
 The deck is made for Google Slides and PowerPoint: Arial only, plain shapes, pictures and native
 tables, no animations, no embedded fonts and no SmartArt. Every slide has speaker notes. The build

@@ -4,7 +4,7 @@ Newest first.
 
 ## 2026-12-05, `chore/repo-cleanup`, a lighter repository before it goes public
 
-**Merged:** pull request 33. The repository drops from 125 MB to about 80 MB. `docs/design_screens` is no longer tracked: its 122 screenshots are written by the browser tests on every run, and git now ignores the folder, so the tests still write there. The one screenshot the deck uses moved to `deck/images`. The 24 slide previews in `deck/preview` and two review diffs in `docs/reviews` are removed, since nothing used them. No code changed. History is not rewritten, so a full clone is still about 300 MB. Not reviewed by Sagar.
+**Merged:** pull request 33. The repository drops from 125 MB to about 80 MB. `docs/design_screens` is no longer tracked, and git now ignores the folder. The browser tests and `spike/screenshot_showcase.mjs` still write their screenshots there on every run. Five older game screenshots have no script that writes them any more, and they stay in the history. The one screenshot the deck uses is copied to `deck/images`, and `deck/build_deck.py` points at the copy. The 24 slide previews in `deck/preview` and two review diffs in `docs/reviews` are removed, since nothing used them. No app code changed. History is not rewritten, so a full clone is still about 300 MB. Not reviewed by Sagar.
 
 ## 2026-12-05, `readme/webp-30fps`, smoother README animations
 
