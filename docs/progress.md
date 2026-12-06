@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-12-06, `site/favicon`, a tab icon
+
+**Merged:** pull request 34. The site had no tab icon, so Chrome asked for `/favicon.ico`, got a 404 and logged an error on every visit. `public/favicon.svg` and `public/favicon.ico` (16, 32 and 48 pixels) now draw three signal yellow stations on one line over the dark background. `public/apple-touch-icon.png` (180 pixels) gives iPhones and Safari bookmarks the same picture, and `index.html` links all three. `scripts/local_server.ts` serves `.ico` files as `image/x-icon`. The content security policy already allows images from the site itself. The live site shows the icon only after the next deploy. The independent review found no blocker or major issue. Its minor points are fixed: the `.ico` link now says `sizes="32x32"` so browsers prefer the SVG, the touch icon stops a 404 from Safari, and the stale favicon note in `docs/handoff_modes.md` is updated. Not reviewed by Sagar.
+
 ## 2026-12-05, `chore/repo-cleanup`, a lighter repository before it goes public
 
 **Merged:** pull request 33. The repository drops from 125 MB to about 80 MB. `docs/design_screens` is no longer tracked, and git now ignores the folder. The browser tests and `spike/screenshot_showcase.mjs` still write their screenshots there on every run. Five older game screenshots have no script that writes them any more, and they stay in the history. The one screenshot the deck uses is copied to `deck/images`, and `deck/build_deck.py` points at the copy. The 24 slide previews in `deck/preview` and two review diffs in `docs/reviews` are removed, since nothing used them. No app code changed. History is not rewritten, so a full clone is still about 300 MB. Not reviewed by Sagar.

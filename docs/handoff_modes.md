@@ -124,7 +124,7 @@ Branch `build/modes`, made from `origin/build/ui` at `be384a8`. Built on 2026-11
 
 *   Sagar's hand check of the new traces, and his reading of every ASSUMED item above.
 *   The `humanizer` skill is not available in this account, so the copy had a manual pass and both reviewers' reads. No dashes or semicolons appear in on screen prose.
-*   **Environment:** the container's Chromium is the full browser at `/opt/pw-browsers/chromium`, while the project's Playwright pins a headless shell build that is not installed. So the browser tests ran with an uncommitted local config. It points at that binary and serves an empty `favicon.ico`, which the full browser requests. Nothing in the repository depends on it.
+*   **Environment:** the container's Chromium is the full browser at `/opt/pw-browsers/chromium`, while the project's Playwright pins a headless shell build that is not installed. So the browser tests ran with an uncommitted local config. It points at that binary and serves an empty `favicon.ico`, which the full browser requests. The site has had a real `favicon.ico` since pull request 34. Nothing in the repository depends on it.
 *   **Timing under load:** while the two reviewers' browsers were running, some long play through tests, including untouched CONWIP ones, hit their 3 minute limit. The long new tests have a longer limit.
 *   The design system document is not updated for the pink production card token or the machine panel.
 
