@@ -189,7 +189,7 @@ python3 probe/round_contract.py
 | `tests` | Unit, reference model, server and browser tests |
 | `probe` | Independent Python models the engine is checked against |
 | `docs/design` | The design, and how the plan got there |
-| `docs/design_screens` | Screenshots of every screen, refreshed by the browser tests |
+| `docs/design_screens` | Screenshots of every screen, written by the browser tests on each run and kept out of git |
 | `deck` | The course slide deck, its builder and the scripts that compute its numbers |
 
 ## About

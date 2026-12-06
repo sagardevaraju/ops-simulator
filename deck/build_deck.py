@@ -14,8 +14,10 @@ It reads four files and nothing else for its numbers:
 * probe/results/gate_model.json, the recorded gate tests (Python model).
 * probe/results/guard_rail_tests.json, the recorded guard rail tests (Python model).
 
-Screenshots come from docs/readme (made from the trailer), docs/design_screens (refreshed by the
-browser tests) and deck/images (the live correctness page). Every name on them is made up.
+Screenshots come from docs/readme (made from the trailer) and deck/images (the live correctness
+page and one browser test screenshot). deck/images/play-kanban2-1440-dark.png is a copy of the
+screenshot tests/e2e/modes.spec.ts writes to docs/design_screens, which git does not track. Copy it
+again if that screen changes. Every name on them is made up.
 
 The deck is made for Google Slides and PowerPoint: Arial only, plain shapes, pictures and native
 tables, no animations, no embedded fonts and no SmartArt. Every slide has speaker notes. The build
@@ -781,7 +783,7 @@ s = new_slide(
     "Place the same 7 cards as 1 raw card and 2 at each station, and each station always has a second card while the first is away. The line ships 1.0. So in kanban, where the cards sit matters as much as how many there are. "
     "This comes from the literal traces in docs/rule_table.md and the throughput table in tests/methods/modes.test.ts. The engine and the Python reference model agree on it, compared by code. Those traces have not yet been checked by hand, so this is a finding, not a hand check.",
 )
-picture(s, "docs/design_screens/play-kanban2-1440-dark.png", MARGIN, Inches(1.55), w=Inches(7.2), crop=(0.0, 0.11, 0.0, 0.13))
+picture(s, "deck/images/play-kanban2-1440-dark.png", MARGIN, Inches(1.55), w=Inches(7.2), crop=(0.0, 0.11, 0.0, 0.13))
 x2 = Inches(8.1)
 w2 = W - MARGIN - x2
 text(
@@ -814,7 +816,7 @@ text(
     size=14,
     after=6,
 )
-source(s, "a 2 card kanban screenshot in docs/design_screens. Traces: docs/rule_table.md, tests/methods/modes.test.ts")
+source(s, "a 2 card kanban screenshot in deck/images. Traces: docs/rule_table.md, tests/methods/modes.test.ts")
 
 # ---------- 8. App, Plan ----------
 
