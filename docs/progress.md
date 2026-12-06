@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-12-05, `readme/webp-30fps`, smoother README animations
+
+**Merged:** pull request 32. The eight README animations are now animated WebP at 30 frames a second in full color, in place of the 10 to 12 frame GIFs, which Sagar found laggy. The two Plan clips were recorded again frame by frame at an exact 30 frames a second on seed 275, and the results clip now crossfades from the running screen instead of skipping through it. Same views, same end frames, same numbers. The JPG fallbacks for reduced motion are unchanged. Not reviewed by Sagar.
+
 ## 2026-12-05, `readme/animated-visuals`, animated README visuals
 
 **Merged:** pull request 31. The README's eight still images are now looping GIFs of the same views, each with the original JPG as the reduced motion fallback. No code changed. Watch, the MRP and card lines, the Summary and both class screens are cut from the trailer and end on the frame of the still they replace, so the quoted numbers still match. The two Plan clips are recorded on seed 275, which reproduces the old screenshot's results. An independent Opus review found no blockers or major findings, and its minor findings are fixed: fade frames trimmed, the Summary clip starts at the zoom, the Plan result holds for 4.5 seconds, and the Play, Plan and Watch clips share one shape. Not reviewed by Sagar.
