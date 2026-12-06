@@ -4,7 +4,7 @@ Newest first.
 
 ## 2026-12-05, `readme/webp-30fps`, smoother README animations
 
-**Merged:** pull request 32. The eight README animations are now animated WebP at 30 frames a second in full color, in place of the 10 to 12 frame GIFs, which Sagar found laggy. The two Plan clips were recorded again frame by frame at an exact 30 frames a second on seed 275, and the results clip now crossfades from the running screen instead of skipping through it. Same views, same end frames, same numbers. The JPG fallbacks for reduced motion are unchanged. Not reviewed by Sagar.
+**Merged:** pull request 32. The eight README animations are now animated WebP at 30 frames a second in full color. They replace the GIFs from pull request 31, which ran at 10 to 12 frames a second and looked laggy to Sagar. Every frame is stored in full. The first build blended each frame onto the last, and the independent Opus review found ghosting from that in the Plan result and the MRP breakdown clip. A frame by frame check against the source frames now finds none in any file. The two Plan clips were recorded again frame by frame at an exact 30 frames a second on seed 275, and the results clip crossfades from the running screen. Same views, same end frames and same numbers as before. Every file is under 9 MB so GitHub serves it as an image. The JPG fallbacks for reduced motion are unchanged. Not reviewed by Sagar.
 
 ## 2026-12-05, `readme/animated-visuals`, animated README visuals
 
