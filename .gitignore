@@ -13,6 +13,8 @@ playwright-report/
 *.log
 .claude/worktrees/
 .tmp/
+# The browser tests and spike/screenshot_showcase.mjs write screenshots here on every run
+docs/design_screens/
 # deck/numbers.ts writes these while it runs
 deck/numbers.part*.json
 deck/numbers.quick.json

@@ -1,6 +1,6 @@
 # Design system
 
-The visual direction for the Push and Pull Production Control Simulator, and the tokens and components that carry it. The tokens live in `src/ui/styles.css`. The working reference is `spike/style_showcase.html`, run with `npm run dev` and opened at `/spike/style_showcase.html`. Screenshots of it at 1440 and 390 pixels wide, in both themes, are in `docs/design_screens/`, taken by `spike/screenshot_showcase.mjs`. Every screen built after this inherits these rules.
+The visual direction for the Push and Pull Production Control Simulator, and the tokens and components that carry it. The tokens live in `src/ui/styles.css`. The working reference is `spike/style_showcase.html`, run with `npm run dev` and opened at `/spike/style_showcase.html`. Screenshots of it at 1440 and 390 pixels wide, in both themes, are written to `docs/design_screens/` by `spike/screenshot_showcase.mjs`, which git does not track. Every screen built after this inherits these rules.
 
 ## The direction: shop floor signage
 
